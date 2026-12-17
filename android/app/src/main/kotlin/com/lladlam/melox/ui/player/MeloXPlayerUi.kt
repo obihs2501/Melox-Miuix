@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1619,6 +1620,8 @@ private fun MeloXProgressControl(state: MeloXPlaybackUiState) {
     }
     // ★ 统一「按压放大 + 相对拖动」：首次按下不跳值，拖动按相对位移增减。
     val sliderGesture = rememberMeloXRelativeSliderGesture()
+    val progressSliderState = rememberSliderState(progress)
+    LaunchedEffect(progress) { progressSliderState.value = progress }
 
     Column(
         modifier = Modifier
@@ -1627,7 +1630,7 @@ private fun MeloXProgressControl(state: MeloXPlaybackUiState) {
         verticalArrangement = Arrangement.Center,
     ) {
         Slider(
-            value = progress,
+            state = progressSliderState,
             onValueChange = { raw: Float ->
                 // 首次按下只锚定、返回 null ⇒ 进度绝不跳到手指位置。
                 sliderGesture.onAbsoluteValue(raw, progress)?.let { value ->
@@ -1742,6 +1745,8 @@ private fun MeloXTransportButton(
 private fun MeloXVolumeControl(state: MeloXPlaybackUiState) {
     // ★ 统一「按压放大 + 相对拖动」（与进度条同一份交互状态）。
     val sliderGesture = rememberMeloXRelativeSliderGesture()
+    val volumeSliderState = rememberSliderState(state.volume)
+    LaunchedEffect(state.volume) { volumeSliderState.value = state.volume }
     // ★ 整行（滑块 + 左右喇叭）共用一份按压弹簧 ⇒ 图标跟着滑块一起放大。
     val pressScale = rememberMeloXSliderPressScale(sliderGesture.pressed)
     Row(
@@ -1755,7 +1760,7 @@ private fun MeloXVolumeControl(state: MeloXPlaybackUiState) {
     ) {
         MeloXSymbolIcon(MeloXSymbol.Volume, Modifier.size(18.dp), Color.White.copy(alpha = 0.62f), iconSize = 16.sp)
         Slider(
-            value = state.volume,
+            state = volumeSliderState,
             // ⚠ 过渡期禁用（收起动画中/收尾瞬间音量仍可被点到，用户报障）。
             enabled = LocalMeloXPlayerControlsEnabled.current,
             onValueChange = { raw: Float ->

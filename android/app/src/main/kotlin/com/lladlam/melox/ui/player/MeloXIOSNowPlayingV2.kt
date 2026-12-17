@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -485,6 +486,8 @@ private fun MeloXProgressControlV3(state: MeloXPlaybackUiState) {
     var localProgress by remember { mutableFloatStateOf(sourceProgress) }
     // ★ 统一「按压放大 + 相对拖动」：首次按下不跳值，拖动按相对位移增减。
     val sliderGesture = rememberMeloXRelativeSliderGesture()
+    val sliderState = rememberSliderState(localProgress)
+    LaunchedEffect(localProgress) { sliderState.value = localProgress }
     val trackHeight by animateDpAsState(
         targetValue = if (scrubbing) MeloXMediaBarThicknessActive else MeloXMediaBarThickness,
         animationSpec = tween(120),
@@ -502,7 +505,7 @@ private fun MeloXProgressControlV3(state: MeloXPlaybackUiState) {
         verticalArrangement = Arrangement.Center,
     ) {
         Slider(
-            value = localProgress,
+            state = sliderState,
             onValueChange = { raw: Float ->
                 // 首次按下只锚定、返回 null ⇒ 进度绝不跳到手指位置。
                 sliderGesture.onAbsoluteValue(raw, localProgress)?.let { v ->
@@ -847,6 +850,8 @@ private fun MeloXVolumeControlV3(state: MeloXPlaybackUiState) {
     var localVolume by remember { mutableFloatStateOf(state.volume) }
     // ★ 统一「按压放大 + 相对拖动」（与进度条同一份交互状态）。
     val sliderGesture = rememberMeloXRelativeSliderGesture()
+    val volumeSliderState = rememberSliderState(localVolume)
+    LaunchedEffect(localVolume) { volumeSliderState.value = localVolume }
     // ★ 整行（滑块 + 左右喇叭）共用一份按压弹簧 ⇒ 图标跟着滑块一起放大。
     val pressScale = rememberMeloXSliderPressScale(dragging || sliderGesture.pressed)
     val thumbSize by animateDpAsState(
@@ -880,7 +885,7 @@ private fun MeloXVolumeControlV3(state: MeloXPlaybackUiState) {
         )
 
         Slider(
-            value = localVolume,
+            state = volumeSliderState,
             // ⚠ 过渡期禁用（收起动画中/收尾瞬间音量仍可被点到，用户报障）。
             enabled = LocalMeloXPlayerControlsEnabled.current,
             onValueChange = { raw: Float ->

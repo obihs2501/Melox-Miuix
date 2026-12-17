@@ -85,5 +85,30 @@ class NeteaseQualityClientPolicyTest {
                 JSONObject("""{"freeTrialInfo":{"start":0,"end":30000}}"""),
             ),
         )
+        assertTrue(
+            NeteaseQualityClient.isPreviewSource(
+                JSONObject("""{"freeTrialPrivilege":{"listenType":1}}"""),
+            ),
+        )
+    }
+
+    @Test
+    fun ordinaryFreeSourceIsNotClassifiedAsPreview() {
+        assertEquals(
+            false,
+            NeteaseQualityClient.isPreviewSource(
+                JSONObject("""{"url":"https://m701.music.126.net/a.mp3","freeTrialInfo":null,"freeTrialPrivilege":{"listenType":0,"resConsumable":false,"userConsumable":false}}"""),
+            ),
+        )
+    }
+
+    @Test
+    fun mediumResourceCountsAsStandardAvailability() {
+        val availability = SongAudioAvailability(
+            medium = SongAudioResource(bitrate = 128_000, sampleRate = 44_100, size = 1_000L),
+            isKnown = true,
+        )
+
+        assertEquals(true, availability.supports("standard"))
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -341,6 +342,8 @@ internal fun SceneProgressControl(
     var scrubDurationMs by remember(state.mediaId) { mutableLongStateOf(0L) }
     // ★ 统一「按压放大 + 相对拖动」：首次按下不跳值，拖动按相对位移增减。
     val sliderGesture = rememberMeloXRelativeSliderGesture()
+    val sliderState = rememberSliderState(localProgress)
+    LaunchedEffect(localProgress) { sliderState.value = localProgress }
     val trackHeight by animateDpAsState(
         targetValue = if (scrubbing) MeloXMediaBarThicknessActive else MeloXMediaBarThickness,
         animationSpec = tween(120),
@@ -376,7 +379,7 @@ internal fun SceneProgressControl(
     ) {
         Slider(
             enabled = !state.isInTransition,
-            value = localProgress,
+            state = sliderState,
             onValueChange = { raw: Float ->
                 // 首次按下只锚定、返回 null ⇒ 进度绝不跳到手指位置。
                 sliderGesture.onAbsoluteValue(raw, localProgress)?.let { v ->
@@ -1432,6 +1435,8 @@ private fun SceneVolumeControl(
         }
     }
     val shownVolume = dragVolume
+    val volumeSliderState = rememberSliderState(shownVolume)
+    LaunchedEffect(shownVolume) { volumeSliderState.value = shownVolume }
 
     // ══ 实体音量键通道（2026-10-07 用户：「物理音量键调节时播放页音量移动**还是**不平滑」）══
     //
@@ -1699,7 +1704,7 @@ private fun SceneVolumeControl(
         )
 
         Slider(
-            value = shownVolume,
+            state = volumeSliderState,
             // ⚠ 过渡期禁用（用户报障「缩小播放器里的音量还能点/拖」）。
             enabled = LocalMeloXPlayerControlsEnabled.current,
             onValueChange = { raw: Float ->
