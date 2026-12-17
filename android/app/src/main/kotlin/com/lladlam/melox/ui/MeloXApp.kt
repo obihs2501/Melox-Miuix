@@ -650,7 +650,7 @@ fun MeloXApp(
     LaunchedEffect(playbackConnectionEnabled, forceSecurityUpdates) {
         if (!playbackConnectionEnabled) return@LaunchedEffect
         if (!forceSecurityUpdates) MeloXForcedUpdate.clear()
-        val autoCheck = MeloXSettingsPreferences.boolean(context, "update_auto_check", true)
+        val autoCheck = MeloXSettingsPreferences.boolean(context, "update_auto_check", false)
         if (!forceSecurityUpdates && !autoCheck) return@LaunchedEffect
         val now = System.currentTimeMillis()
         val last = MeloXSettingsPreferences.string(context, "update_last_check_ms", "0").toLongOrNull() ?: 0L

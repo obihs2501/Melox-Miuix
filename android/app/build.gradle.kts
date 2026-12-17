@@ -147,9 +147,8 @@ tasks.named("preBuild").configure { dependsOn(downloadOnnxRuntime) }
 android {
     namespace = "com.lladlam.melox"
     compileSdk = 37
-    // Glasmio 0.1.6 is compiled against Android 37.1; keep the runtime
-    // target on 37 while compiling against the matching minor platform.
-    compileSdkMinor = 1
+    // Miuix 0.9.5-rc06 AAR metadata requires compileSdk minor 2.
+    compileSdkMinor = 2
 
     // OpenJTalk G2P frontend (Japanese AutoSync). Sources are vendored under
     // app/src/main/cpp/third_party/open_jtalk (Modified BSD).
@@ -354,8 +353,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
         isCoreLibraryDesugaringEnabled = true
     }
 
@@ -460,8 +459,14 @@ dependencies {
         include("musickitauth-release-*.aar", "mediaplayback-release-*.aar")
     })
 
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    // Miuix 0.9.5-rc06 is built against Compose 1.13.0 / Material3 1.5.0.
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
+
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.material)
+    implementation(libs.miuix.symbols)
 
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
@@ -470,8 +475,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.navigation:navigation-compose:2.9.8")
 
     // Kyant0/AndroidLiquidGlass (Backdrop). The high-level MeloX controls in

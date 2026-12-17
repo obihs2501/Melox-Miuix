@@ -4234,7 +4234,7 @@ private fun AboutSettings(context: android.content.Context) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    SettingsToggleRow(context, stringResource(R.string.settings_about_auto_update), "update_auto_check", true, stringResource(R.string.settings_about_auto_update_note))
+    SettingsToggleRow(context, stringResource(R.string.settings_about_auto_update), "update_auto_check", false, stringResource(R.string.settings_about_auto_update_note))
     Spacer(Modifier.height(10.dp))
     MeloXSettingsDropdown(
         title = stringResource(R.string.settings_about_github_source),
