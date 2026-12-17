@@ -2,6 +2,7 @@ package com.lladlam.melox.core.network
 
 import com.lladlam.melox.core.account.NeteaseAccountProfile
 import com.lladlam.melox.core.account.NeteaseSessionStore
+import com.lladlam.melox.core.audio.NeteaseQualityClient
 import com.lladlam.melox.core.lyrics.LyricsDocument
 import com.lladlam.melox.core.lyrics.NeteaseLyricParser
 import com.lladlam.melox.core.lyrics.withoutPlaceholderLyrics
@@ -38,7 +39,6 @@ class NeteaseSearchClient(
     private val httpClient: OkHttpClient = com.lladlam.melox.core.network.MeloXHttpClient.shared,
     private val cookieProvider: () -> String = { "" },
 ) {
-    private val syntheticDeviceId: String = randomHex(26).uppercase()
 
     suspend fun accountProfile(
         cookieHeader: String = cookieProvider(),
@@ -322,17 +322,25 @@ class NeteaseSearchClient(
             )
 
             val sources = response.optJSONArray("data") ?: JSONArray()
+            var previewOnly = false
             for (index in 0 until sources.length()) {
                 val source = sources.optJSONObject(index) ?: continue
                 if (source.optLong("id", -1L) != songId) continue
+                if (NeteaseQualityClient.isPreviewSource(source)) {
+                    previewOnly = true
+                    continue
+                }
                 val rawUrl = source.optString("url").takeIf(String::isNotBlank) ?: continue
                 return secureUrl(rawUrl)
             }
+            // 试听片段（会员/付费曲的 30 秒预览）不能当成完整音频经局域网转发。
+            if (previewOnly) throw NeteasePreviewOnlyException()
 
             if (loggedIn) {
                 throw IOException("网易云登录态未返回可播放链接，可能是账号权限或版权限制")
             }
         } catch (error: Exception) {
+            if (error is NeteasePreviewOnlyException) throw error
             // Once a real MUSIC_U session exists we must not silently fall back to
             // an anonymous outer-url endpoint: doing so discards VIP/cloud/region
             // permissions and makes a successful login effectively useless.
@@ -383,7 +391,7 @@ class NeteaseSearchClient(
                 .put("os", "ios")
                 .put("appver", "9.0.90")
                 .put("osver", "18.0")
-                .put("buildver", (timestampMillis / 1_000L).toString())
+                .put("buildver", NeteaseDeviceIdentity.BUILD_VERSION)
                 .put("channel", "distribution")
                 .put("requestId", "${timestampMillis}_0000")
                 .put("__csrf", "")
@@ -457,12 +465,12 @@ class NeteaseSearchClient(
     ): JSONObject {
         val header = JSONObject()
             .put("osver", cookies["osver"] ?: "16.2")
-            .put("deviceId", cookies["deviceId"] ?: syntheticDeviceId)
+            .put("deviceId", cookies["deviceId"] ?: NeteaseDeviceIdentity.deviceId)
             .put("os", cookies["os"] ?: "iPhone OS")
             .put("appver", cookies["appver"] ?: "9.0.90")
             .put("versioncode", cookies["versioncode"] ?: "140")
             .put("mobilename", cookies["mobilename"] ?: "")
-            .put("buildver", cookies["buildver"] ?: (timestampMillis / 1_000L).toString())
+            .put("buildver", cookies["buildver"] ?: NeteaseDeviceIdentity.BUILD_VERSION)
             .put("resolution", cookies["resolution"] ?: "1170x2532")
             .put("__csrf", cookies["__csrf"] ?: "")
             .put("channel", cookies["channel"] ?: "distribution")
@@ -524,3 +532,5 @@ class NeteaseSearchClient(
 
 internal fun neteaseSearchDurationMs(song: JSONObject): Long =
     song.optLong("dt", song.optLong("duration", 0L)).coerceAtLeast(0L)
+
+private class NeteasePreviewOnlyException : IOException("网易云仅返回试听片段，无法作为完整音频播放")

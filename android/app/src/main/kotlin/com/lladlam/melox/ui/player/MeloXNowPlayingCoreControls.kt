@@ -377,7 +377,7 @@ internal fun SceneProgressControl(
         Slider(
             enabled = !state.isInTransition,
             value = localProgress,
-            onValueChange = { raw ->
+            onValueChange = { raw: Float ->
                 // 首次按下只锚定、返回 null ⇒ 进度绝不跳到手指位置。
                 sliderGesture.onAbsoluteValue(raw, localProgress)?.let { v ->
                     if (!scrubbing) {
@@ -1702,7 +1702,7 @@ private fun SceneVolumeControl(
             value = shownVolume,
             // ⚠ 过渡期禁用（用户报障「缩小播放器里的音量还能点/拖」）。
             enabled = LocalMeloXPlayerControlsEnabled.current,
-            onValueChange = { raw ->
+            onValueChange = { raw: Float ->
                 // 首次按下只锚定、返回 null ⇒ 音量绝不跳到手指位置。
                 sliderGesture.onAbsoluteValue(raw, shownVolume)?.let { v ->
                     // beginVolumeDrag：拖动期间抑制系统音量回灌（广播 + 轮询），

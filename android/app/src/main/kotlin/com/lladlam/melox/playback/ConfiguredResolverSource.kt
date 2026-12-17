@@ -32,7 +32,8 @@ internal class ConfiguredResolverSource(context: Context, private val kind: Reso
                 )
             }
         }
-        if (kind == ResolverKind.Chksz && track.id.source == MusicSource.Netease) {
+        // 未启用/未配置时绝不能因为本地还留着 API Key 就发出跨源请求。
+        if (settings.configured && kind == ResolverKind.Chksz && track.id.source == MusicSource.Netease) {
             chksz.resolveCrossSource(track.title, track.artistText, quality)?.let { resolved ->
                 return ThirdPartyTrack(
                     url = resolved.url,

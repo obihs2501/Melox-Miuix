@@ -95,7 +95,7 @@ data class SongAudioAvailability(
         if (quality == maxQuality) return true
         val conventionalFallbacks = maxQuality?.playbackFallbacks.orEmpty()
         return when (quality) {
-            MusicQuality.Standard -> standard != null || high != null || lossless != null || quality in conventionalFallbacks
+            MusicQuality.Standard -> standard != null || medium != null || high != null || lossless != null || quality in conventionalFallbacks
             MusicQuality.High -> high != null || quality in conventionalFallbacks
             MusicQuality.Lossless -> lossless != null || quality in conventionalFallbacks
             MusicQuality.HiResolution -> hiResolution.hasValidFields() || privilegeFlags and 0x1000 != 0

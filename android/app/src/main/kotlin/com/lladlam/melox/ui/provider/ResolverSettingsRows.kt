@@ -75,7 +75,9 @@ private fun ResolverSettingsDialog(kind: ResolverKind, onDismiss: () -> Unit, on
     var endpoint by remember(kind) { mutableStateOf(original.endpoint) }
     var credential by remember(kind) { mutableStateOf(original.credential) }
     var servers by remember(kind) { mutableStateOf(original.servers) }
-    var enabled by remember(kind) { mutableStateOf(original.enabled) }
+    // 首次配置时默认勾选“启用”：否则填完地址、测试通过后保存的仍是禁用状态，
+    // 解析器永远不会被调用。已配置过的项保持用户上次的选择。
+    var enabled by remember(kind) { mutableStateOf(original.enabled || original.endpoint.isBlank()) }
     var songId by remember(kind) { mutableStateOf(ResolverTestSongId.toString()) }
     var status by remember(kind) { mutableStateOf<String?>(null) }
     var responseDetails by remember(kind) { mutableStateOf<String?>(null) }

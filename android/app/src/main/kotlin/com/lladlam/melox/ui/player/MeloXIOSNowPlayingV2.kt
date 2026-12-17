@@ -503,7 +503,7 @@ private fun MeloXProgressControlV3(state: MeloXPlaybackUiState) {
     ) {
         Slider(
             value = localProgress,
-            onValueChange = { raw ->
+            onValueChange = { raw: Float ->
                 // 首次按下只锚定、返回 null ⇒ 进度绝不跳到手指位置。
                 sliderGesture.onAbsoluteValue(raw, localProgress)?.let { v ->
                     scrubbing = true
@@ -883,7 +883,7 @@ private fun MeloXVolumeControlV3(state: MeloXPlaybackUiState) {
             value = localVolume,
             // ⚠ 过渡期禁用（收起动画中/收尾瞬间音量仍可被点到，用户报障）。
             enabled = LocalMeloXPlayerControlsEnabled.current,
-            onValueChange = { raw ->
+            onValueChange = { raw: Float ->
                 // 首次按下只锚定、返回 null ⇒ 音量绝不跳到手指位置。
                 sliderGesture.onAbsoluteValue(raw, localVolume)?.let { v ->
                     dragging = true
