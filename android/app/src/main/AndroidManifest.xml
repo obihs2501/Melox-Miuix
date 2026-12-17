@@ -68,14 +68,7 @@
                 <data android:scheme="com.lladlam.melox.plugin" android:path="/oauth2redirect" />
             </intent-filter>
         </activity>
-        <activity android:name=".ui.sharing.PluginTrackLinkActivity" android:exported="true" android:theme="@style/Theme.MeloX.Page">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="melox" android:host="plugin-track" />
-            </intent-filter>
-        </activity>
+        <activity android:name=".ui.sharing.PluginTrackLinkActivity" android:exported="false" android:theme="@style/Theme.MeloX.Page" />
         <service
             android:name=".core.plugin.PluginIsolatedService"
             android:exported="false"
@@ -103,10 +96,6 @@
             android:name=".platform.cli.MeloXCliReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
-
-        <meta-data
-            android:name="android.app.shortcuts"
-            android:resource="@xml/shortcuts" />
 
         <activity
             android:name=".MainActivity"
@@ -146,13 +135,7 @@
         <!-- 对话框式 Activity（整屏只弹一个 AlertDialog、页面本体为空）⇒ 必须半透明让下层
              App 透出来当背景，保持 TransparentActivity；不要跟着上面那批换 Page 主题。 -->
         <activity android:name=".ui.player.MeloXListenTogetherInviteActivity" android:exported="false" android:theme="@style/Theme.MeloX.TransparentActivity" />
-        <activity android:name=".ui.sharing.MeloXNeteaseResourceShareActivity" android:exported="true" android:theme="@style/Theme.MeloX.Page" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|fontScale">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-        </activity>
+        <activity android:name=".ui.sharing.MeloXNeteaseResourceShareActivity" android:exported="false" android:theme="@style/Theme.MeloX.Page" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|fontScale" />
 
         <!-- ONNX Runtime registers its telemetry as a ContentProvider that runs on
              every cold start, collects a device id and calls a native hook that
@@ -190,15 +173,11 @@
 
         <service
             android:name=".playback.MeloXPlaybackService"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="mediaPlayback|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs user-requested full-track audio analysis in the background." />
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-                <action android:name="android.media.browse.MediaBrowserService" />
-            </intent-filter>
         </service>
 
         <service

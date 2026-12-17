@@ -2776,13 +2776,16 @@ fun MeloxApp(
 
                                                     AppRoute.PLAYLIST_DETAIL -> {
                                                         val playlist = browsablePlaylists.firstOrNull { it.id == route.contentKey }
-                                                        rememberOnlinePlaylist(playlist)?.let {
+                                                        playlist?.let {
+                                                            val detail = rememberOnlinePlaylist(it)
                                                             PlaylistDetailScreen(
                                                                 currentTrackContentUri = compactPlayback.currentItem?.contentUri,
                                                                 miniPlayerTop = miniPlayerTop,
                                                                 playerContentBounds = playerContentBounds,
                                                                 onShufflePlay = viewModel::shuffleTracks,
-                                                                playlist = it,
+                                                                playlist = detail.playlist,
+                                                                loading = detail.loading,
+                                                                onRetry = detail.retry,
                                                                 sortConfig = settings.playlistSortConfigs[it.id]
                                                                     ?: com.melox.player.data.playlist.PlaylistSortConfig(),
                                                                 onSortConfigChange = { config ->

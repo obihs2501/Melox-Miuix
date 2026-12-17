@@ -94,6 +94,9 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.layerBackdrop as glassLayerBackdrop
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import androidx.compose.foundation.clickable
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.melox.player.ui.component.Icon
 import com.melox.player.ui.component.IconButton
@@ -110,6 +113,8 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 @Composable
 fun PlaylistDetailScreen(
     playlist: LocalPlaylist,
+    loading: Boolean = false,
+    onRetry: (() -> Unit)? = null,
     libraryTracks: List<MusicTrack>,
     readableContentUris: Set<String>,
     currentTrackId: Long?,
@@ -498,10 +503,16 @@ fun PlaylistDetailScreen(
                             modifier = Modifier.fillParentMaxSize(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            PlaylistEmptyMessage(
-                                icon = filledMusic1,
-                                text = stringResource(R.string.playlist_detail_empty),
-                            )
+                            when {
+                                loading -> InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
+                                onRetry != null -> Box(Modifier.clickable(onClick = onRetry).padding(16.dp)) {
+                                    PlaylistEmptyMessage(icon = filledMusic1, text = "歌单加载失败，点击重试")
+                                }
+                                else -> PlaylistEmptyMessage(
+                                    icon = filledMusic1,
+                                    text = stringResource(R.string.playlist_detail_empty),
+                                )
+                            }
                         }
                     }
                 } else {

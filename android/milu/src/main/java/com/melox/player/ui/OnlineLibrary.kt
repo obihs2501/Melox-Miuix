@@ -116,23 +116,28 @@ internal fun rememberOnlineSearch(query: String): OnlineSearch {
     return results
 }
 
+internal data class PlaylistDetail(
+    val playlist: LocalPlaylist,
+    val loading: Boolean = false,
+    val retry: (() -> Unit)? = null,
+)
+
 @Composable
-internal fun rememberOnlinePlaylist(playlist: LocalPlaylist?): LocalPlaylist? {
+internal fun rememberOnlinePlaylist(playlist: LocalPlaylist): PlaylistDetail {
+    val cloudId = playlist.id.takeIf { it.startsWith("netease:") }?.substringAfter(':')?.toLongOrNull()
+        ?: return PlaylistDetail(playlist)
     val cloud = LocalContext.current.cloudMusic
-    val cloudId = playlist?.id?.takeIf { it.startsWith("netease:") }?.substringAfter(':')?.toLongOrNull() ?: return playlist
     val session by cloud.sessionRevision.collectAsStateWithLifecycle()
-    var result by remember(playlist, session) { mutableStateOf<LocalPlaylist?>(null) }
-    var retry by remember(playlist) { mutableIntStateOf(0) }
-    var error by remember(playlist) { mutableStateOf(false) }
+    var retry by remember(playlist, session) { mutableIntStateOf(0) }
+    var detail by remember(playlist, session, retry) { mutableStateOf(PlaylistDetail(playlist, loading = true)) }
     LaunchedEffect(playlist, session, retry) {
-        error = false
         try {
-            val tracks = cloud.playlist(cloudId)
-            result = playlist.copy(entries = tracks.mapIndexed { index, track -> PlaylistTrackEntry("$cloudId:$index", 0, track) })
+            val entries = cloud.playlist(cloudId).mapIndexed { index, track ->
+                PlaylistTrackEntry("$cloudId:$index", 0, track)
+            }
+            detail = PlaylistDetail(playlist.copy(entries = entries))
         } catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { error = true }
+        catch (_: Exception) { detail = PlaylistDetail(playlist, retry = { retry++ }) }
     }
-    if (result == null) Text(if (error) "歌单加载失败，点击重试" else "正在加载歌单…",
-        modifier = Modifier.padding(top = 84.dp).fillMaxWidth().clickable(enabled = error) { retry++ }.padding(24.dp))
-    return result
+    return detail
 }
