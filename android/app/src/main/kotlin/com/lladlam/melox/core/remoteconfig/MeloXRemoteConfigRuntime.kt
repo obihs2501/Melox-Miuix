@@ -36,57 +36,13 @@ object MeloXRemoteConfigRuntime {
     private var overlayJob: Job? = null
 
     fun initializeAndRefresh(context: Context, versionCode: Int, force: Boolean = false) {
-        val appContext = context.applicationContext
-        synchronized(this) {
-            this.versionCode = versionCode
-            if (client == null) {
-                client = MeloXRemoteConfigClient(
-                    store = MeloXRemoteConfigStore(appContext),
-                    verifier = MeloXRemoteConfigVerifier(),
-                    routing = MeloXGitHubRouting(appContext),
-                )
-            }
-            periodicRefreshJob?.cancel()
-            periodicRefreshJob = scope.launch {
-                while (isActive && MeloXRemoteConfigConsent.enabled(appContext)) {
-                    delay(MeloXRemoteConfigRefreshIntervalMs)
-                    if (MeloXRemoteConfigConsent.enabled(appContext) && MeloXAppVisibility.isForeground) {
-                        refresh(force = true)
-                    }
-                }
-            }
-            // Republish UI text overrides whenever the effective config changes,
-            // so revoking consent or a rolled-back config drops them immediately.
-            if (overlayJob == null) {
-                overlayJob = scope.launch {
-                    mutableStatus.collect { status ->
-                        val effective = MeloXRemoteConfigPolicy.effectiveConfig(
-                            consentEnabled = MeloXRemoteConfigConsent.enabled(appContext),
-                            status = status,
-                        )
-                        MeloXHotStrings.update(effective.textOverrides)
-                        MeloXHotScripts.update(effective.scripts)
-                        MeloXHotStyles.update(effective.colorOverrides)
-                        MeloXHotRules.update(effective.rules)
-                        MeloXHotStrategies.update(effective.strategies)
-                    }
-                }
-            }
-        }
-        scope.launch {
-            mutableStatus.value = client?.load(versionCode) ?: return@launch
-            refresh(force = force)
-            if (mutableStatus.value.error != null) {
-                delay(1_500L)
-                refresh(force = true)
-            }
-        }
+        // Miuix fork: 上游云控已停用，固定使用本地默认配置，不发起网络请求。
+        mutableStatus.value = MeloXRemoteConfigStatus()
     }
 
-    suspend fun refresh(force: Boolean = true) = refreshMutex.withLock {
-        val active = client ?: return@withLock
-        mutableStatus.value = mutableStatus.value.copy(refreshing = true, error = null)
-        mutableStatus.value = active.refresh(versionCode, force).copy(refreshing = false)
+    suspend fun refresh(force: Boolean = true) {
+        // Miuix fork: 不拉取上游云控。
+        mutableStatus.value = MeloXRemoteConfigStatus()
     }
 
     suspend fun clearCache(context: Context? = null) = refreshMutex.withLock {
