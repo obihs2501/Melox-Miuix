@@ -6,16 +6,45 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      smoke_run:
+        description: 'Test an existing arm64 debug APK by workflow run ID'
+        type: string
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.smoke_run || 'compile' }}
   cancel-in-progress: true
 
 jobs:
+  smoke:
+    if: inputs.smoke_run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Melox-Miuix-debug
+          path: apk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.smoke_run }}
+      - name: Boot Android and exercise the arm64 APK
+        run: bash .github/android-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ inputs.smoke_run }}
+          path: smoke-out/
+          retention-days: 3
   debug:
+    if: inputs.smoke_run == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
