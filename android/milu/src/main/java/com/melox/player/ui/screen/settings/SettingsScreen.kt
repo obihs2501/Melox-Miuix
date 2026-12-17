@@ -1,5 +1,7 @@
 package com.melox.player.ui.screen.settings
 
+import com.melox.player.cloudMusic
+import com.melox.player.isCloudSong
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,6 +59,10 @@ fun SettingsScreen(
         contentPadding = contentPadding,
         overscrollEffect = null,
     ) {
+        item(key = "cloud_account") {
+            val cloud = androidx.compose.ui.platform.LocalContext.current.cloudMusic
+            SettingsCard { cloud.AccountPreferences() }
+        }
         item(key = "personalization_title") {
             SmallTitle(text = stringResource(R.string.settings_section_personalization))
         }

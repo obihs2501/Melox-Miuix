@@ -496,6 +496,7 @@ dependencies {
     implementation("me.tatarka.google.material:material-color-utilities:0.1.2")
 
     implementation("androidx.media3:media3-common:1.12.0-rc01")
+    implementation("androidx.media3:media3-inspector:1.12.0-rc01")
     implementation("androidx.media3:media3-datasource:1.12.0-rc01")
     implementation("androidx.media3:media3-datasource-okhttp:1.12.0-rc01")
     implementation("androidx.media3:media3-exoplayer:1.12.0-rc01")

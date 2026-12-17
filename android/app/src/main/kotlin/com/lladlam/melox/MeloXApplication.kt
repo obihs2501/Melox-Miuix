@@ -15,6 +15,7 @@ import com.lladlam.melox.ui.animation.MeloXSystemScale
 import com.lladlam.melox.ui.player.ArtworkDynamicPaletteProvider
 
 class MeloXApplication : com.melox.player.MeloxApplication() {
+    override val cloudMusic: com.melox.player.CloudMusic by lazy { NeteaseCloudMusic(this) }
     override fun onCreate() {
         super.onCreate()
         // Isolated plugin workers must not initialize app accounts, caches, diagnostics or UI.

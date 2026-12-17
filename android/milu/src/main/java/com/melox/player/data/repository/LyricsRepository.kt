@@ -1,5 +1,7 @@
 package com.melox.player.data.repository
 
+import com.melox.player.cloudMusic
+import com.melox.player.isCloudSong
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
@@ -40,12 +42,14 @@ data class LyricsRequest(
 
 /** Reads timestamped lyrics from local audio metadata and sidecars. */
 class LyricsRepository(context: Context) {
+    private val cloud = context.cloudMusic
     private val contentResolver = context.applicationContext.contentResolver
     private val musicRepository by lazy { MusicRepository(context.applicationContext) }
     private val inFlight = ConcurrentHashMap<LyricsRequest, CompletableDeferred<LyricsDocument?>>()
 
     @Suppress("DEPRECATION")
     internal suspend fun loadForPlayback(request: LyricsRequest, refresh: Boolean = false): LyricsDocument? {
+        if (request.contentUri.isCloudSong()) return load(request)
         val uri = Uri.parse(request.contentUri)
         val location = if (uri.scheme == "file") {
             uri.path?.let(::File)?.let { it.name to it.parent }
@@ -84,7 +88,9 @@ class LyricsRepository(context: Context) {
         val result = CompletableDeferred<LyricsDocument?>()
         inFlight.putIfAbsent(request, result)?.let { return it.await() }
         try {
-            return readDocument(request).also { result.complete(it) }
+            val document = if (request.contentUri.isCloudSong()) cloud.lyrics(request.contentUri) else readDocument(request)
+            result.complete(document)
+            return document
         } catch (failure: Throwable) {
             result.completeExceptionally(failure)
             throw failure

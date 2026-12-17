@@ -23,6 +23,7 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -94,6 +95,33 @@ class NeteaseSearchClient(
         val query = normalizeNeteaseSongQuery(keywords)
         if (query.isEmpty()) return@withContext MusicPage(emptyList(), safePage, size, 0)
 
+        val primary = try {
+            webSongPage(query, safePage, size)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: IOException) {
+            null
+        } catch (_: org.json.JSONException) {
+            null
+        }
+        if (primary != null) return@withContext primary
+        batchSongPage(query, safePage, size)
+    }
+
+    private fun webSongPage(query: String, page: Int, size: Int): MusicPage<SearchSong> {
+        val url = "https://music.163.com/api/search/get/web".toHttpUrl().newBuilder()
+            .addQueryParameter("s", query).addQueryParameter("type", "1")
+            .addQueryParameter("limit", size.toString())
+            .addQueryParameter("offset", ((page.toLong() - 1) * size).toString()).build()
+        val request = Request.Builder().url(url).header("Referer", "https://music.163.com/").build()
+        val response = httpClient.newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("网易云搜索 HTTP ${it.code}")
+            JSONObject(it.body.string())
+        }
+        return parseNeteaseWebSongs(response, page, size)
+    }
+
+    private fun batchSongPage(query: String, safePage: Int, size: Int): MusicPage<SearchSong> {
         val payload = JSONObject()
             .put("keyword", query)
             .put("needCorrect", "1")
@@ -158,7 +186,7 @@ class NeteaseSearchClient(
         val total = result.optLong("totalCount", -1L).takeIf { it >= 0L }
         val hasMoreByCount = total?.let { safePage.toLong() * size < it } ?: (songs.length() >= size)
         val hasMore = songs.length() > 0 && result.optBoolean("hasMore", hasMoreByCount)
-        MusicPage(items, safePage, size, total, hasMore)
+        return MusicPage(items, safePage, size, total, hasMore)
     }
 
     /**

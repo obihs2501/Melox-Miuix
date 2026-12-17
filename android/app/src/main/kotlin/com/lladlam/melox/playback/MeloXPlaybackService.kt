@@ -1498,8 +1498,8 @@ class MeloXPlaybackService : MediaSessionService(), MeloXLanHost {
                     .setEnableAudioTrackPlaybackParams(false)
                     .build(),
             ) {
-                override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
-                    super.configure(inputFormat, specifiedBufferSize, outputChannels)
+                override fun configure(config: AudioSink.AudioSinkConfig) {
+                    super.configure(config)
                     mixEqualizer.markStreamBoundary()
                 }
 

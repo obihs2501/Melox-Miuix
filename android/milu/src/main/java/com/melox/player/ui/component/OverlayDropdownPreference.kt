@@ -12,7 +12,7 @@ import top.yukonga.miuix.kmp.utils.*
 
 
 @Composable
-internal fun OverlayDropdownPreference(
+fun OverlayDropdownPreference(
     items: List<String>,
     selectedIndex: Int,
     title: String,
@@ -42,7 +42,7 @@ internal fun OverlayDropdownPreference(
 }
 
 @Composable
-internal fun OverlayDropdownPreference(
+fun OverlayDropdownPreference(
     entry: DropdownEntry,
     title: String,
     modifier: Modifier = Modifier,

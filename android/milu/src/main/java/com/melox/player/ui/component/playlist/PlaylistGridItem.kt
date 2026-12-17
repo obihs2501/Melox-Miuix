@@ -1,5 +1,7 @@
 package com.melox.player.ui.component.playlist
 
+import com.melox.player.cloudMusic
+import com.melox.player.isCloudSong
 import com.melox.player.ui.component.filledMusic1
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -106,8 +108,8 @@ fun PlaylistGridItem(
                 Text(
                     text = pluralStringResource(
                         R.plurals.playlist_card_song_count,
-                        playlist.entries.size,
-                        playlist.entries.size,
+                        playlist.cloudCount ?: playlist.entries.size,
+                        playlist.cloudCount ?: playlist.entries.size,
                     ),
                     modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 6.dp),
                     style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
@@ -222,6 +224,9 @@ private fun rememberPlaylistArtwork(playlist: LocalPlaylist, requestSizePx: Int)
         Triple(playlist.id, playlist.customCoverRevision to playlist.entries, requestSizePx),
     ) {
         withContext(Dispatchers.IO) {
+            playlist.cloudCover?.let { uri ->
+                return@withContext listOfNotNull(loadArtworkBitmap(context, uri, 0L, 0L, requestSizePx))
+            }
             loadPlaylistArtwork(
                 playlist = playlist,
                 loadArtwork = { track ->

@@ -9,6 +9,8 @@ data class LocalPlaylist(
     val entries: List<PlaylistTrackEntry> = emptyList(),
     // The image is persisted separately. This revision invalidates active artwork requests.
     internal val customCoverRevision: Long = 0,
+    val cloudCount: Int? = null,
+    val cloudCover: String? = null,
 )
 /** One stable playlist slot with enough metadata to remain visible when its source disappears. */
 data class PlaylistTrackEntry(

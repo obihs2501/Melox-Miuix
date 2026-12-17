@@ -1,5 +1,7 @@
  package com.melox.player.playback
 
+import com.melox.player.cloudMusic
+import com.melox.player.isCloudSong
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.res.Configuration
@@ -746,7 +748,7 @@ class PlaybackService : MediaSessionService() {
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         deck = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this, PlaybackExtractorsFactory()))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cloudMusic.dataSource(this), PlaybackExtractorsFactory()))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

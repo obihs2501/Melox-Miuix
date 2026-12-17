@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.MetadataRetriever
+import androidx.media3.inspector.MetadataRetriever
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.lladlam.melox.core.network.MeloXHttpClient
 import java.util.concurrent.ExecutionException

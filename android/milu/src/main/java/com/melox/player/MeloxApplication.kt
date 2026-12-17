@@ -16,7 +16,8 @@ import com.melox.player.ui.locale.setAppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
-open class MeloxApplication : Application() {
+abstract class MeloxApplication : Application() {
+    abstract val cloudMusic: CloudMusic
     internal val listeningStatistics by lazy { ListeningStatisticsStore(this) }
     internal val playlistRepository by lazy { PlaylistRepository(this) }
     internal val lyricsRepository by lazy { LyricsRepository(this) }

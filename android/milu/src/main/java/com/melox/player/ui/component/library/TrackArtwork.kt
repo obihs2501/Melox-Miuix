@@ -1,5 +1,7 @@
 package com.melox.player.ui.component.library
 
+import com.melox.player.cloudMusic
+import com.melox.player.isCloudSong
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -820,6 +822,11 @@ private fun loadArtworkThumbnail(
     artistImage: Boolean = false,
 ): ArtworkExtractionResult {
     return try {
+        if (contentUri.isCloudSong()) {
+            val bytes = context.cloudMusic.artwork(contentUri) ?: return ArtworkExtractionResult.Failed
+            return decodeSampledBitmap({ bytes.inputStream() }, targetSizePx.coerceAtLeast(1))
+                ?.let(ArtworkExtractionResult::Loaded) ?: ArtworkExtractionResult.Failed
+        }
         readEmbeddedArtwork(context, contentUri, artistImage) { open ->
             decodeSampledBitmap(open, targetSizePx.coerceAtLeast(1))
         }?.let(ArtworkExtractionResult::Loaded)
