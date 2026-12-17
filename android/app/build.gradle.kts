@@ -123,7 +123,7 @@ val downloadOnnxRuntime by tasks.registering {
             zip.getInputStream(classes).use { input ->
                 File(stage, "classes.jar").outputStream().use { output -> input.copyTo(output) }
             }
-            for (abi in listOf("arm64-v8a", "armeabi-v7a")) {
+            for (abi in listOf("arm64-v8a")) {
                 val target = File(stage, "jniLibs/$abi")
                 target.mkdirs()
                 for (name in listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")) {
@@ -160,7 +160,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
+            include("arm64-v8a")
             isUniversalApk = false
         }
     }

@@ -43,6 +43,8 @@ jobs:
             --tests '*UnifiedMusicServiceTest' \
             --tests '*MusicProviderArchitectureTest' \
             --tests '*PlaybackFallback*' \
+            --tests '*CrossProviderPlaybackFallbackResolverTest' \
+            --tests '*Miuix*Test' \
             --tests '*NeteaseQuality*' \
             --tests '*ConfiguredResolver*'
 

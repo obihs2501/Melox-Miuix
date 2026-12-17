@@ -69,16 +69,16 @@ class NeteaseSessionStore(
         val requestedCookie = cookie
         isRefreshing = true
         errorMessage = null
-        runCatching {
-            NeteaseSearchClient(cookieProvider = { requestedCookie }).accountProfile()
-        }.onSuccess { account ->
-            // A slow response for account A must not overwrite a later login as B.
+        try {
+            val account = NeteaseSearchClient(cookieProvider = { requestedCookie }).accountProfile()
             if (cookie == requestedCookie) profile = account
-        }.onFailure { error ->
-            if (error is kotlinx.coroutines.CancellationException) throw error
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
             if (cookie == requestedCookie) errorMessage = error.message ?: "账号信息读取失败"
+        } finally {
+            if (cookie == requestedCookie) isRefreshing = false
         }
-        isRefreshing = false
     }
 
     /**
@@ -98,6 +98,7 @@ class NeteaseSessionStore(
         // The cached profile belongs to the previous cookie, even when the new
         // cookie is non-empty. Never present an A/B mixed account state.
         profile = null
+        isRefreshing = false
         errorMessage = null
         return true
     }
@@ -106,6 +107,7 @@ class NeteaseSessionStore(
         preferences.edit().remove(KEY_COOKIE).apply()
         cookie = ""
         profile = null
+        isRefreshing = false
         errorMessage = null
         clearWebViewCookies()
     }
