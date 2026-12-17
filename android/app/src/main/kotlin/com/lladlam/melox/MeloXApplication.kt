@@ -14,7 +14,7 @@ import com.lladlam.melox.core.diagnostics.MeloXCrashRecorder
 import com.lladlam.melox.ui.animation.MeloXSystemScale
 import com.lladlam.melox.ui.player.ArtworkDynamicPaletteProvider
 
-class MeloXApplication : Application() {
+class MeloXApplication : com.melox.player.MeloxApplication() {
     override fun onCreate() {
         super.onCreate()
         // Isolated plugin workers must not initialize app accounts, caches, diagnostics or UI.

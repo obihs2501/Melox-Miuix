@@ -11,12 +11,13 @@ dependencyResolutionManagement {
         repositories {
             google()
             mavenCentral()
+            maven("https://maven.aliyun.com/repository/public") { content { includeGroup("com.github.promeg") } }
             maven { url = uri("https://jitpack.io") }
         }
     }
 
 rootProject.name = "MeloX-Android"
-include(":app")
+include(":app", ":milu")
 include(":hidden-api")
 include(":baselineprofile")
 include(":innertube")

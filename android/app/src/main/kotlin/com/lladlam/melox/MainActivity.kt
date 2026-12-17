@@ -39,7 +39,6 @@ import com.lladlam.melox.ui.player.MeloXListenTogetherInviteActivity
 import com.lladlam.melox.ui.player.MeloXFloatingLyricsPip
 import com.lladlam.melox.ui.player.MeloXFloatingLyricsPipScreen
 import com.lladlam.melox.ui.MeloXApp
-import com.lladlam.melox.ui.miuix.MiuixApp
 import com.lladlam.melox.ui.layout.MeloXDetailPageOwner
 import com.lladlam.melox.ui.layout.MeloXDetailPaneState
 import com.lladlam.melox.ui.settings.MeloXSettingsPreferences
@@ -137,9 +136,10 @@ class MainActivity : ComponentActivity(), MeloXDetailPageOwner {
                     } else {
                      Box(Modifier.fillMaxSize().alpha(pageAlpha)) {
                         mainPageState.SaveableStateProvider("main") {
-                         MiuixApp(
-                            openNowPlayingRequest = openNowPlayingRequest,
-                         )
+                            LaunchedEffect(Unit) {
+                                startActivity(Intent(this@MainActivity, com.melox.player.MainActivity::class.java))
+                                finish()
+                            }
                         }
                     }
                     if (splashAlpha > 0f) {

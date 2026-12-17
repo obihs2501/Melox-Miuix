@@ -171,7 +171,7 @@ android {
     defaultConfig {
         buildConfigField("int", "BUILD_REV", buildRevision.get().toString())
         applicationId = "com.obihs2501.melox.miuix"
-        minSdk = 24
+        minSdk = 28
         targetSdk = 37
         versionCode = 32
         versionName = "0.8.0-miuix.1"
@@ -463,6 +463,7 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
 
+    implementation(project(":milu"))
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
     implementation(libs.miuix.material)
@@ -494,11 +495,11 @@ dependencies {
     // Java port used by the upstream Sonify project). GPL-3.0-compatible dependency.
     implementation("me.tatarka.google.material:material-color-utilities:0.1.2")
 
-    implementation("androidx.media3:media3-common:1.10.1")
-    implementation("androidx.media3:media3-datasource:1.10.1")
-    implementation("androidx.media3:media3-datasource-okhttp:1.10.1")
-    implementation("androidx.media3:media3-exoplayer:1.10.1")
-    implementation("androidx.media3:media3-session:1.10.1")
+    implementation("androidx.media3:media3-common:1.12.0-rc01")
+    implementation("androidx.media3:media3-datasource:1.12.0-rc01")
+    implementation("androidx.media3:media3-datasource-okhttp:1.12.0-rc01")
+    implementation("androidx.media3:media3-exoplayer:1.12.0-rc01")
+    implementation("androidx.media3:media3-session:1.12.0-rc01")
     // Prebuilt Media3 FFmpeg audio decoder by Jellyfin (GPL-3.0); software FLAC fallback
     // for devices whose platform FLAC decoder is broken (QtiFlacDecoderWorkaround).
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")

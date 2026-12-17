@@ -15,7 +15,7 @@
          composes or executes those classes, so overriding their library
          minSdk is safe here. -->
     <uses-sdk
-        tools:overrideLibrary="com.xzakota.hyper.notification.focus,com.hchen.superlyricapi,io.github.neoruaa.glasmio.ui,io.github.neoruaa.glasmio.glass,io.github.neoruaa.glasmio.core,io.github.neoruaa.glasmio.icons,com.nevoit.sfcompose.library" />
+        tools:overrideLibrary="com.xzakota.hyper.notification.focus,com.hchen.superlyricapi,io.github.neoruaa.glasmio.ui,io.github.neoruaa.glasmio.glass,io.github.neoruaa.glasmio.core,io.github.neoruaa.glasmio.icons,com.nevoit.sfcompose.library,top.yukonga.miuix.kmp.blur" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
@@ -115,10 +115,6 @@
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
         </activity>
 
         <!-- 整页推入/退回的页面 Activity：不锁方向（跟随系统默认）。
