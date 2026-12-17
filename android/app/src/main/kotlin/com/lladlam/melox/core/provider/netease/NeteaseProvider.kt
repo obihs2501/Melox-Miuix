@@ -142,7 +142,7 @@ class NeteaseProvider(
         withContext(Dispatchers.IO) {
             val result = qualityClient.downloadSourceBlocking(track.requireNeteaseId(), quality.toNeteaseQuality())
             PlaybackResolution.Playable(result.url, requestedQuality = quality, actualQuality = result.quality?.toTier(),
-                bitrate = result.bitrate, format = result.format)
+                bitrate = result.bitrate, format = result.format, expiresAtEpochMs = playbackUrlExpiresAt())
         }
 
     override suspend fun resolvePlayback(
@@ -165,9 +165,14 @@ class NeteaseProvider(
             actualQuality = result.quality?.toTier(),
             bitrate = result.bitrate,
             format = result.format,
+            expiresAtEpochMs = playbackUrlExpiresAt(),
         )
     }
 }
+
+private const val NETEASE_PLAYBACK_URL_TTL_MS = 12 * 60 * 1000L
+
+private fun playbackUrlExpiresAt(): Long = System.currentTimeMillis() + NETEASE_PLAYBACK_URL_TTL_MS
 
 private fun MusicTrack.requireNeteaseId(): Long {
     require(id.source == MusicSource.Netease) {

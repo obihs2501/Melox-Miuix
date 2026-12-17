@@ -58,6 +58,7 @@ class NeteasePlaybackResolver(
             size > MAX_RESOLVED_URIS
     }
     private val inFlight = ConcurrentHashMap<ResolveKey, CompletableFuture<ResolvedRequest>>()
+    private val cacheGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     /**
      * 「音源不可用」短期冷却表。
@@ -121,6 +122,7 @@ class NeteasePlaybackResolver(
                     .getOrElse { throw IOException("Unable to resolve playback source", it.cause ?: it) }
             }
         }
+        val generation = cacheGeneration.get()
         return try {
             val resolved = try {
                 val source = qualityClient.playbackSourceBlocking(
@@ -166,15 +168,21 @@ class NeteasePlaybackResolver(
                 )
             }
             synchronized(cacheLock) {
-                recentFailures.remove(key)
-                resolvedUris[key] = resolved
+                // invalidate() may have run while this request was in flight; do not
+                // republish a URL the caller already asked us to discard.
+                if (cacheGeneration.get() == generation) {
+                    recentFailures.remove(key)
+                    resolvedUris[key] = resolved
+                }
             }
             pending.complete(resolved)
             resolved
         } catch (error: Throwable) {
-            if (error.blocksPlaybackSource()) {
+            if (error.blocksPlaybackSource() && cacheGeneration.get() == generation) {
                 synchronized(cacheLock) {
-                    recentFailures[key] = RecentFailure(error, System.currentTimeMillis())
+                    if (cacheGeneration.get() == generation) {
+                        recentFailures[key] = RecentFailure(error, System.currentTimeMillis())
+                    }
                 }
             }
             pending.completeExceptionally(error)
@@ -256,6 +264,7 @@ class NeteasePlaybackResolver(
         }
         if (uri.scheme != MELOX_SCHEME || uri.host != SONG_HOST) return
         val songId = uri.lastPathSegment?.toLongOrNull() ?: return
+        cacheGeneration.incrementAndGet()
         synchronized(cacheLock) {
             resolvedUris.keys.removeAll { it.songId == songId }
             recentFailures.keys.removeAll { it.songId == songId }

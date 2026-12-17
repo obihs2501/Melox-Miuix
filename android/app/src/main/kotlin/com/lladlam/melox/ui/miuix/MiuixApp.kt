@@ -648,6 +648,11 @@ private fun MiuixPlayerScreen(state: MeloXPlaybackUiState, onBack: () -> Unit) {
     BackHandler { onBack() }
     val duration = state.durationMs.coerceAtLeast(1L)
     var dragRatio by remember { mutableStateOf<Float?>(null) }
+    var volume by remember { mutableFloatStateOf(state.volume) }
+    var draggingVolume by remember { mutableStateOf(false) }
+    LaunchedEffect(state.volume, draggingVolume) {
+        if (!draggingVolume) volume = state.volume
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
@@ -738,6 +743,22 @@ private fun MiuixPlayerScreen(state: MeloXPlaybackUiState, onBack: () -> Unit) {
                 )
             }
         }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "音量",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Slider(
+            value = volume,
+            onValueChange = {
+                draggingVolume = true
+                volume = it.coerceIn(0f, 1f)
+                state.changeVolume(volume)
+            },
+            onValueChangeFinished = { draggingVolume = false },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
