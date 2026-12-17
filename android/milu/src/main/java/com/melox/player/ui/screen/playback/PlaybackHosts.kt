@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.melox.player.data.library.ArtistGroup
 import com.melox.player.model.LyricAnimationMode
 import com.melox.player.model.LyricsTranslationLanguage
+import com.melox.player.isCloudSong
 import com.melox.player.model.MusicTrack
 import com.melox.player.model.PlaybackBackgroundStyle
 import com.melox.player.model.CoverShape
@@ -122,9 +123,18 @@ internal fun FullPlayerHost(
     val sleepTimerSelectionSeconds by viewModel.sleepTimerSelectionSeconds.collectAsStateWithLifecycle()
     val autoExtendSleepTimer by viewModel.autoExtendSleepTimer.collectAsStateWithLifecycle()
     val playbackPauseFade by viewModel.playbackPauseFade.collectAsStateWithLifecycle()
-    val currentTrack = remember(tracks, playback.currentItem?.trackId) {
-        val trackId = playback.currentItem?.trackId
-        tracks.firstOrNull { it.id == trackId }
+    val currentTrack = remember(tracks, playback.currentItem) {
+        val item = playback.currentItem ?: return@remember null
+        val trackId = item.trackId ?: return@remember null
+        if (item.contentUri.isCloudSong()) {
+            MusicTrack(
+                id = trackId, title = item.title, artist = item.artist, album = item.album,
+                durationMs = item.durationMs, dateAddedEpochSeconds = 0,
+                dateModifiedEpochSeconds = item.dateModifiedEpochSeconds,
+                fileName = null, fileSizeBytes = item.fileSizeBytes, contentUri = item.contentUri,
+                titleSectionKey = "#", titleSortKey = item.title,
+            )
+        } else tracks.firstOrNull { it.id == trackId }
     }
     FullPlayerScreen(
         playback = playback,
