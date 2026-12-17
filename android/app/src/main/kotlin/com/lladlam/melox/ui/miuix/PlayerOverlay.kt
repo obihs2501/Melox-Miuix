@@ -45,7 +45,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val muted = Color.White.copy(alpha = .62f)
 
 @Composable
-internal fun PlayerOverlay(state: MeloXPlaybackUiState, visible: Boolean, queue: Boolean,
+internal fun PlayerOverlay(state: MeloXPlaybackUiState, sheet: PlayerSheetMotion, visible: Boolean, queue: Boolean,
     catalog: CloudCatalog, login: () -> Unit, onQueue: (Boolean) -> Unit, onClose: () -> Unit) {
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
@@ -58,31 +58,21 @@ internal fun PlayerOverlay(state: MeloXPlaybackUiState, visible: Boolean, queue:
         }
     }
     BackHandler(visible) { back() }
-    AnimatedVisibility(visible, enter = slideInVertically(spring(1f, 300f)) { it } + fadeIn(),
-        exit = slideOutVertically(spring(1f, 300f)) { it } + fadeOut()) {
-        val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 100.dp.toPx() }
-        var drag by remember { mutableFloatStateOf(0f) }
-        var dragging by remember { mutableStateOf(false) }
-        val offset by animateFloatAsState(drag, spring(1f, 300f), label = "return")
+    if (sheet.display(visible)) {
         val words = rememberAlternativeLyrics(state, active = visible && !queue)
-        Box(Modifier.fillMaxSize().graphicsLayer {
-            translationY = if (dragging) drag else offset
-            scaleX = 1f - (translationY / size.height).coerceIn(0f, 1f) * .12f
-        }.background(Color(0xff19191d)).draggable(
-            state = rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) },
-            orientation = Orientation.Vertical, enabled = !queue && !lyrics,
-            onDragStarted = { dragging = true }, onDragStopped = { velocity ->
-                dragging = false
-                if (velocity > threshold * 8 || drag > threshold) { options = false; onClose() }
-                drag = 0f
+        Box(sheet.container().fillMaxSize().background(Color(0xff19191d)).draggable(
+            state = rememberDraggableState(sheet::drag),
+            orientation = Orientation.Vertical, enabled = visible && !queue && !lyrics,
+            onDragStopped = { velocity ->
+                if (!sheet.release(velocity)) { options = false; onClose() }
             },
         )) {
-            Crossfade(state.artworkUrl, label = "cover-tint") { url ->
+            Crossfade(state.artworkUrl, animationSpec = androidx.compose.animation.core.tween(400), label = "cover-tint") { url ->
                 AsyncImage(url, contentDescription = null, contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.25f; scaleY = 1.25f }.blur(80.dp))
             }
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.47f), Color.Black.copy(.76f)))))
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 6.dp)) {
+            Column(sheet.content().fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { back() }) {
                         Icon(rememberSymbolPainter(if (queue) MiuixIcons.Symbol.Close1 else MiuixIcons.Symbol.ChevronBackward),

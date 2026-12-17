@@ -68,9 +68,7 @@ internal class CloudCatalog(private val context: Context, private val session: N
         private set
 
     fun submit(input: String) {
-        val text = input.trim()
-        if (text.isEmpty()) return
-        query = text
+        query = input.trim()
         requestedPage = 1
         search = LoadState()
     }

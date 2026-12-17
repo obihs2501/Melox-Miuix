@@ -6,6 +6,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -103,8 +106,11 @@ internal fun LazyListScope.trackRows(songs: List<SearchSong>, catalog: CloudCata
 }
 
 @Composable
-internal fun MiuixMiniPlayer(state: MeloXPlaybackUiState, onOpenPlayer: () -> Unit, onQueue: () -> Unit) {
-    Row(Modifier.dock().height(58.dp).clickable(onClick = onOpenPlayer).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun MiuixMiniPlayer(state: MeloXPlaybackUiState, sheet: PlayerSheetMotion, onOpenPlayer: () -> Unit, onQueue: () -> Unit) {
+    Row(sheet.miniBar().dock().height(64.dp).draggable(
+        state = rememberDraggableState(sheet::drag), orientation = Orientation.Vertical, enabled = state.hasMedia,
+        onDragStopped = { if (sheet.release(it)) onOpenPlayer() },
+    ).clickable(onClick = onOpenPlayer).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         AnimatedContent(Triple(state.artworkUrl, state.title, state.artist), modifier = Modifier.weight(1f).pointerInput(state) {
             var drag = 0f
             detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = {

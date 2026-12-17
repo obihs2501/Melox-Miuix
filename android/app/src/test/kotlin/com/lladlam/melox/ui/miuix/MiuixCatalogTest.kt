@@ -36,6 +36,21 @@ class MiuixCatalogTest {
         }
     }
 
+    @Test fun playerDragUsesTheMeasuredBarBeforeTheFirstExpansion() {
+        val sheet = PlayerSheetMotion()
+        sheet.updateBounds(androidx.compose.ui.geometry.Rect(16f, 968f, 500f, 1032f))
+        sheet.drag(-150f)
+        assertEquals(.15f, sheet.progress, .001f)
+        assertFalse(sheet.release(0f))
+        assertTrue(sheet.release(-3000f))
+        sheet.drag(-2000f)
+        assertEquals(1f, sheet.progress, .001f)
+        sheet.drag(600f)
+        assertFalse(sheet.release(0f))
+        sheet.drag(1000f)
+        assertEquals(0f, sheet.progress, .001f)
+    }
+
     @Test fun kugouLiteIsFirstAlternativeToNetease() {
         val fallback = MeloXRemoteConfigDefaults.FallbackOrder.first { it != MusicSource.Netease.storageValue }
         assertEquals(MusicSource.KugouLite.storageValue, fallback)

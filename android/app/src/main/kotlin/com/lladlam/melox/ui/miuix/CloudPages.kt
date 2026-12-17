@@ -166,7 +166,13 @@ internal fun SongsPage(catalog: CloudCatalog, session: NeteaseSessionStore, logi
     LaunchedEffect(catalog.query) { list.scrollToItem(0) }
     val submit = { catalog.submit(field.text.toString()); focus.clearFocus() }
     Column(Modifier.fillMaxSize()) {
-        PageTitle("歌曲")
+        PageTitle("歌曲") {
+            if (searched) Text("取消搜索", modifier = Modifier.clickable {
+                field.edit { replace(0, length, "") }
+                catalog.submit("")
+                focus.clearFocus()
+            }.padding(10.dp), color = MiuixTheme.colorScheme.primary)
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(state = field, modifier = Modifier.weight(1f), label = "搜索网易云音乐", useLabelAsPlaceholder = true,
                 cornerRadius = 24.dp, lineLimits = TextFieldLineLimits.SingleLine, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

@@ -66,6 +66,7 @@ fun MiuixApp(openNowPlayingRequest: Int = 0) {
         val playback = rememberMeloXPlaybackUiState()
         var legacy by rememberSaveable { mutableStateOf(false) }
         var showKugou by rememberSaveable { mutableStateOf(false) }
+        val sheet = remember { PlayerSheetMotion() }
         var player by rememberSaveable { mutableStateOf(false) }
         var queue by rememberSaveable { mutableStateOf(false) }
         var handled by rememberSaveable { mutableIntStateOf(0) }
@@ -127,9 +128,10 @@ fun MiuixApp(openNowPlayingRequest: Int = 0) {
                         }
                     }
                 }
-                CompositionLocalProvider(LocalDockBackdrop provides backdrop.takeIf { glass }) {
+                val keyboardOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+                if (!keyboardOpen) CompositionLocalProvider(LocalDockBackdrop provides backdrop.takeIf { glass }) {
                     Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        MiuixMiniPlayer(playback, onOpenPlayer = {
+                        MiuixMiniPlayer(playback, sheet, onOpenPlayer = {
                             if (playback.hasMedia) player = true else { detail = null; select(1) }
                         }, onQueue = openQueue)
                         Spacer(Modifier.height(6.dp))
@@ -145,7 +147,7 @@ fun MiuixApp(openNowPlayingRequest: Int = 0) {
                 BackHandler { showKugou = false }
                 KugouLoginScreen(lite = true, onDismiss = { showKugou = false }, onLoggedIn = { showKugou = false })
             }
-            PlayerOverlay(playback, player, queue, catalog, login,
+            PlayerOverlay(playback, sheet, player, queue, catalog, login,
                 onQueue = { queue = it }, onClose = { queue = false; player = false })
         }
     }
