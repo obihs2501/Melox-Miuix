@@ -14,6 +14,17 @@ class OnlinePlaylistTest {
         fileName = null, fileSizeBytes = 0, titleSortKey = "Title", titleSectionKey = "T",
     )
 
+    @Test fun queueSelectionSkipsInaccessibleFilesAndRetainsCloudOrder() {
+        val first = track(-17, "melox://song/17")
+        val missing = track(32, "content://media/external/audio/media/32")
+        val last = track(-42, "melox://song/42")
+        val entries = listOf(first, missing, last).map { PlaylistTrackEntry(it.id.toString(), 0, it) }
+        val playlist = LocalPlaylist("mixed", "Test", 0, 0, entries)
+        val rows = resolvePlaylistTracks(playlist, emptyList(), emptySet())
+        assertEquals(listOf(first, last) to 1, com.melox.player.data.playlist.resolvePlaylistPlaybackSelection(rows, "-42"))
+        assertNull(com.melox.player.data.playlist.resolvePlaylistPlaybackSelection(rows, "32"))
+    }
+
     @Test fun cloudEntriesDoNotRequireLocalStoragePermission() {
         val online = track(-31, "melox://song/31?title=test")
         val local = track(31, "content://media/external/audio/media/31")
