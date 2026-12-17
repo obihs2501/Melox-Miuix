@@ -1,5 +1,7 @@
 package com.melox.player.ui.component.library
 
+import com.melox.player.isCloudSong
+
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
@@ -76,7 +78,9 @@ internal fun handleSongListTrackClick(
     onOpenPlayer: () -> Unit,
     onPlayTrack: () -> Unit,
 ) {
-    if (selectedTrack.contentUri == currentTrackContentUri) {
+    val sameCloudSong = selectedTrack.contentUri.isCloudSong() &&
+        selectedTrack.contentUri.substringBefore('?') == currentTrackContentUri?.substringBefore('?')
+    if (sameCloudSong || selectedTrack.contentUri == currentTrackContentUri) {
         onOpenPlayer()
     } else {
         onPlayTrack()

@@ -7,7 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.melox.player.cloudMusic
 import com.melox.player.model.LocalPlaylist
 import com.melox.player.model.MusicTrack
@@ -27,18 +27,13 @@ internal class OnlineLibrary {
 @Composable
 internal fun rememberOnlineLibrary(): OnlineLibrary {
     val cloud = LocalContext.current.cloudMusic
-    val online = remember(cloud) { OnlineLibrary() }
-    LifecycleResumeEffect(cloud) {
-        online.revision++
-        onPauseOrDispose { }
-    }
-    LaunchedEffect(cloud, online.revision) {
+    val session by cloud.sessionRevision.collectAsStateWithLifecycle()
+    val online = remember(cloud, session) { OnlineLibrary() }
+    LaunchedEffect(online, online.revision) {
         online.failed = false
         online.loading = true
         try {
             val account = cloud.account()
-            online.playlists = emptyList()
-            online.daily = null
             supervisorScope {
                 launch {
                     try {
@@ -80,6 +75,8 @@ internal class OnlineSearch {
             else -> return
         }
         Text(title, modifier = Modifier.fillMaxWidth().clickable(enabled = !loading && (more || failed)) {
+            if (loading) return@clickable
+            loading = true
             if (failed) retry++ else page++
         }.padding(20.dp))
     }
@@ -88,7 +85,9 @@ internal class OnlineSearch {
 @Composable
 internal fun rememberOnlineSearch(query: String): OnlineSearch {
     val cloud = LocalContext.current.cloudMusic
-    val results = remember(query) { OnlineSearch() }
+    val session by cloud.sessionRevision.collectAsStateWithLifecycle()
+    val results = remember(query, session) { OnlineSearch() }
+    val artworkScope = rememberCoroutineScope()
     LaunchedEffect(results, results.page, results.retry) {
         if (query.isBlank()) return@LaunchedEffect
         results.loading = true
@@ -100,6 +99,16 @@ internal fun rememberOnlineSearch(query: String): OnlineSearch {
             val combined = (results.tracks + response.songs).distinctBy { it.id }
             results.more = response.hasMore && combined.size > results.tracks.size
             results.tracks = combined
+            response.withArtwork?.let { enrich ->
+                artworkScope.launch {
+                    try {
+                        val covers = enrich().associateBy { it.id }
+                        ensureActive()
+                        results.tracks = results.tracks.map { covers[it.id] ?: it }
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) { /* Search remains usable without artwork. */ }
+                }
+            }
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { results.failed = true }
         finally { results.loading = false }
@@ -111,10 +120,11 @@ internal fun rememberOnlineSearch(query: String): OnlineSearch {
 internal fun rememberOnlinePlaylist(playlist: LocalPlaylist?): LocalPlaylist? {
     val cloud = LocalContext.current.cloudMusic
     val cloudId = playlist?.id?.takeIf { it.startsWith("netease:") }?.substringAfter(':')?.toLongOrNull() ?: return playlist
-    var result by remember(playlist) { mutableStateOf<LocalPlaylist?>(null) }
+    val session by cloud.sessionRevision.collectAsStateWithLifecycle()
+    var result by remember(playlist, session) { mutableStateOf<LocalPlaylist?>(null) }
     var retry by remember(playlist) { mutableIntStateOf(0) }
     var error by remember(playlist) { mutableStateOf(false) }
-    LaunchedEffect(playlist, retry) {
+    LaunchedEffect(playlist, session, retry) {
         error = false
         try {
             val tracks = cloud.playlist(cloudId)

@@ -40,6 +40,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.melox.player.R
+import com.melox.player.cloudMusic
+import com.melox.player.isCloudSong
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.melox.player.data.library.ArtistGroup
 import com.melox.player.data.library.artistGroupKey
 import com.melox.player.data.library.displayArtistName
@@ -283,6 +289,10 @@ fun TrackActionsOverlay(
                             onDismiss()
                         },
                     )
+                    if (selectedTrack.contentUri.isCloudSong()) {
+                        NeteaseFavoriteAction(selectedTrack)
+                        return@Card
+                    }
                     onGoToAlbum?.let { goToAlbum ->
                         selectedTrack.album?.let { albumName ->
                             TrackAction(
@@ -779,4 +789,53 @@ internal fun MusicTrack.displayFileLocation(): String? {
     }
     val name = fileName?.trim()?.takeIf(String::isNotEmpty)
     return name?.let { "$baseFolder/$it" } ?: baseFolder
+}
+
+@Composable
+private fun NeteaseFavoriteAction(track: MusicTrack) {
+    val context = LocalContext.current
+    val cloud = context.cloudMusic
+    val session by cloud.sessionRevision.collectAsStateWithLifecycle()
+    val id = android.net.Uri.parse(track.contentUri).lastPathSegment?.toLongOrNull() ?: return
+    val scope = rememberCoroutineScope()
+    var liked by remember(session, id) { mutableStateOf<Boolean?>(null) }
+    var busy by remember(session, id) { mutableStateOf(true) }
+    var retry by remember(session, id) { mutableStateOf(0) }
+    var failed by remember(session, id) { mutableStateOf(false) }
+    LaunchedEffect(session, id, retry) {
+        busy = true
+        failed = false
+        try {
+            liked = cloud.favorites()?.contains(id)
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { failed = true }
+        finally { busy = false }
+    }
+    val current = liked
+    val revision = session
+    TrackAction(
+        icon = if (current == true) MiuixIcons.Symbol.Reset.toImageVector() else MiuixIcons.Symbol.AddCircle.toImageVector(),
+        text = when {
+            busy -> "正在同步网易云收藏…"
+            failed -> "读取收藏失败，点击重试"
+            current == null -> "在设置中登录网易云后可收藏"
+            current -> "取消网易云喜欢"
+            else -> "添加到网易云我喜欢的音乐"
+        },
+        enabled = !busy && (failed || current != null),
+        onClick = {
+            if (failed) retry++ else if (!busy && current != null) {
+                busy = true
+                scope.launch {
+                    try {
+                        cloud.setFavorite(id, !current, revision)
+                        liked = !current
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) {
+                        Toast.makeText(context, "收藏尚未同步，请稍后检查", Toast.LENGTH_SHORT).show()
+                    } finally { busy = false }
+                }
+            }
+        },
+    )
 }

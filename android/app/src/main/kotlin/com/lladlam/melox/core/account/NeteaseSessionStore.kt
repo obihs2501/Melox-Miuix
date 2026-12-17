@@ -1,6 +1,9 @@
 package com.lladlam.melox.core.account
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import android.webkit.CookieManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -49,6 +52,7 @@ class NeteaseSessionStore(
                 preferences.edit().putString(KEY_COOKIE, normalized).apply()
                 cookie = normalized
                 profile = account
+                sessionChanges.update { it + 1 }
             }
             account
         }.onFailure { error ->
@@ -109,10 +113,14 @@ class NeteaseSessionStore(
         profile = null
         isRefreshing = false
         errorMessage = null
+        sessionChanges.update { it + 1 }
         clearWebViewCookies()
     }
 
     companion object {
+        private val sessionChanges = MutableStateFlow(0L)
+        val sessionRevision = sessionChanges.asStateFlow()
+
         private const val PREFERENCES_NAME = "netease_session"
         private const val KEY_COOKIE = "cookie_header"
 

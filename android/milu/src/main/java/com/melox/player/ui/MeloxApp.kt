@@ -111,6 +111,7 @@ import com.melox.player.model.DynamicColorSource
 import com.melox.player.model.PlaybackBackgroundStyle
 import com.melox.player.model.usesDarkPlaybackBackground
 import com.melox.player.model.ScanStatus
+import com.melox.player.isCloudSong
 import com.melox.player.model.MusicTrack
 import com.melox.player.ui.component.animation.InteractiveHighlight
 import com.melox.player.ui.component.playback.playerSheetBarAlpha
@@ -288,6 +289,11 @@ fun MeloxApp(
         preparedFolderPresentation.withHiddenFolders(hiddenFolderPaths)
     }
     val playlistState by viewModel.playlistState.collectAsStateWithLifecycle()
+    val online = rememberOnlineLibrary()
+    val browsablePlaylists = remember(online.playlists, playlistState.playlists) {
+        online.playlists + playlistState.playlists
+    }
+    val playlistsReady = browsablePlaylists.isNotEmpty() || (playlistState.loaded && !online.loading)
     val settings = uiState.settings
     val context = LocalContext.current
     LaunchedEffect(viewModel, context) {
@@ -1372,10 +1378,12 @@ fun MeloxApp(
                         useSmallTopAppBar = useSmallTopAppBar,
                     ) { contentPadding, scrollBehavior ->
                         HomeScreen(
-                            tracks = uiState.tracks,
-                            recommendations = homeRecommendations,
-                            playlists = playlistState.playlists,
-                            playlistsLoaded = playlistState.loaded,
+                            tracks = online.daily?.tracks ?: uiState.tracks,
+                            recommendations = online.daily ?: homeRecommendations,
+                            onlineLoading = online.loading,
+                            onRetryOnline = if (online.failed) ({ online.revision++ }) else null,
+                            playlists = browsablePlaylists,
+                            playlistsLoaded = playlistsReady,
                             scanStatus = uiState.scanStatus,
                             blurEnabled = settings.blurEnabled,
                             onOpenPlaylists = {
@@ -1404,7 +1412,9 @@ fun MeloxApp(
                                         viewModel.playbackState.value.currentItem?.contentUri,
                                     onOpenPlayer = openCurrentPlayer,
                                     onPlayTrack = {
-                                        viewModel.playHomeRecommendation(track, recommendations)
+                                        if (track.contentUri.isCloudSong()) {
+                                            viewModel.playTracks(recommendations, recommendations.indexOf(track))
+                                        } else viewModel.playHomeRecommendation(track, recommendations)
                                     },
                                 )
                             },
@@ -1496,7 +1506,7 @@ fun MeloxApp(
                                 focused = songSearchFocused,
                                 backEnabled = pagerState.currentPage == SONGS_TAB_INDEX,
                                 queryState = songSearchQuery,
-                                label = stringResource(R.string.search_hint),
+                                label = "搜索网易云和本地歌曲",
                                 onFocusedChange = { songSearchFocused = it },
                                 onVisibleChange = { visible ->
                                     songSearchVisible = visible
@@ -1513,6 +1523,9 @@ fun MeloxApp(
                             musicPresentation.queueItems, songSearchQuery, searchQuery, songSearchFields,
                             match = songSearchFields::match,
                         )
+                        val keyword = searchQuery.orEmpty().trim()
+                        val netease = if (keyword.isNotEmpty()) rememberOnlineSearch(keyword) else null
+                        if (showingSearch) LaunchedEffect(keyword) { songsSearchListState.scrollToItem(0) }
                         MusicListScreen(
                             showLocateAction = !showingSearch,
                             showIndex = !showingSearch,
@@ -1520,6 +1533,8 @@ fun MeloxApp(
                             miniPlayerTop = miniPlayerTop,
                             playerContentBounds = playerContentBounds,
                             onTrackClick = onSongListTrackClick,
+                            onlineTracks = netease?.tracks.orEmpty(),
+                            onlineFooter = netease?.let { results -> { results.Footer() } },
                             displayedTracks = songs.displayed,
                             queueTracks = songs.queue,
                             sectionIndexMap = musicPresentation.queueSectionIndexMap,
@@ -2731,9 +2746,11 @@ fun MeloxApp(
                                                         libraryContent(outerPadding, libraryRoutes.indexOf(route.route), navigateBack)
                                                     AppRoute.PLAYLISTS ->
                                                         PlaylistLibraryScreen(
-                                                            playlists = playlistState.playlists,
-                                                            loaded = playlistState.loaded,
-                                                            onMovePlaylists = viewModel::movePlaylists,
+                                                            playlists = browsablePlaylists,
+                                                            loaded = playlistsReady,
+                                                            onMovePlaylists = { ids ->
+                                                                viewModel.movePlaylists(ids.filterNot { it.startsWith("netease:") })
+                                                            },
                                                             landscape = windowWidth > windowHeight,
                                                             bottomContentPadding =
                                                                 routeBottomPadding,
@@ -2758,15 +2775,8 @@ fun MeloxApp(
                                                         )
 
                                                     AppRoute.PLAYLIST_DETAIL -> {
-                                                        val playlist = remember(
-                                                            playlistState.playlists,
-                                                            route.contentKey,
-                                                        ) {
-                                                            playlistState.playlists.firstOrNull {
-                                                                it.id == route.contentKey
-                                                            }
-                                                        }
-                                                        playlist?.let {
+                                                        val playlist = browsablePlaylists.firstOrNull { it.id == route.contentKey }
+                                                        rememberOnlinePlaylist(playlist)?.let {
                                                             PlaylistDetailScreen(
                                                                 currentTrackContentUri = compactPlayback.currentItem?.contentUri,
                                                                 miniPlayerTop = miniPlayerTop,

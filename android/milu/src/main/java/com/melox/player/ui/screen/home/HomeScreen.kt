@@ -134,6 +134,8 @@ fun HomeScreen(
     recommendations: HomeRecommendations?,
     playlists: List<LocalPlaylist>,
     playlistsLoaded: Boolean,
+    onlineLoading: Boolean = false,
+    onRetryOnline: (() -> Unit)? = null,
     scanStatus: ScanStatus,
     blurEnabled: Boolean,
     onOpenPlaylists: () -> Unit,
@@ -174,7 +176,13 @@ fun HomeScreen(
             ),
             overscrollEffect = null,
         ) {
-        if (tracks.isEmpty()) {
+        if (onRetryOnline != null) item(key = "online_retry") {
+            Text("网易云内容加载失败，点击重试", modifier = Modifier.fillMaxWidth()
+                .clickable(onClick = onRetryOnline).padding(20.dp))
+        }
+        if (tracks.isEmpty() && onlineLoading) {
+            item(key = "home_recommendation_loading") { HomeRecommendationLoadingState(artworkSize = artworkSize) }
+        } else if (tracks.isEmpty()) {
             item(key = "home_recommendation_title") {
                 HomeSectionTitle(R.string.home_recommendation_title)
             }

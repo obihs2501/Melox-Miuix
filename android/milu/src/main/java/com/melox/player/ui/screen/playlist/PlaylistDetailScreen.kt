@@ -413,7 +413,7 @@ fun PlaylistDetailScreen(
                                     config = sortConfig,
                                     onConfigChange = onSortConfigChange,
                                 )
-                                PlaylistActionsButton(
+                                if (playlist.cloudCount == null) PlaylistActionsButton(
                                     onRename = { showRename = true },
                                     onCustomCover = {
                                         coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -537,7 +537,7 @@ fun PlaylistDetailScreen(
                                 descriptionOverride = unavailableDescription.takeUnless { item.available },
                                 selectionMode = selectingTracks,
                                 selected = entryId in selectedEntryIds,
-                                onLongClick = if (selectionAllowed) {
+                                onLongClick = if (selectionAllowed && playlist.cloudCount == null) {
                                     {
                                         selectedTrack = null
                                         selectionMode = true

@@ -1,54 +1,48 @@
 package com.lladlam.melox.ui.miuix
 
-import com.lladlam.melox.core.model.SearchSong
-import com.lladlam.melox.core.music.model.MusicPage
 import com.lladlam.melox.core.music.model.MusicSource
+import com.lladlam.melox.core.network.parseNeteaseWebSongs
 import com.lladlam.melox.core.remoteconfig.MeloXRemoteConfigDefaults
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.IOException
 
 class MiuixCatalogTest {
-    private fun song(id: Long) = SearchSong(id, "song$id", "artist", "album", artworkUrl = null)
-
-    @Test fun searchDeduplicatesOverlappingPagesWithoutLosingPosition() {
-        val initial = SearchResults(listOf(song(1), song(2)), 1, true)
-        val second = initial.append(MusicPage(listOf(song(2), song(3)), 2, 2))
-        assertEquals(listOf(1L, 2L, 3L), second.items.map { it.id })
-        assertTrue(second.more)
-        assertSame(second, second.append(MusicPage(listOf(song(4)), 2, 2)))
-        assertFalse(second.append(MusicPage(listOf(song(2), song(3)), 3, 2)).more)
+    @Test fun webSongsAcceptMissingCoversAndLongIds() {
+        val response = JSONObject("""{"code":200,"result":{"songCount":335,"songs":[
+            {"id":2668397359,"name":"晴天","artists":[{"id":42,"name":"甲"},{"name":"乙"}],
+             "album":{"id":17,"name":"专辑","picId":900},"duration":245000},
+            {"id":2668397359,"name":"重复"},{"id":0}]}}""")
+        val page = parseNeteaseWebSongs(response, 1, 20)
+        val song = page.items.single()
+        assertEquals(2668397359L, song.id)
+        assertEquals("甲 / 乙", song.artists)
+        assertEquals("专辑", song.album)
+        assertEquals(245000L, song.durationMs)
+        assertNull(song.artworkUrl)
+        assertTrue(page.hasMore)
+        assertFalse(parseNeteaseWebSongs(response, 17, 20).hasMore)
     }
 
-    @Test fun failedRefreshKeepsRowsAndCancellationIsNotAnError() = runBlocking {
-        val state = LoadState<Int>()
-        state.load { 42 }
-        state.load { error("offline") }
-        assertTrue(state.failed)
-        assertEquals(42, state.value)
-        try {
-            state.load { throw CancellationException() }
-            fail("cancellation must propagate")
-        } catch (_: CancellationException) {
-            assertFalse(state.failed)
-            assertFalse(state.loading)
+    @Test fun compactSongsWorkWithoutTotal() {
+        val response = JSONObject("""{"code":200,"result":{"songs":[{"id":7,"name":"歌曲","dt":2468,
+            "ar":[{"name":"歌手"}],"al":{"picUrl":"http://p1.music.126.net/a.jpg"}}]}}""")
+        val page = parseNeteaseWebSongs(response, 2, 1)
+        assertEquals("歌手", page.items.single().artists)
+        assertEquals(2468L, page.items.single().durationMs)
+        assertEquals("https://p1.music.126.net/a.jpg", page.items.single().artworkUrl)
+        assertTrue(page.hasMore)
+        assertFalse(parseNeteaseWebSongs(response, 2, 20).hasMore)
+    }
+
+    @Test fun emptyResponseIsDistinctFromFailure() {
+        val empty = parseNeteaseWebSongs(JSONObject("""{"code":200,"result":{"songCount":0}}"""), 1, 20)
+        assertTrue(empty.items.isEmpty())
+        assertFalse(empty.hasMore)
+        for (json in listOf("""{"code":403}""", """{"code":200}""", """{"code":200,"result":{"songs":[{}]}}""")) {
+            assertThrows(IOException::class.java) { parseNeteaseWebSongs(JSONObject(json), 1, 20) }
         }
-    }
-
-    @Test fun playerDragUsesTheMeasuredBarBeforeTheFirstExpansion() {
-        val sheet = PlayerSheetMotion()
-        sheet.updateBounds(androidx.compose.ui.geometry.Rect(16f, 968f, 500f, 1032f))
-        sheet.drag(-150f)
-        assertEquals(.15f, sheet.progress, .001f)
-        assertFalse(sheet.release(0f))
-        assertTrue(sheet.release(-3000f))
-        sheet.drag(-2000f)
-        assertEquals(1f, sheet.progress, .001f)
-        sheet.drag(600f)
-        assertFalse(sheet.release(0f))
-        sheet.drag(1000f)
-        assertEquals(0f, sheet.progress, .001f)
     }
 
     @Test fun kugouLiteIsFirstAlternativeToNetease() {

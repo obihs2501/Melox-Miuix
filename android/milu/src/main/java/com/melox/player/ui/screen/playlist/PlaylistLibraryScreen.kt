@@ -155,7 +155,8 @@ fun PlaylistLibraryScreen(
                 ) { from, to ->
                     val fromIndex = draftPlaylists.indexOfFirst { it.id == from.key }
                     val toIndex = draftPlaylists.indexOfFirst { it.id == to.key }
-                    if (fromIndex in draftPlaylists.indices && toIndex in draftPlaylists.indices) {
+                    if (fromIndex in draftPlaylists.indices && toIndex in draftPlaylists.indices &&
+                        draftPlaylists[fromIndex].cloudCount == null && draftPlaylists[toIndex].cloudCount == null) {
                         draftPlaylists = draftPlaylists.toMutableList().apply {
                             add(toIndex, removeAt(fromIndex))
                         }
@@ -218,13 +219,18 @@ fun PlaylistLibraryScreen(
                             items = draftPlaylists,
                             key = { _, playlist -> playlist.id },
                         ) { displayedIndex, playlist ->
+                            if (playlist.cloudCount != null) {
+                                PlaylistGridItem(playlist = playlist, showEmptyArtworkIcon = false,
+                                    onClick = { if (draggedPlaylistId == null) onPlaylistClick(playlist) })
+                                return@itemsIndexed
+                            }
                             ReorderableItem(state = reorderState, key = playlist.id) { _ ->
                                 fun moveBy(offset: Int): Boolean {
                                     if (draggedPlaylistId != null) return false
                                     val source = currentPlaylists
                                     val index = source.indexOfFirst { it.id == playlist.id }
                                     val target = index + offset
-                                    if (index !in source.indices || target !in source.indices) return false
+                                    if (index !in source.indices || target !in source.indices || source[target].cloudCount != null) return false
                                     val ordered = source.toMutableList().apply {
                                         add(target, removeAt(index))
                                     }

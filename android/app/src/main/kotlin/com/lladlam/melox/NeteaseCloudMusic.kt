@@ -15,6 +15,9 @@ import com.lladlam.melox.core.model.SearchSong
 import com.lladlam.melox.core.music.model.MusicSource
 import com.lladlam.melox.core.music.provider.PlaybackAccountStore
 import com.lladlam.melox.core.network.MeloXHttpClient
+import com.lladlam.melox.core.network.NeteaseFavoriteSync
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.lladlam.melox.core.network.NeteaseSearchClient
 import com.lladlam.melox.playback.*
 import com.lladlam.melox.ui.miuix.CloudAccounts
@@ -71,6 +74,29 @@ internal class NeteaseCloudMusic(private val app: Context) : CloudMusic {
             fileName = null, fileSizeBytes = 0L, contentUri = uri.toString(), titleSectionKey = "#", titleSortKey = name)
     }
 
+    override val sessionRevision = NeteaseSessionStore.sessionRevision
+    private val favoriteLock = Mutex()
+    private var favoriteCache: Pair<Long, Set<Long>>? = null
+
+    override suspend fun favorites(): Set<Long>? = favoriteLock.withLock {
+        val revision = sessionRevision.value
+        favoriteCache?.takeIf { it.first == revision }?.let { return@withLock it.second }
+        val user = account() ?: return@withLock null
+        val ids = withContext(Dispatchers.IO) { library.likedSongIdsBlocking(user.id).toSet() }
+        check(revision == sessionRevision.value)
+        favoriteCache = revision to ids
+        ids
+    }
+
+    override suspend fun setFavorite(songId: Long, liked: Boolean, revision: Long) = favoriteLock.withLock {
+        val requestedCookie = cookie()
+        check(revision == sessionRevision.value)
+        NeteaseFavoriteSync.submitAndWait(app, songId, liked, requestedCookie).getOrThrow()
+        check(revision == sessionRevision.value)
+        val ids = favoriteCache?.takeIf { it.first == revision }?.second
+        if (ids != null) favoriteCache = revision to (if (liked) ids + songId else ids - songId)
+    }
+
     override suspend fun account(): CloudAccount? {
         if (cookie().isBlank()) return null
         val profile = search.accountProfile()
@@ -94,17 +120,21 @@ internal class NeteaseCloudMusic(private val app: Context) : CloudMusic {
 
     override suspend fun search(query: String, page: Int): SongPage {
         val result = search.searchSongPage(query, page, 20)
-        return SongPage(result.items.map { it.track() }, result.hasMore)
+        return SongPage(result.items.map { it.track() }, result.hasMore) {
+            search.ensureArtwork(result.items, authenticated = false).map { it.track() }
+        }
     }
 
     override fun artwork(uri: String): ByteArray? {
         val url = Uri.parse(uri).getQueryParameter("cover")?.toHttpUrlOrNull() ?: return null
         if (!url.host.endsWith(".music.126.net") && !url.host.endsWith(".music.163.com")) return null
         val request = Request.Builder().url(url.newBuilder().scheme("https").setQueryParameter("param", "900y900").build()).build()
-        return MeloXHttpClient.shared.newCall(request).execute().use { response ->
-            val source = response.body.source()
-            if (!response.isSuccessful || source.request(6L * 1024 * 1024 + 1)) null else source.readByteArray()
-        }
+        return try {
+            MeloXHttpClient.shared.newCall(request).execute().use { response ->
+                val source = response.body.source()
+                if (!response.isSuccessful || source.request(6L * 1024 * 1024 + 1)) null else source.readByteArray()
+            }
+        } catch (_: java.io.IOException) { null }
     }
 
     override suspend fun lyrics(uri: String): LyricsDocument? {

@@ -1,5 +1,8 @@
 package com.melox.player.data.library
 
+import com.melox.player.cloudMusic
+import com.melox.player.isCloudSong
+
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import androidx.annotation.OptIn
@@ -35,6 +38,11 @@ internal fun <T : Any> readEmbeddedArtwork(
     artistImage: Boolean = false,
     decode: (() -> InputStream) -> T?,
 ): T? {
+    if (contentUri.isCloudSong()) {
+        if (artistImage) return null
+        val bytes = context.cloudMusic.artwork(contentUri) ?: return null
+        return decode { bytes.inputStream() }
+    }
     val uri = contentUri.toUri()
     val resolver = context.contentResolver
     fun openAudio() = resolver.openInputStream(uri) ?: throw IOException("Unable to open audio")

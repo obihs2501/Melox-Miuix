@@ -102,6 +102,8 @@ fun MusicListScreen(
     currentTrackContentUri: String? = null,
     miniPlayerTop: Float? = null,
     playerContentBounds: Rect = Rect.Zero,
+    onlineTracks: List<MusicTrack> = emptyList(),
+    onlineFooter: (@Composable () -> Unit)? = null,
     leadingItemCount: Int = 0,
     leadingContent: LazyListScope.() -> Unit = {},
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
@@ -197,6 +199,17 @@ fun MusicListScreen(
             overscrollEffect = null,
         ) {
             leadingContent()
+            if (onlineFooter != null) {
+                itemsIndexed(onlineTracks, key = { _, track -> "netease_${track.id}" }) { index, track ->
+                    MusicTrackRow(
+                        track = track,
+                        isCurrent = track.id == currentTrackId,
+                        onClick = { onTrackClick(onlineTracks, index) },
+                        onMoreClick = { selectedTrack = track },
+                    )
+                }
+                item(key = "netease_footer") { onlineFooter() }
+            }
             if (displayedTracks.isEmpty() && leadingItemCount == 0 && !showingSearchResults) {
                 item(key = "empty_music", contentType = "empty") {
                     val emptyModifier = Modifier.fillParentMaxSize()

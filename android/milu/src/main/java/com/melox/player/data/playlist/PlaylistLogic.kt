@@ -1,5 +1,7 @@
 package com.melox.player.data.playlist
 
+import com.melox.player.isCloudSong
+
 import com.melox.player.data.library.MusicSortConfig
 import com.melox.player.data.library.MusicSortField
 import com.melox.player.data.library.albumGroupKey
@@ -75,7 +77,8 @@ internal fun resolvePlaylistTracks(
         ResolvedPlaylistTrack(
             entry = entry,
             track = currentTrack ?: entry.trackSnapshot,
-            available = currentTrack != null && currentTrack.contentUri in readableContentUris,
+            available = entry.trackSnapshot.contentUri.isCloudSong() ||
+                (currentTrack != null && currentTrack.contentUri in readableContentUris),
         )
     }
 }

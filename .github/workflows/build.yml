@@ -39,7 +39,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 --stacktrace \
+          ./gradlew :milu:testDebugUnitTest :app:testDebugUnitTest --no-daemon --max-workers=2 --stacktrace \
             --tests '*UnifiedMusicServiceTest' \
             --tests '*MusicProviderArchitectureTest' \
             --tests '*PlaybackFallback*' \
@@ -51,6 +51,21 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: ./gradlew :app:assembleDebug --no-daemon --max-workers=2 --stacktrace
+
+      - name: Verify arm64 APK and original launcher
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, subprocess, zipfile
+          apk, = pathlib.Path('android/app/build/outputs/apk/debug').glob('*.apk')
+          aapt = pathlib.Path(os.environ['ANDROID_HOME']) / 'build-tools/37.0.0/aapt'
+          badging = subprocess.check_output([aapt, 'dump', 'badging', apk], text=True)
+          launchers = [line.split("'")[1] for line in badging.splitlines() if line.startswith('launchable-activity:')]
+          with zipfile.ZipFile(apk) as package:
+              abis = {name.split('/')[1] for name in package.namelist() if name.startswith('lib/') and name.endswith('.so')}
+          print(apk.name, launchers, abis)
+          assert launchers == ['com.melox.player.MainActivity'], launchers
+          assert abis == {'arm64-v8a'}, abis
+          PY
 
       - name: Upload debug APKs
         uses: actions/upload-artifact@v4
