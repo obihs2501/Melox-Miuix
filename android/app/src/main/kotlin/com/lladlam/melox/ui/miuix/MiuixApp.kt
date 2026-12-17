@@ -25,6 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
 import com.lladlam.melox.core.account.NeteaseSessionStore
 import com.lladlam.melox.core.account.rememberNeteaseSessionStore
 import com.lladlam.melox.core.music.model.MusicSource
@@ -98,29 +103,38 @@ fun MiuixApp(openNowPlayingRequest: Int = 0) {
         BackHandler(!player && !showKugou && !legacy && detail != null) { detail = null }
         Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                HorizontalPager(state = pager, overscrollEffect = null, modifier = Modifier.fillMaxSize()) { page ->
-                    when (page) {
-                        0 -> CloudHome(catalog, session, login, { select(2) }, showDetail)
-                        1 -> SongsPage(catalog, session, login, showDetail)
-                        2 -> CloudLibrary(catalog, session, login, { refresh++ }, showDetail)
-                        else -> SettingsPage(session, login, { showKugou = true }, { legacy = true })
+                val backdrop = rememberLayerBackdrop()
+                val glass = android.os.Build.VERSION.SDK_INT >= 31
+                val record = if (glass) Modifier.layerBackdrop(backdrop) else Modifier
+                Box(Modifier.fillMaxSize().then(record).background(MiuixTheme.colorScheme.surface)) {
+                    HorizontalPager(state = pager, overscrollEffect = null, modifier = Modifier.fillMaxSize()) { page ->
+                        when (page) {
+                            0 -> CloudHome(catalog, session, login, { select(2) }, showDetail)
+                            1 -> SongsPage(catalog, session, login, showDetail)
+                            2 -> CloudLibrary(catalog, session, login, { refresh++ }, showDetail)
+                            else -> SettingsPage(session, login, showKugou, { showKugou = true }, { legacy = true })
+                        }
+                    }
+                    key(catalog) {
+                        AnimatedContent(
+                            targetState = detail,
+                            transitionSpec = {
+                                if (targetState != null) (slideInHorizontally { it } + fadeIn()) togetherWith fadeOut()
+                                else fadeIn() togetherWith (slideOutHorizontally { it } + fadeOut())
+                            }, label = "collection",
+                        ) { collection ->
+                            if (collection != null) CollectionPage(collection, catalog, onBack = { detail = null })
+                        }
                     }
                 }
-                AnimatedContent(
-                    targetState = detail,
-                    transitionSpec = {
-                        if (targetState != null) (slideInHorizontally { it } + fadeIn()) togetherWith fadeOut()
-                        else fadeIn() togetherWith (slideOutHorizontally { it } + fadeOut())
-                    }, label = "collection",
-                ) { collection ->
-                    if (collection != null) CollectionPage(collection, catalog, onBack = { detail = null })
-                }
-                Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    MiuixMiniPlayer(playback, onOpenPlayer = {
-                        if (playback.hasMedia) player = true else { detail = null; select(1) }
-                    }, onQueue = openQueue)
-                    Spacer(Modifier.height(6.dp))
-                    NavigationDock(pager) { detail = null; select(it) }
+                CompositionLocalProvider(LocalDockBackdrop provides backdrop.takeIf { glass }) {
+                    Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        MiuixMiniPlayer(playback, onOpenPlayer = {
+                            if (playback.hasMedia) player = true else { detail = null; select(1) }
+                        }, onQueue = openQueue)
+                        Spacer(Modifier.height(6.dp))
+                        NavigationDock(pager) { detail = null; select(it) }
+                    }
                 }
             }
             if (legacy) {
@@ -158,12 +172,21 @@ private fun NavigationDock(pager: PagerState, select: (Int) -> Unit) {
     }
 }
 
-@Composable
-internal fun Modifier.dock(): Modifier = fillMaxWidth().shadow(7.dp, CircleShape).clip(CircleShape)
-    .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = .97f))
+private val LocalDockBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 @Composable
-private fun SettingsPage(session: NeteaseSessionStore, login: () -> Unit, kugou: () -> Unit, legacy: () -> Unit) {
+internal fun Modifier.dock(): Modifier {
+    val base = fillMaxWidth().shadow(7.dp, CircleShape).clip(CircleShape)
+    val color = MiuixTheme.colorScheme.surfaceContainer
+    val backdrop = LocalDockBackdrop.current ?: return base.background(color)
+    return base.drawBackdrop(
+        backdrop = backdrop, shape = { CircleShape }, effects = { blur(18.dp.toPx()) },
+        shadow = { null }, onDrawSurface = { drawRect(color.copy(alpha = .76f)) },
+    )
+}
+
+@Composable
+private fun SettingsPage(session: NeteaseSessionStore, login: () -> Unit, showingLogin: Boolean, kugou: () -> Unit, legacy: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var fallback by remember { mutableStateOf(CrossProviderPlaybackPreferences.enabled(context)) }
@@ -176,7 +199,8 @@ private fun SettingsPage(session: NeteaseSessionStore, login: () -> Unit, kugou:
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(revision) {
+    LaunchedEffect(revision, showingLogin) {
+        if (showingLogin) return@LaunchedEffect
         fallback = CrossProviderPlaybackPreferences.enabled(context)
         thirdParty = ThirdPartyMusicSourceConsentStore.enabled(context)
         lite = withContext(Dispatchers.IO) { KugouSessionStore.readLite(context).isLoggedIn }

@@ -24,10 +24,8 @@ object MeloXRemoteConfigDefaults {
     /**
      * 跨平台兜底的默认顺序。
      *
-     * 2026-10-23 应用户要求把 B站 提到最前：B站 不依赖对方平台登录态
-     * （QQ/酷狗的播放接口要 uin+musicKey），且覆盖大量上传音源。
-     * The resolver skips the original provider. For unavailable NetEase tracks
-     * try Kugou Lite before spending the fallback budget on video platforms.
+     * 解析器会跳过原平台。网易云明确无版权时先尝试酷狗概念版，
+     * 避免视频平台请求耗尽回退时间。
      */
     val FallbackOrder = listOf(
         "netease",

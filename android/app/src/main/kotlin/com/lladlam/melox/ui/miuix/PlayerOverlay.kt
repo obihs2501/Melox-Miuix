@@ -60,6 +60,7 @@ internal fun PlayerOverlay(state: MeloXPlaybackUiState, visible: Boolean, queue:
     BackHandler(visible) { back() }
     AnimatedVisibility(visible, enter = slideInVertically(spring(1f, 300f)) { it } + fadeIn(),
         exit = slideOutVertically(spring(1f, 300f)) { it } + fadeOut()) {
+        val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 100.dp.toPx() }
         var drag by remember { mutableFloatStateOf(0f) }
         var dragging by remember { mutableStateOf(false) }
         val offset by animateFloatAsState(drag, spring(1f, 300f), label = "return")
@@ -72,7 +73,7 @@ internal fun PlayerOverlay(state: MeloXPlaybackUiState, visible: Boolean, queue:
             orientation = Orientation.Vertical, enabled = !queue && !lyrics,
             onDragStarted = { dragging = true }, onDragStopped = { velocity ->
                 dragging = false
-                if (velocity > 1200f || drag > 100.dp.toPx()) { options = false; onClose() }
+                if (velocity > threshold * 8 || drag > threshold) { options = false; onClose() }
                 drag = 0f
             },
         )) {
