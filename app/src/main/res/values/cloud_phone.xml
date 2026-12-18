@@ -1,0 +1,21 @@
+<resources>
+    <string name="cloud_phone_title">Sign In with Phone</string>
+    <string name="cloud_phone_description">Sign in with the phone number linked to your NetEase Cloud Music account.</string>
+    <string name="cloud_phone_number_label">Phone number</string>
+    <string name="cloud_phone_code_label">Verification code</string>
+    <string name="cloud_phone_send_code">Send code</string>
+    <string name="cloud_phone_sending_code">Sending…</string>
+    <string name="cloud_phone_resend_countdown">Resend in %1$ds</string>
+    <string name="cloud_phone_code_sent">Verification code sent</string>
+    <string name="cloud_phone_sign_in">Sign in</string>
+    <string name="cloud_phone_signing_in">Signing in…</string>
+    <string name="cloud_phone_retry">Retry</string>
+    <string name="cloud_phone_error_invalid_phone">Enter a valid 11-digit mobile number</string>
+    <string name="cloud_phone_error_invalid_code">Enter the verification code</string>
+    <string name="cloud_phone_error_invalid_input">Check the phone number and verification code</string>
+    <string name="cloud_phone_error_verification_failed">Incorrect or expired verification code</string>
+    <string name="cloud_phone_error_rate_limited">Too many attempts. Security verification was triggered. Please try again later.</string>
+    <string name="cloud_phone_error_network">Network error. Please try again.</string>
+    <string name="cloud_phone_error_unavailable">Service unavailable. Please try again.</string>
+    <string name="cloud_phone_error_generic">Sign-in failed. Please try again.</string>
+</resources>

@@ -41,6 +41,7 @@ fun SettingsScreen(
     onOpenPlaybackBehavior: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenCloud: () -> Unit,
     onOpenScanSettings: () -> Unit,
     onOpenStatistics: () -> Unit,
     onOpenListeningStatistics: () -> Unit,
@@ -122,6 +123,14 @@ fun SettingsScreen(
                 )
             }
         }
+        item(key = "cloud_title") {
+            SmallTitle(text = stringResource(R.string.cloud_section))
+        }
+        item(key = "cloud") {
+            SettingsCard {
+                ArrowPreference(title = stringResource(R.string.cloud_title), onClick = onOpenCloud)
+            }
+        }
         item(key = "other_title") {
             SmallTitle(text = stringResource(R.string.settings_section_other))
         }
@@ -192,7 +201,7 @@ private fun LanguagePreference() {
 }
 
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
+internal fun SettingsCard(content: @Composable () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()

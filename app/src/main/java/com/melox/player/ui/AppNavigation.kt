@@ -59,7 +59,14 @@ internal enum class AppRoute {
     BLOCKED_FOLDERS,
     HIDDEN_SONGS,
     SPONSOR,
+    CLOUD,
+    CLOUD_PHONE,
+    CLOUD_QR,
+    CLOUD_WEB,
 }
+
+internal val AppRoute.isCloudLogin: Boolean
+    get() = this == AppRoute.CLOUD_PHONE || this == AppRoute.CLOUD_QR || this == AppRoute.CLOUD_WEB
 
 // Normalize legacy saved state before it can enter the visible stack.
 internal fun AppRoute.restoredRoute(): AppRoute = when (this) {

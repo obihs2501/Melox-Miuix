@@ -212,6 +212,11 @@ import com.melox.player.ui.screen.settings.ScanMusicScreen
 import com.melox.player.ui.screen.settings.ListeningStatisticsScreen
 import com.melox.player.ui.screen.settings.MusicStatisticsScreen
 import com.melox.player.ui.screen.settings.AboutScreen
+import com.melox.player.ui.screen.settings.CloudAccountScreen
+import com.melox.player.ui.screen.settings.CloudPhoneScreen
+import com.melox.player.ui.screen.settings.CloudQrScreen
+import com.melox.player.ui.screen.settings.CloudWebScreen
+import com.melox.player.ui.screen.settings.WebBackState
 import com.melox.player.ui.screen.settings.PlaybackBehaviorScreen
 import com.melox.player.ui.screen.settings.AudioOutputScreen
 import com.melox.player.ui.screen.playback.EqualizerScreen
@@ -291,6 +296,7 @@ fun MeloxApp(
     val playlistState by viewModel.playlistState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     val context = LocalContext.current
+    val webBack = remember { WebBackState() }
     LaunchedEffect(viewModel, context) {
         viewModel.queueActionMessages.collect { message ->
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -1574,6 +1580,7 @@ fun MeloxApp(
                             onOpenLyricsSettings = {
                                 currentRoute = AppRoute.LYRICS_SETTINGS
                             },
+                            onOpenCloud = { currentRoute = AppRoute.CLOUD },
                             onOpenAbout = { currentRoute = AppRoute.ABOUT },
                             onOpenPlaybackBehavior = { currentRoute = AppRoute.PLAYBACK_BEHAVIOR },
                             onOpenAudioOutput = { currentRoute = AppRoute.AUDIO_OUTPUT },
@@ -1709,6 +1716,11 @@ fun MeloxApp(
                     AppNavDestination(AppRoute.LYRICS_SETTINGS, depth = 1),
                     AppNavDestination(AppRoute.LYRICS_INTERFACE, depth = 2),
                 )
+                currentRoute.isCloudLogin -> listOf(
+                    root,
+                    AppNavDestination(AppRoute.CLOUD, depth = 1),
+                    AppNavDestination(currentRoute, depth = 2),
+                )
                 currentRoute == AppRoute.SPONSOR -> listOf(
                     root,
                     AppNavDestination(AppRoute.ABOUT, depth = 1),
@@ -1777,6 +1789,8 @@ fun MeloxApp(
                 currentRoute = AppRoute.LYRICS_SETTINGS
             } else if (currentRoute == AppRoute.MAIN_BACKGROUND) {
                 currentRoute = AppRoute.THEME_SETTINGS
+            } else if (currentRoute.isCloudLogin) {
+                currentRoute = AppRoute.CLOUD
             } else if (currentRoute == AppRoute.SPONSOR) {
                 currentRoute = AppRoute.ABOUT
             } else if (
@@ -2113,13 +2127,15 @@ fun MeloxApp(
                                         settings.predictiveBackEnabled && !showQueue,
                                     backEnabled = !playerTransition.isMounted,
                                     menuOwnsBack = { menuOwnsBack },
-                                    withinPageBackEnabled = currentSearchAction?.searchOpen?.value == true ||
+                                    withinPageBackEnabled = (currentRoute == AppRoute.CLOUD_WEB && webBack.hasLocalBack) ||
+                                        currentSearchAction?.searchOpen?.value == true ||
                                         (!showEqualizer && currentRoute == AppRoute.INTERNAL_STORAGE &&
                                         internalStoragePath != INTERNAL_STORAGE_ROOT && !showQueue),
                                     transitionStyle = settings.navigationTransitionStyle,
                                     isDark = isDark,
                                     onBack = {
-                                        if (currentSearchAction?.searchOpen?.value == true) currentSearchAction.onClick.value()
+                                        if (currentRoute == AppRoute.CLOUD_WEB && !showQueue) webBack.back(navigateBack)
+                                        else if (currentSearchAction?.searchOpen?.value == true) currentSearchAction.onClick.value()
                                         else navigateBack()
                                     },
                                     modifier = Modifier.fillMaxSize(),
@@ -2132,6 +2148,7 @@ fun MeloxApp(
                                         ) ImmediateNavigationTransition else null,
                                         swipeDismiss = when {
                                             menuOwnsBack -> NavSwipeDirection.None
+                                            currentRoute == AppRoute.CLOUD_WEB && webBack.hasLocalBack -> NavSwipeDirection.None
                                             !showEqualizer && currentRoute == AppRoute.INTERNAL_STORAGE &&
                                                 internalStoragePath != INTERNAL_STORAGE_ROOT -> NavSwipeDirection.None
                                             else -> null
@@ -2463,6 +2480,18 @@ fun MeloxApp(
                                                         onShowNotificationCloseButtonChange =
                                                             viewModel::setShowNotificationCloseButton,
                                                     )
+
+                                                    AppRoute.CLOUD, AppRoute.CLOUD_PHONE,
+                                                    AppRoute.CLOUD_QR, AppRoute.CLOUD_WEB -> {
+                                                        val auth = (context.applicationContext as com.melox.player.MeloxApplication).cloud.auth
+                                                        val close = { if (currentRoute == route.route) navigateBack() }
+                                                        when (route.route) {
+                                                            AppRoute.CLOUD_PHONE -> CloudPhoneScreen(auth, routeBottomPadding, close)
+                                                            AppRoute.CLOUD_QR -> CloudQrScreen(auth, routeBottomPadding, close)
+                                                            AppRoute.CLOUD_WEB -> CloudWebScreen(auth, webBack, routeBottomPadding, close)
+                                                            else -> CloudAccountScreen(auth, routeBottomPadding, close) { currentRoute = it }
+                                                        }
+                                                    }
 
                                                     AppRoute.ABOUT -> AboutScreen(
                                                         bottomContentPadding = routeBottomPadding,

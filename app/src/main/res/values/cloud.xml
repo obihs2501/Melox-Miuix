@@ -1,0 +1,28 @@
+<resources>
+    <string name="cloud_section">Online music</string>
+    <string name="cloud_title">Accounts and online services</string>
+    <string name="cloud_accounts">NetEase Cloud Music</string>
+    <string name="cloud_guest">Guest</string>
+    <string name="cloud_current">Active account</string>
+    <string name="cloud_logins">Sign in or add an account</string>
+    <string name="cloud_entry_phone">Phone verification</string>
+    <string name="cloud_entry_qr">Scan a QR code</string>
+    <string name="cloud_entry_web">Official web sign-in</string>
+    <string name="cloud_sign_out">Sign out</string>
+    <string name="cloud_switch_question">Switch to %1$s?</string>
+    <string name="cloud_logout_question">Sign out of %1$s?</string>
+    <string name="cloud_keep_local">Local music and playlists will stay on this device.</string>
+    <string name="cloud_action_failed">Could not update your account. Try again.</string>
+    <string name="cloud_audio">Online playback</string>
+    <string name="cloud_quality">Preferred quality</string>
+    <string-array name="cloud_qualities">
+        <item>Standard</item><item>High</item><item>Lossless</item><item>Hi-Res</item>
+        <item>HD surround</item><item>Immersive surround</item><item>Studio master</item><item>Dolby Atmos</item>
+    </string-array>
+    <string name="cloud_auto_switch">Automatically switch sources</string>
+    <string name="cloud_auto_hint">Applies only if the track is restricted and an authorized alternative is configured. No alternative is connected yet.</string>
+    <string name="cloud_web_done">Confirm sign-in</string>
+    <string name="cloud_web_retry">Reload page</string>
+    <string name="cloud_web_error">Sign-in could not be verified. Complete sign-in on the official page and try again.</string>
+    <string name="cloud_web_load_error">Unable to open the official page. Check your connection.</string>
+</resources>

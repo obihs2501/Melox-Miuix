@@ -423,7 +423,7 @@ internal fun LyricsInterfaceSettingsScreen(
 }
 
 @Composable
-private fun LyricsSettingsPage(
+internal fun LyricsSettingsPage(
     @StringRes titleRes: Int,
     bottomContentPadding: Dp,
     listState: LazyListState,
