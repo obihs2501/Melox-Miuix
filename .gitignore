@@ -1,23 +1,74 @@
+# IDEs and editors
+.idea/
+.vscode/
+.fleet/
+*.iml
+*.swp
+*~
+out/
+
+# Local run configurations and editor recovery files
+.run/
+*.orig
+*.rej
+*.tmp
+
+# Keep README files in Git; other Markdown documents are local-only
+*.md
+!README.md
+!README.en.md
+!README.ja.md
+
+# Gradle and Kotlin caches
+.gradle/
+.kotlin/
+**/build/
+local.properties
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Native build output
+.externalNativeBuild/
+.cxx/
+scripts/
+
+# Generated packages and reports
+artifacts/
+captures/
+work/
 *.apk
 *.aab
-*.keystore
-*.jks
-local.properties
-build/
-.gradle/
+*.ap_
+*.idsig
+*.class
+*.dex
 *.hprof
 *.log
-__pycache__/
+*.trace
+*.prof
+*.profm
+hs_err_pid*
+replay_pid*
 
-# local-only artifacts
-.pr_worktree/
+# Local secrets and signing material
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.cer
+*.crt
+*.der
+*.key
 keystore.properties
-.melox-build-count
+signing.properties
+secrets.properties
 
-# CMake/native build output
-android/app/.cxx/
-
-# Locally built reduced ONNX Runtime (see android/app/onnxruntime/build-onnxruntime.sh)
-android/app/onnxruntime/prebuilt/
-
-.local-research/
+# Operating system files
+.DS_Store
+Thumbs.db

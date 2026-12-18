@@ -1,0 +1,12 @@
+{
+  "changedClasses": [
+    "androidx/media3/exoplayer/audio/DefaultAudioSink.class"
+  ],
+  "changedMethods": [
+    "  public void configure(androidx.media3.exoplayer.audio.AudioSink$AudioSinkConfig) throws androidx.media3.exoplayer.audio.AudioSink$ConfigurationException;",
+    "  private boolean shouldApplyAudioProcessorPlaybackParameters();"
+  ],
+  "allOtherClassesAndMethodsUnchanged": true,
+  "allOtherAarEntriesUnchanged": true,
+  "aarSha256": "c6a2571869ff535be2a879a87c664593c135e119c7b7f078eb771e7d1d6f1e72"
+}

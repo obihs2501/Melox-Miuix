@@ -1,0 +1,11 @@
+{
+  "baseVersion": "1.13.0",
+  "patchVersion": "1.13.0-melox",
+  "changedClasses": [
+    "androidx/compose/ui/layout/LayoutNodeSubcompositionsState.class"
+  ],
+  "allOtherAarEntriesUnchanged": true,
+  "allOtherClassesUnchanged": true,
+  "allOtherMethodsUnchanged": true,
+  "aarSha256": "a38b7549da648514db9b7fc695b7603427b6d9fe6241f83f5436c0581eaf5e79"
+}

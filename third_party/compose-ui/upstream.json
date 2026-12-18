@@ -1,0 +1,7 @@
+{
+  "baseVersion": "1.13.0",
+  "patchVersion": "1.13.0-melox",
+  "aarSha256": "b5d23c05886f9c441e3cb004f8ac4614f96e9c1901795742bd9ddb5b8bad1b61",
+  "pomSha256": "df44b540314b4b22bc9cee75713ce4d86778faa6e4254d31acbd57295f7d01a7",
+  "targetClassSha256": "bec7c2a9caf073ef8c94df775435158e5513107cacd0870d799b1b2798efcc9e"
+}

@@ -1,0 +1,383 @@
+{
+  "commit": "a0d90ac887134dbebd6d0e17eed03a3d7c53de5a",
+  "files": [
+    {
+      "source": "miuix-blur/src/androidMain/kotlin/top/yukonga/miuix/kmp/blur/internal/RenderEffectCompat.android.kt",
+      "target": "blur/internal/RenderEffectCompat.android.kt",
+      "source_sha256": "69e5b7a99427aafccc640b5f08a8d2c519255aae68de5d16a0a09cec53399265",
+      "sha256": "766a2a8fc22f458543ad82be81e598e11551625c218c725b2ca5eac2ccd36bb0",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/Backdrop.kt",
+      "target": "blur/Backdrop.kt",
+      "source_sha256": "fcea0c6ed1fbc549071c7f8725057f000da6b2170a195fd68ac367643af5c76c",
+      "sha256": "ab1bbf673d19ade273fc8cc41522372487ca3ce177d0183c468f48e893f8558f",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffectScope.kt",
+      "target": "blur/BackdropEffectScope.kt",
+      "source_sha256": "d87a22ed2e14fca434f95986a479c6f54538f2f7e2659e52d1da73b3ded7666c",
+      "sha256": "4567f8edc9e918ce10487e8fb2fbe6f4b9dfc01e391629b059fed5f0f8634494",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffects.kt",
+      "target": "blur/BackdropEffects.kt",
+      "source_sha256": "6f1f4459dc1e71bbadd9681a66d4c06174196a74b84b542cdf1ce36c4635af87",
+      "sha256": "0f05cb7bb9f9f9a16226d0cc9cf795eab62109aef984b9309fd2f512ebac4773",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BlurDefaults.kt",
+      "target": "blur/BlurDefaults.kt",
+      "source_sha256": "31ea28bc65022ed297775d41220e3455683418d21eb5a6765bc89eb3362d7cd9",
+      "sha256": "1c4fdde5f910dea472211f735786f1e41ca6f93ff0d73758bc61152891d40168",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/DrawBackdropModifier.kt",
+      "target": "blur/DrawBackdropModifier.kt",
+      "source_sha256": "1dd696b9e320c7b3aee48b3198d58af8efe6dc311405eb3dff93965bbd63cf9c",
+      "sha256": "3159598eaf40a68a3491c81deb421a2b87c10ad7842e211207c3b4c662d93b57",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdrop.kt",
+      "target": "blur/LayerBackdrop.kt",
+      "source_sha256": "6ed51d43eb65f99bbbaa00ecc6129631f00e90e9477e0505eb7b858e8cb7ba94",
+      "sha256": "16650fa401852a1a6f41785caaf27f5777b0133065f6ade9724cc819622a3308",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/LayerBackdropModifier.kt",
+      "target": "blur/LayerBackdropModifier.kt",
+      "source_sha256": "ffc48c4766baa81b8827fea5a44f01f7c83eb5b862ab3395b77ab42e3ba97be8",
+      "sha256": "1d27c9f614d545daa430913136db00359de6c112ae3ea93f513d2351842f0fe7",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/ProgressiveBlur.kt",
+      "target": "blur/ProgressiveBlur.kt",
+      "source_sha256": "c963b4d485c6397f9f0b4842b81b91b4aea1ff2ae3555a39a0c1afc89d470e4d",
+      "sha256": "b01ae278bfffaad25dc27762b7b71808e8431bb111699b2f535f5e9f134e96fa",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/TextureEffect.kt",
+      "target": "blur/TextureEffect.kt",
+      "source_sha256": "f77c77e346eafaaea5a54b1662d8a619a1a3b4416c776e20a012b5089da870cd",
+      "sha256": "8e9c804a7f3e172e038fc3470216d978d84394673253c5512830227212be6c09",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/BlurEffect.kt",
+      "target": "blur/internal/BlurEffect.kt",
+      "source_sha256": "26f42e272826e48b21fcafe8c00de48ca4b327a178b3dcafba41e69d405d5f51",
+      "sha256": "c4e8f22759c058da46f6b122bbd51768b5292547456f9a9120ac94d2bce4b43c",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/InverseLayerScope.kt",
+      "target": "blur/internal/InverseLayerScope.kt",
+      "source_sha256": "52930a84ea1802cb3afcadcc650b922145faa5779f73a57893d508c76d7efa85",
+      "sha256": "20144375dcd51303eadf7ca09cd0a15913e773bc53bff2039a0daa0de9952774",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/LayerRecorder.kt",
+      "target": "blur/internal/LayerRecorder.kt",
+      "source_sha256": "8ee0a6917220bf79d571b4553df0ecce366e912d3246d6cdfd4431c0b8c76aa3",
+      "sha256": "bf465a2feb8317d3ab9c86bbb4dd3a787a50a3f9400ecaa5a5508633bfc78190",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/Shaders.kt",
+      "target": "blur/internal/Shaders.kt",
+      "source_sha256": "6624e2da0192763e68a9b1ffcf3fea69d6329f6c0018d9fc002ad300d92f8709",
+      "sha256": "162980119424718183b68fe6b95dce5629e5bccd733fd3beac73c3dd345abf9c",
+      "selection": null
+    },
+    {
+      "source": "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/internal/ShapeProvider.kt",
+      "target": "blur/internal/ShapeProvider.kt",
+      "source_sha256": "fe28accbae08787b6df1f2028482eeba46c24d5d05400565f5a1cc1e55fb7fef",
+      "sha256": "73dd7813fbcc33b8cb901580aa6014fa40e272f850a24b1afe2e177ce91d610d",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/androidMain/kotlin/top/yukonga/miuix/kmp/material/RenderEffect.android.kt",
+      "target": "material/RenderEffect.android.kt",
+      "source_sha256": "0e587c96d685811b97659ce13adcb591ca394bac7aae478abb584e3896eca379",
+      "sha256": "4f6bd79607e2abceac4374b507a64e2981d027462c40900d4b38e159dc4016f4",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/androidMain/kotlin/top/yukonga/miuix/kmp/material/RuntimeShader.android.kt",
+      "target": "material/RuntimeShader.android.kt",
+      "source_sha256": "b8c56457c660d21a2f83a1b1192e494ada1645290195345183bda4b5c701e1b1",
+      "sha256": "560b42c190e167c7351aa33795b0e9397b9d79591029c209a72b1863cb1c7b63",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/androidMain/kotlin/top/yukonga/miuix/kmp/material/RuntimeShaderCache.android.kt",
+      "target": "material/RuntimeShaderCache.android.kt",
+      "source_sha256": "3f212649a179c10b7db9cab965f0023aa344507a5e72acc994d88c7e515f4a6b",
+      "sha256": "63198cba30ad33770c1f7238404cee8c0e73b757e39178066d81c462f03b4ea2",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/EdgeStroke.kt",
+      "target": "material/EdgeStroke.kt",
+      "source_sha256": "65bfb2d499eddf4f675f21d61d036770d9e34105b6b66e352b755fb558b23e2e",
+      "sha256": "5d0d96cdc472d7019a4fba26e62fe54bde62cfd9606fdaa028d921d3455bd29f",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/EdgeStrokeDrawing.kt",
+      "target": "material/EdgeStrokeDrawing.kt",
+      "source_sha256": "52f76a61333a70b6c81bcf242cec644b5201e90534601fc526faebef6c3051e9",
+      "sha256": "61059d94a283b62d72a6c8b4613b126c3717e95498a2413ed6ea0df01bfe99ea",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/EdgeStrokeModifier.kt",
+      "target": "material/EdgeStrokeModifier.kt",
+      "source_sha256": "cdaf284d2e326afd9eea03016cb580dac09472c09758ede2b74d8204c6243369",
+      "sha256": "113ecad06142d8d87e595dc649ae2f47bbaa5cce387b39a2cad9ef63cbb5deb2",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/GlassDefaults.kt",
+      "target": "material/GlassDefaults.kt",
+      "source_sha256": "fe25deb3e479143b3ae5e396694f856e12305d757f957d49f28c19e5b3f74910",
+      "sha256": "00d9189b770528014807a60b8fae03071efb42bb74fd1e0dae5d454ad100dabf",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/GlassMaterial.kt",
+      "target": "material/GlassMaterial.kt",
+      "source_sha256": "6a369115a143786cb3581114895478cce5c02a10b5a9c74bb10e4cdcb24541b7",
+      "sha256": "7069a8fca7369a1ecc87de5f02d941a776517ac9ecdedd7283fdc4356dc0560b",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/GlassMaterials.kt",
+      "target": "material/GlassMaterials.kt",
+      "source_sha256": "4b79d5ebb0c843d63e1fc43e4e9f1ebeba94eef180604bff811464d31f7943d3",
+      "sha256": "883bfe0dce22f15a51ebf641f087bbd8ee1e09f244179acd7e88ad5a0bd7673e",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/GlassOverlays.kt",
+      "target": "material/GlassOverlays.kt",
+      "source_sha256": "683099f4cd96280b830d0c61dd078d3a9fb293ad2e3bde6fd875c66887df7c7e",
+      "sha256": "5e5af3ee041c41191b8062e12813f66e1f9a2e828934bcedd4d29dd31248facf",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/GlassShadow.kt",
+      "target": "material/GlassShadow.kt",
+      "source_sha256": "fff99983c06ec096d66647142006369b076f61b0c2fc2fe8becfe62288f7f22f",
+      "sha256": "58525e5c66a560882b13f8e68cfa4395e38e242f8078c5acdf89ee04e3f6c3de",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/GlassShape.kt",
+      "target": "material/GlassShape.kt",
+      "source_sha256": "b5023672c1e63a657a56e74ef3f87f7b0595438e6b46d603b201caa69c5d82a8",
+      "sha256": "ea2266fdf870eeaa2f461df18c487173df7d6a988a0c5002cf2124e354d75953",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/GlassStyle.kt",
+      "target": "material/GlassStyle.kt",
+      "source_sha256": "6e2b3cf41bf2ed0b390d4c4a27d848a1159fbffabb594095755e06dcf7f0919c",
+      "sha256": "3aa5d96ea688d3941bfd9e42744f21bc696b93bdf1253cb43ec9262c95199fc5",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/GlassStyles.kt",
+      "target": "material/GlassStyles.kt",
+      "source_sha256": "db0ec29975e9e17219e13da17feb7c7b4e3235c41ddb835b45f3a30fd637a2cb",
+      "sha256": "dd10d5b160e0cb56077ece7050ab1660593599cbef2f7482989a789afabec81f",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/RenderEffect.kt",
+      "target": "material/RenderEffect.kt",
+      "source_sha256": "6eff8e094aeb69f2e7f705d5b7e25dc65d1bd869873ce4d038249dcf87da3536",
+      "sha256": "ab508f2668eaaa1869c998a281855f73a409cce8a2f982554d68c0b8e5b91065",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/RuntimeShader.kt",
+      "target": "material/RuntimeShader.kt",
+      "source_sha256": "ee95838564f97e0707a3eb1151bea557f71749ec3039e8bb6bcef7e9385fa30e",
+      "sha256": "5f142d2536d2a335c5fd587b062838509de59eb18228c36578cbbcdd27cfc8ac",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/RuntimeShaderCache.kt",
+      "target": "material/RuntimeShaderCache.kt",
+      "source_sha256": "ca4df42804e60c316ff789723b7afde97f4e2685b98a5821ff3399de1dc5bfae",
+      "sha256": "748ac09ff361afed31de46f5891d7f4a2496459b1eb45c359d4ce673678491cc",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/agsl/MaterialAgsl.kt",
+      "target": "material/agsl/MaterialAgsl.kt",
+      "source_sha256": "4b558f626529b147eeaacd5fc1edb292423535f1a2e52608c069ad29e305f536",
+      "sha256": "8c7e20e6c1c3edadec8fe644b21da986aae37c5a0a0e0793db93f03f88fafdb1",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/internal/EdgeStrokeDrawing.kt",
+      "target": "material/internal/EdgeStrokeDrawing.kt",
+      "source_sha256": "29d1f9379b482c80c2d41ed8086287ed96b0f864497b19887df410f0b4c9979f",
+      "sha256": "fa2dae079f858202ae6a22df3bf649201a41072939ea3f5d9491b34132f896a2",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/internal/EdgeStrokeShader.kt",
+      "target": "material/internal/EdgeStrokeShader.kt",
+      "source_sha256": "8e7049f4e4c6bd9aaf2c977fbcb27085f320a08926997fd4e033e020f26b4a7a",
+      "sha256": "cbd8f0fad45835dd1393149fc8d5a8e6e75ba1c1a286ba01319b54289fc2eb0e",
+      "selection": null
+    },
+    {
+      "source": "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/internal/GlassShaderCore.kt",
+      "target": "material/internal/GlassShaderCore.kt",
+      "source_sha256": "f6334b3204d0c683cbecafc4fccc073fba430edb0ee5f1f1fb94bcbdd9a880fe",
+      "sha256": "b6211b9927b324180f319e940cce200234ffe6790aadb7d8be08e5b320d647c2",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationBar.kt",
+      "target": "glass/GlassNavigationBar.kt",
+      "source_sha256": "eb9670e9fc63610a9d096d6d537b20bd70dddfe71db15fce02e71d7faae15c5f",
+      "sha256": "76875ce99e4d3085d62229158d3b796990911dc1c4211f382e90527def959474",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationBarLayout.kt",
+      "target": "glass/GlassNavigationBarLayout.kt",
+      "source_sha256": "923a292826ce69a619b99109ec3e4e665be044f772a0886d1cb62e0b0e128b46",
+      "sha256": "131c8dd9b3ccc8542a8622fe5adc851431b1882cccb0ae859127e7f390b71160",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationIndicator.kt",
+      "target": "glass/GlassNavigationIndicator.kt",
+      "source_sha256": "b4469c8fa1a684beb8db634998b6668e8af49b0e5043ebc720741365f90bfe39",
+      "sha256": "f442fee05bf84b1df4c5dd42adf41ca8b0441de02175c2c04f6ab0744bfef90f",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/NavigationDragTarget.kt",
+      "target": "glass/NavigationDragTarget.kt",
+      "source_sha256": "21f9cc5f4192ad838cabe4bd897ef979b459d721eef22e9311e607db4266b8bd",
+      "sha256": "b575d77f1e54f16b9693cce0584efa379244354b708311dae18b8d20f79d82fa",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassMotion.kt",
+      "target": "glass/GlassMotion.kt",
+      "source_sha256": "86f74beb91d7079f7cb1bce591498cf961e4925caa06ca6960c4f5b2ea95216c",
+      "sha256": "b22919ba21a1da16811cfebb08734bf24efbd61841fdbef9e1d8dc0432a2152d",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPress.kt",
+      "target": "glass/GlassPress.kt",
+      "source_sha256": "8abee963ce6b9902a2de8386bbca9398da8979936b7ce7c13d39912e13666788",
+      "sha256": "cde3216f2c5ac058611572d3e8b0fcf31d62bc5e27ca51fb12b9fa07f728b980",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/Glass.kt",
+      "target": "glass/Glass.kt",
+      "source_sha256": "f54f1b746ad7f03adb7164ed274c3e6955cf2d8aad07f380693c230296263f3b",
+      "sha256": "33bd83843657df0075e912c24eb6d8d26616e6fa60a7b4d99af1e630d2ae9dff",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPanel.kt",
+      "target": "glass/GlassPanel.kt",
+      "source_sha256": "f5d7edd0218a9bbff6add02f4594d8c0d282a31c5c768b2d6e8fb9b1f7c036eb",
+      "sha256": "1972ee24afec1a8ca6d9671bf4116abec098681ae07db68566fc4cdb44400edb",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassIconButton.kt",
+      "target": "glass/GlassIconButton.kt",
+      "source_sha256": "ca6a3f3c81a5afc477984244c54717cc14bcf2fa2ef4afbb2e1d26c427ad9597",
+      "sha256": "8c00413e098f79eeaa51768f35210fd707807ea51f95d2010f849a16fa4a884e",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/internal/GlassShader.kt",
+      "target": "glass/internal/GlassShader.kt",
+      "source_sha256": "5bf2246c68fc388e407e038f954918b75d84623c1728d7690969c51b5a43a4ca",
+      "sha256": "dcb557d485a2d77a5f42ae5086e57401eb243ac43cc4f283e6eb1e2f126b1e9c",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/internal/GlassUniforms.kt",
+      "target": "glass/internal/GlassUniforms.kt",
+      "source_sha256": "6de21d5d2b7f4775eca22bba62094f7d1ded27dbe6065971e64ceac1fb7a47f2",
+      "sha256": "66e34e10ff3bc3937d87cc9d962f6ae0f41c61d81fd2f5e161b15736d8559412",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTopAppBar.kt",
+      "target": "glass/GlassTopAppBar.kt",
+      "source_sha256": "09dd2c195d5a5da1338574b58918ffc49e69d4277bf6aa3600a9c492a22c6c74",
+      "sha256": "c8be9529969232e8ec0b0588ff4b0d7d73cd0528712f6e8ad0269a3d6e7f5152",
+      "selection": "GlassTopAppBarDefaults button and search defaults"
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt",
+      "target": "glass/GlassTransformPopup.kt",
+      "source_sha256": "7bd5440735d5a9d6a2aaa68a76a3838f8969b87a00bf46f0d64f6b17af3c9429",
+      "sha256": "fcc6a27c403c2bd6106e7f3305daf30a9cc06e8fb708e1c34aec564967dc1aae",
+      "selection": "GlassPopupAnchor, GlassAnchorSurface, GlassPopupAnchorElement"
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/internal/GlassHeaderContext.kt",
+      "target": "glass/internal/GlassHeaderContext.kt",
+      "source_sha256": "50082a38f0d582b1cf9a59cbbacb312ba9c7161069060ec3e47919bdb253ebe8",
+      "sha256": "12b4af966040d72f6d25640e14cfbe5e5661be203b5e783e1d92e47a1ce9e643",
+      "selection": null
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassPopupSurface.kt",
+      "target": "glass/GlassPopupSurface.kt",
+      "source_sha256": "4c1776a3b12f9884880b42808c5d9f58cc41e8f013222763a7715d26234c6e7e",
+      "sha256": "e5ec2d442e63472d213b6ada64bd7e896f7ff08b31c67fe4986777ec7c9c9537",
+      "selection": "GlassPopupVisuals, popupShadowOutsets"
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassNavigationRail.kt",
+      "target": "glass/GlassNavigationRail.kt",
+      "source_sha256": "e341047282049c3ebc1d75fac409fc64aa06fb0c61fc287e7248a45dbe317bec",
+      "sha256": "6ccb17a93b8d48d249e73d90a77e1f1185a61440fe6a698f5af74fbb7db28db0",
+      "selection": "Full source with a statusBarInsets parameter so the collapsed rail keeps its top space when the status bar is hidden"
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassSearchOverlay.kt",
+      "target": "glass/GlassSearchOverlay.kt",
+      "source_sha256": "38a99913f8919da06b0712578a7b2831366a6d0e04577e3a278ee9a9cfaadf6c",
+      "sha256": "e22de0825d86cce7f1e87e9355e35b0fc958d3ddc523cad628b632899fd8c5e6",
+      "selection": "Full source with a shared editor state, focus and visibility callbacks, and localized action descriptions"
+    },
+    {
+      "source": "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/NavigationRailInteraction.kt",
+      "target": "glass/NavigationRailInteraction.kt",
+      "source_sha256": "b7fa7c2c977b44568861554631b3fb0a0570c312297189be6abf95fc98939e64",
+      "sha256": "e541da8b4bf306cae8b6179e053f84bbdafd10228881c7f4b90717a4b5dd71fb",
+      "selection": null
+    }
+  ]
+}

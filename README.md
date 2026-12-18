@@ -1,36 +1,109 @@
-# 弥乐 Miuix
 
-基于 [MeloX-Android](https://github.com/MeloX-Third/MeloX-Android) 的 Miuix 风格音乐客户端。界面设计参考 [Inefy-03/Melox](https://github.com/Inefy-03/Melox) 与 [Miuix](https://github.com/compose-miuix-ui/miuix)。
+<div align="center">
 
-首版目标：
+<img src="assets/Melox-icon.png" alt="Melox 应用图标" width="96"><br>
 
-- **播放优先**：先保证网易云音乐（匿名/登录）播放可用，并保证内置跨平台回退与用户自行导入的音源链路可用。
-- **Miuix 核心页面**：首页、搜索、播放页、资料库、音源/账号、设置使用 Miuix；其余页面暂时保留旧界面并从“更多”进入，后续逐步迁移。
+# [Melox](https://github.com/Inefy-03/Melox)
 
-## 下载
+#### 一个基于  <a href="https://github.com/compose-miuix-ui/miuix">Miuix</a> 的 Android 本地音乐播放器</strong>
 
-从 [Releases](https://github.com/obihs2501/Melox-Miuix/releases) 下载 `arm64-v8a` APK。本应用使用独立包名 `com.obihs2501.melox.miuix`，可以与上游弥乐同时安装。
+![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat&logo=android&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-1.13.0-blue?style=flat)
+![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-4F6BED?style=flat)
+![Media3](https://img.shields.io/badge/Media3-1.12.0--rc01-4F6BED?style=flat)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-9.1-4F6BED?style=flat)
 
-## 音源说明
+Language: **中文** | [English](./README.en.md) | [日本語](./README.ja.md)
 
-- 内置网易云官方接口与内置跨平台回退，只播放当前账号或匿名状态下本来就有权限的音频，不绕过会员或版权限制。
-- 第三方音源需要用户自行导入 LX 脚本，或在设置中填写自己有权使用的 Meting / UNM / CHKSZ 服务地址。本仓库不附带任何第三方脚本、接口或密钥。
+</div>
 
-## 构建
+---
 
-```bash
-cd android
-./gradlew :app:assembleDebug
-```
+## 项目简介
 
-发版由 GitHub Actions 在推送 `v*` 标签时完成，release keystore 保存在仓库 Secrets 中，不提交到仓库。
+Melox 是一款基于 Jetpack Compose、Miuix 和 AndroidX Media3 构建的 Android 本地音乐播放器，部分界面精仿HyperOS系统应用。
 
-## 许可证与致谢
+## 软件界面预览
 
-本项目按 GPLv3 发布，保留上游 MeloX-Android 的 LICENSE 与第三方声明。
+### 主要页面
+<table>
+  <tr>
+    <td><img src="./screenshot/1.png" width="200" alt="01"></td>
+    <td><img src="./screenshot/2.png" width="200" alt="02"></td>
+    <td><img src="./screenshot/3.png" width="200" alt="03"></td>
+    <td><img src="./screenshot/4.png" width="200" alt="04"></td>
+  </tr>
+  <tr>
+    <td><img src="./screenshot/5.png" width="200" alt="05"></td>
+    <td><img src="./screenshot/6.png" width="200" alt="06"></td>
+    <td><img src="./screenshot/7.png" width="200" alt="07"></td>
+    <td><img src="./screenshot/8.png" width="200" alt="08"></td>
+  </tr>
+  <tr>
+    <td><img src="./screenshot/9.png" width="200" alt="09"></td>
+    <td><img src="./screenshot/10.png" width="200" alt="10"></td>
+    <td><img src="./screenshot/11.png" width="200" alt="11"></td>
+    <td><img src="./screenshot/12.png" width="200" alt="12"></td>
+  </tr>
+</table>
 
-- [MeloX-Android](https://github.com/MeloX-Third/MeloX-Android) — 上游 Android 客户端（GPLv3）
-- [MeloX](https://github.com/youshen2/MeloX) — 原版 iOS / macOS 项目
-- [Melox](https://github.com/Inefy-03/Melox) — Miuix 界面与交互参考
-- [Miuix](https://github.com/compose-miuix-ui/miuix) — Miuix 组件库（Apache-2.0）
-- [AndroidX Media3](https://developer.android.com/media/media3) — 播放与媒体会话
+### 播放页与歌词
+
+<table>
+  <tr>
+    <td><img src="./screenshot/13.png" width="200" alt="01"></td>
+    <td><img src="./screenshot/14.png" width="200" alt="02"></td>
+    <td><img src="./screenshot/15.png" width="200" alt="03"></td>
+  </tr>
+  <tr>
+    <td><img src="./screenshot/16.png" width="200" alt="05"></td>
+    <td><img src="./screenshot/17.png" width="200" alt="04"></td>
+    <td><img src="./screenshot/18.png" width="200" alt="06"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td><img src="./screenshot/19.jpg" width="400" alt="01"></td>
+    <td><img src="./screenshot/20.jpg" width="400" alt="02"></td>
+    <td><img src="./screenshot/21.jpg" width="400" alt="03"></td>
+  </tr>
+  <tr>
+    <td><img src="./screenshot/22.jpg" width="400" alt="04"></td>
+    <td><img src="./screenshot/23.jpg" width="400" alt="05"></td>
+    <td><img src="./screenshot/24.jpg" width="400" alt="06"></td>
+  </tr>
+</table>
+
+
+
+## 运行要求
+
+- Android 9（API 28）或更高版本
+- 液态玻璃等运行时视觉效果需要 Android 13+
+
+## 支持格式与权限
+
+- 支持 AAC、ALAC、FLAC、M4A、MP3、MP4、WAV等常见本地音频格式
+- 首次扫描需授予音乐读取权限：Android 13 及以上为“音乐和音频”，Android 12 及以下为存储读取权限
+- 使用自定义文件夹时，需通过系统文件夹选择器授予目标文件夹及其子目录的访问权限
+- 当前 APK 仅提供 `arm64-v8a`
+
+## 下载与安装
+
+- 下载地址：[Releases](https://github.com/Inefy-03/Melox/releases) ｜ [Telegram](https://t.me/MeloxPlayer)
+
+## 致谢
+
+- [Miuix](https://github.com/compose-miuix-ui/miuix) - UI 组件与设计体系
+- [AndroidX Media3](https://developer.android.com/media/media3) - 本地媒体播放与系统媒体会话
+
+Melox 的界面、逻辑与功能实现参考了以下项目，感谢所有贡献者：
+
+- [Salt Player](https://github.com/Moriafly/SaltPlayerSource) - 播放器界面与交互参考
+- [Halcyon](https://github.com/Kifranei/Halcyon) - 播放页背景流光与进度条辉光参考
+- [MeiloX](https://github.com/MeiloX/MeiloX) / [Bell](https://github.com/6xingyv/bell) - 智能过渡混音功能参考
+- [accompanist-lyrics-ui](https://github.com/6xingyv/accompanist-lyrics-ui) - 歌词界面与渲染参考
+
+
+Melox 仍在持续开发中，欢迎通过 [Issues](https://github.com/Inefy-03/Melox/issues) 反馈问题或提交 [Pull Request](https://github.com/Inefy-03/Melox/pulls)

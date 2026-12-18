@@ -1,0 +1,68 @@
+diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/NavigationRail.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/NavigationRail.kt
+--- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/NavigationRail.kt
++++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/NavigationRail.kt
+@@ -170,6 +170,47 @@ fun NavigationRail(
+     )
+ }
+
++/**
++ * Melox extension: an expandable [NavigationRail] with explicit content-top [statusBarInsets].
++ *
++ * These insets apply only to the inner scroll column when [defaultWindowInsetsPadding] is true.
++ * The rail background, divider, start cutout and navigation-bar insets retain their native bounds.
++ * The overload without [statusBarInsets] continues to use [WindowInsets.statusBars].
++ */
++@Composable
++fun NavigationRail(
++    state: NavigationRailState,
++    statusBarInsets: WindowInsets,
++    modifier: Modifier = Modifier,
++    header: @Composable (ColumnScope.() -> Unit)? = null,
++    color: Color = MiuixTheme.colorScheme.surface,
++    showDivider: Boolean = true,
++    defaultWindowInsetsPadding: Boolean = true,
++    minWidth: Dp = NavigationRailDefaults.MinWidth,
++    expandedWidth: Dp = NavigationRailDefaults.ExpandedWidth,
++    expandContentDescription: String = NavigationRailDefaults.ExpandContentDescription,
++    collapseContentDescription: String = NavigationRailDefaults.CollapseContentDescription,
++    scrollState: ScrollState = rememberScrollState(),
++    content: @Composable ColumnScope.() -> Unit,
++) {
++    NavigationRailImpl(
++        modifier = modifier,
++        state = state,
++        statusBarInsets = statusBarInsets,
++        expanded = false,
++        header = header,
++        color = color,
++        showDivider = showDivider,
++        defaultWindowInsetsPadding = defaultWindowInsetsPadding,
++        minWidth = minWidth,
++        expandedWidth = expandedWidth,
++        expandContentDescription = expandContentDescription,
++        collapseContentDescription = collapseContentDescription,
++        scrollState = scrollState,
++        content = content,
++    )
++}
++
+ @Composable
+ private fun NavigationRailImpl(
+     state: NavigationRailState?,
+@@ -184,6 +225,7 @@ private fun NavigationRailImpl(
+     collapseContentDescription: String,
+     scrollState: ScrollState,
+     modifier: Modifier = Modifier,
++    statusBarInsets: WindowInsets = WindowInsets.statusBars,
+     content: @Composable ColumnScope.() -> Unit,
+ ) {
+     val isExpandable = state != null
+@@ -239,7 +281,7 @@ private fun NavigationRailImpl(
+                 .then(
+                     if (defaultWindowInsetsPadding) {
+                         Modifier
+-                            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
++                            .windowInsetsPadding(statusBarInsets.only(WindowInsetsSides.Top))
+                             .verticalScroll(scrollState)
+                             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                     } else {
