@@ -17,6 +17,10 @@ import com.melox.player.model.LyricsSourcePriority
 import com.melox.player.model.NavigationTransitionStyle
 import com.melox.player.model.PlaybackBackgroundStyle
 import com.melox.player.model.ThemeMode
+import com.melox.player.ui.AppNavDestination
+import com.melox.player.ui.AppRoute
+import com.melox.player.ui.ROOT_TAB_COUNT
+import com.melox.player.ui.restoredRoute
 import com.melox.player.ui.component.library.shouldClearSearchFocusAfterImeDismissed
 import com.melox.player.ui.component.filledMusic1
 import com.melox.player.ui.component.liquid.floatingNavigationBarBottomPadding
@@ -48,6 +52,22 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 
 class NavigationAndThemeTest {
+    @Test
+    fun legacyRoutesAreNormalizedBeforeBuildingTheStack() {
+        assertEquals(4, ROOT_TAB_COUNT)
+        assertEquals(AppRoute.ROOT, AppRoute.BACKUP.restoredRoute())
+        assertEquals(AppRoute.THEME_SETTINGS, AppRoute.INTERFACE_STYLE.restoredRoute())
+        for (route in AppRoute.entries - setOf(AppRoute.BACKUP, AppRoute.INTERFACE_STYLE)) {
+            assertEquals(route, route.restoredRoute())
+        }
+    }
+
+    @Test
+    fun savedStackHasGeneratedSerializers() {
+        assertEquals(AppNavDestination.serializer(), kotlinx.serialization.serializer<AppNavDestination>())
+        assertEquals(AppRoute.serializer(), kotlinx.serialization.serializer<AppRoute>())
+    }
+
     @Test
     fun filledMusicIconPreservesTheSymbolOuterContourAndFillsBothNotes() {
         val original = MiuixIcons.Symbol.Music1.toImageVector().root[0] as VectorPath

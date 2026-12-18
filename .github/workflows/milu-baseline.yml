@@ -1,0 +1,74 @@
+name: Milu baseline
+
+on:
+  push:
+    branches: [refactor/milu-clean-base]
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify source and protected trees
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I tools/verify_milu.py source --tree HEAD | tee "$RUNNER_TEMP/fingerprint.txt"
+          echo "APK_NAME=MiluOnline-${GITHUB_REF_NAME##*/}-${GITHUB_SHA:0:7}-debug" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Install Android 37.2 and native toolchain
+        run: |
+          sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0' 'platform-tools' 'ndk;30.0.16248370' 'cmake;3.22.1'
+      - name: Verify resolved ExoPlayer and merged manifest
+        run: |
+          ./gradlew :app:dependencyInsight --configuration debugRuntimeClasspath --dependency androidx.media3:media3-exoplayer --console=plain --max-workers=2 | tee "$RUNNER_TEMP/exoplayer.txt"
+          ./gradlew :app:processDebugMainManifest :app:dependencies --configuration debugRuntimeClasspath --console=plain --max-workers=2 > "$RUNNER_TEMP/runtime.txt"
+          python3 -I - "$RUNNER_TEMP/runtime.txt" <<'PY' | tee -a "$RUNNER_TEMP/fingerprint.txt"
+          import re, sys
+          from pathlib import Path
+          report = Path(sys.argv[1]).read_text()
+          for coordinate in ('top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc06',
+                             'top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc06',
+                             'androidx.compose.ui:ui-android:1.13.0-melox'):
+              module, version = coordinate.rsplit(':', 1)
+              selected = re.escape(module) + r':(?:\S+ -> )?' + re.escape(version)
+              if not re.search(selected + r'(?: \(\*\))?[ \t]*$', report, re.M):
+                  raise SystemExit(f'Expected runtime dependency missing: {coordinate}')
+              print('Selected', coordinate)
+          PY
+          python3 -I tools/verify_milu.py merged --dependencies "$RUNNER_TEMP/exoplayer.txt" | tee -a "$RUNNER_TEMP/fingerprint.txt"
+      - name: Run JVM tests and build arm64 debug
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=2 --stacktrace
+      - name: Check packaged manifest, ABI and signing certificate
+        run: |
+          apk="app/build/outputs/milu/$APK_NAME.apk"
+          apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/packaged-manifest.xml"
+          python3 -I tools/verify_milu.py apk --file "$apk" --manifest "$RUNNER_TEMP/packaged-manifest.xml" | tee -a "$RUNNER_TEMP/fingerprint.txt"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | tee -a "$RUNNER_TEMP/fingerprint.txt"
+          cat "$RUNNER_TEMP/fingerprint.txt" >> "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/fingerprint.txt" app/build/outputs/milu/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: |
+            app/build/outputs/milu/${{ env.APK_NAME }}.apk
+            app/build/outputs/milu/fingerprint.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

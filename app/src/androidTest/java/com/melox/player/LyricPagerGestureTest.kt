@@ -383,7 +383,7 @@ class LyricPagerGestureTest {
         }
         for (window in windows) {
             val root = window.root
-            if (root?.packageName?.toString() == "com.melox.player") return root
+            if (root?.packageName?.toString() == BuildConfig.APPLICATION_ID) return root
         }
         return null
     }

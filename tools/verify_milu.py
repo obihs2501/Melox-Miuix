@@ -1,0 +1,145 @@
+"""Verify the staged Git tree or the Android build outputs from the project root."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import xml.etree.ElementTree as ET
+import zipfile
+
+UI = 'app/src/main/java/com/melox/player/ui'
+GLASS = 'third_party/miuix/glass/src/'
+BUILD = Path('app/build')
+PACKAGE = 'com.melox.player'
+ANDROID = '{http://schemas.android.com/apk/res/android}'
+EXOPLAYER = 'androidx.media3:media3-exoplayer:1.12.0-rc01-melox'
+PROTECTED = {
+    'third_party': '95c00f51c86be5e9933cb04001c17930b95458a6',
+    'app/libs': '5e87b857af28125db3f0c08048f3c9c6ab4e002d',
+    UI + '/component/playback': '938d817645b56c2106d497e1376efa71562e800d',
+    UI + '/navigation': '5a47934800867d4fccd57719f11723bfe3001806',
+    UI + '/screen/playback': 'b8f929c5a6ef5297f69c921ee30fe3dc1d297472',
+}
+FORBIDDEN = re.compile(
+    r'MeloX(Theme|App|SettingsDetailActivity|ProviderServicesActivity|NeteaseLoginActivity|'
+    r'PlaybackService|FloatingLyricsService|IOSMiniPlayer|IOSNowPlayingSharedHost|PlayerTransitionSpec)'
+    r'|KugouLogin[S]creen|MiuixPlayer[S]creen|旧版(页面|设置页)|打开完整[旧]版界面|音源服务[（]旧版）'
+)
+
+
+def check(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args]).decode('utf-8').strip()
+
+
+def source(tree):
+    tree = git('rev-parse', '--verify', tree + '^{tree}')
+    for path, expected in PROTECTED.items():
+        check(git('rev-parse', f'{tree}:{path}') == expected, f'Protected tree changed: {path}')
+    files = git('ls-tree', '-r', '--name-only', '-z', tree).rstrip('\0').split('\0')
+    check(not any(f.startswith('android/') for f in files), 'Unexpected legacy android/ tree')
+    # Search the specified tree directly so a clean working copy cannot mask staged changes.
+    pattern = FORBIDDEN.pattern
+    for expression, paths in [(pattern, ['.']), (r'androidx[.]compose|@Composable', ['cloud-api', 'cloud-melox'])]:
+        result = subprocess.run(['git', 'grep', '-IlE', expression, tree, '--', *paths])
+        check(result.returncode == 1, 'Forbidden text detected or git grep failed')
+    gradle = git('show', f'{tree}:app/build.gradle.kts')
+    for group, count in [('com', 33), ('top/yukonga/miuix/kmp/upstream/glass', 18)]:
+        directory = GLASS + group
+        check(f'"../{directory}"' in gradle, f'Missing glass source set: {group}')
+        check(sum(f.startswith(directory + '/') and f.endswith('.kt') for f in files) == count,
+              f'Glass source count changed: {group}')
+    nav = git('show', f'{tree}:{UI}/AppNavigation.kt')
+    for index, name in enumerate(['HOME_TAB_INDEX', 'SONGS_TAB_INDEX', 'LIBRARY_TAB_INDEX',
+                                  'SETTINGS_TAB_INDEX', 'ROOT_TAB_COUNT']):
+        check(re.search(rf'const val {name} = {index}\b', nav), f'Unexpected tab: {name}')
+    app = git('show', f'{tree}:{UI}/MeloxApp.kt')
+    check(not re.search(r'AppRoute\.BACKUP\s*->\s*Unit|currentRoute\s*=\s*AppRoute\.BACKUP', app),
+          'Unavailable backup route')
+    check('alias(libs.plugins.kotlin.serialization)' in gradle, 'Missing serialization compiler')
+    print(f'Source OK: {tree}, {len(files)} paths, four tabs, glass 33+18, protected trees intact')
+
+
+def manifest(path, packaged=False):
+    xml = path.read_text(encoding='utf-8')
+    check(not FORBIDDEN.search(xml), 'Forbidden manifest entry')
+    root = ET.fromstring(xml)
+    package = root.get('package')
+    check(package == PACKAGE + '.online.dev', f'Unexpected debug package: {package}')
+    if packaged:
+        check(root.get(ANDROID + 'versionName') == '2.0.1-milu.' + os.environ['GITHUB_SHA'][:7],
+              'Version mismatch')
+    launchers, players = [], []
+    for node in root.find('application'):
+        if node.tag not in ('activity', 'activity-alias', 'service'):
+            continue
+        name = node.get(ANDROID + 'name')
+        if name.startswith('.'):
+            name = package + name
+        media = 'mediaPlayback' in node.get(ANDROID + 'foregroundServiceType', '').split('|')
+        for intent in node.findall('intent-filter'):
+            actions = {a.get(ANDROID + 'name') for a in intent.findall('action')}
+            categories = {c.get(ANDROID + 'name') for c in intent.findall('category')}
+            if 'android.intent.action.MAIN' in actions and 'android.intent.category.LAUNCHER' in categories:
+                launchers.append((node.tag, name))
+            media |= bool(actions & {'androidx.media3.session.MediaSessionService',
+                                     'androidx.media3.session.MediaLibraryService',
+                                     'android.media.browse.MediaBrowserService'})
+        if node.tag == 'service' and (media or name.endswith('PlaybackService')):
+            players.append(name)
+    check(launchers == [('activity', PACKAGE + '.MainActivity')], f'Unexpected launchers: {launchers}')
+    check(players == [PACKAGE + '.playback.PlaybackService'], f'Unexpected playback services: {players}')
+    print(f'{path.name}: {package}, {launchers[0][1]}, {players[0]}')
+
+
+def merged(dependencies):
+    report = dependencies.read_text(encoding='utf-8')
+    check(re.search('^' + re.escape(EXOPLAYER) + r'(?=\s|$)(?![ \t]+->)', report, re.M),
+          'Selected ExoPlayer is not the patched version')
+    print('Selected', EXOPLAYER)
+    paths = list((BUILD / 'intermediates/merged_manifest/debug').rglob('AndroidManifest.xml'))
+    check(len(paths) == 1, f'Expected one merged debug manifest, found {paths}')
+    manifest(paths[0])
+
+
+def apk(file, printed_manifest):
+    sha = os.environ['GITHUB_SHA']
+    branch = os.environ['GITHUB_REF_NAME']
+    check(file.name == f'MiluOnline-{branch.split("/")[-1]}-{sha[:7]}-debug.apk', 'APK name mismatch')
+    manifest(printed_manifest, packaged=True)
+    with zipfile.ZipFile(file) as archive:
+        abis = {p.split('/')[1] for p in archive.namelist() if p.startswith('lib/') and p.endswith('.so')}
+        check(abis == {'arm64-v8a'}, f'Unexpected ABIs: {abis}')
+    configs = list((BUILD / 'generated').rglob('com/melox/player/BuildConfig.java'))
+    check(len(configs) == 1, f'Expected one generated debug BuildConfig, found {configs}')
+    fields = dict(re.findall(r'String (\w+) = "([^"]+)";', configs[0].read_text(encoding='utf-8')))
+    for field, expected in [('GIT_SHA', sha), ('GIT_BRANCH', branch), ('BUILD_TYPE', 'debug')]:
+        check(fields.get(field) == expected, f'BuildConfig mismatch: {field}')
+    print(branch, sha, fields['BUILD_TIME'], fields['BUILD_TYPE'], fields['VERSION_NAME'], 'arm64-v8a')
+    print('APK SHA-256', hashlib.sha256(file.read_bytes()).hexdigest(), file.name)
+    results = [ET.parse(path).getroot() for path in (BUILD / 'test-results/testDebugUnitTest').glob('TEST-*.xml')]
+    check(results, 'Missing unit test reports')
+    print('JUnit', {key: sum(int(suite.get(key, '0')) for suite in results)
+                    for key in ('tests', 'skipped', 'failures', 'errors')})
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('source').add_argument('--tree', default='HEAD')
+    commands.add_parser('merged').add_argument('--dependencies', type=Path, required=True)
+    packaged = commands.add_parser('apk')
+    packaged.add_argument('--file', type=Path, required=True)
+    packaged.add_argument('--manifest', type=Path, required=True)
+    args = parser.parse_args()
+    if args.command == 'source':
+        source(args.tree)
+    elif args.command == 'merged':
+        merged(args.dependencies)
+    else:
+        apk(args.file, args.manifest)

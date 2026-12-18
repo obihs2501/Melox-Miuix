@@ -61,6 +61,13 @@ internal enum class AppRoute {
     SPONSOR,
 }
 
+// Normalize legacy saved state before it can enter the visible stack.
+internal fun AppRoute.restoredRoute(): AppRoute = when (this) {
+    AppRoute.BACKUP -> AppRoute.ROOT
+    AppRoute.INTERFACE_STYLE -> AppRoute.THEME_SETTINGS
+    else -> this
+}
+
 @Serializable
 internal data class AppNavDestination(
     val route: AppRoute,

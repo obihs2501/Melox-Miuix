@@ -42,8 +42,18 @@ val releaseSigningValues = listOf(
 val releaseSigningConfigured = localPropertiesFile.isFile &&
     releaseKeystoreFile?.isFile == true &&
     releaseSigningValues.all { (_, value) -> !value.isNullOrBlank() }
-val appVersionName = "2.0.1-" + ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))
-    .format(DateTimeFormatter.ofPattern("yyMMddHHmm"))
+fun gitRevision(vararg options: String) = providers.exec {
+    workingDir(rootDir)
+    commandLine("git", "rev-parse", *options, "HEAD")
+}.standardOutput.asText.get().trim()
+
+val gitSha = gitRevision()
+val gitBranch = providers.environmentVariable("GITHUB_REF_NAME").orNull ?: gitRevision("--abbrev-ref")
+val branchLabel = gitBranch.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "-")
+val buildTime = ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))
+    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX"))
+val appVersionName = "2.0.1-milu.${gitSha.take(7)}"
+val debugApkName = "MiluOnline-$branchLabel-${gitSha.take(7)}-debug.apk"
 val releaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
     taskName.equals("assemble", ignoreCase = true) ||
         taskName.endsWith(":assemble", ignoreCase = true) ||
@@ -95,6 +105,9 @@ android {
         targetSdk = 37
         versionCode = 11
         versionName = appVersionName
+        buildConfigField("String", "GIT_BRANCH", "\"${gitBranch.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
+        buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
 
         ndk {
             abiFilters += setOf("arm64-v8a")
@@ -115,6 +128,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".online.dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -175,6 +191,18 @@ abstract class RenameReleaseApkTask : DefaultTask() {
         targetFile.setLastModified(System.currentTimeMillis())
         logger.lifecycle("Versioned release APK: ${targetFile.absolutePath}")
     }
+}
+
+val stageDebugApk = tasks.register<Sync>("stageDebugApk") {
+    dependsOn("packageDebug")
+    inputs.property("debugApkName", debugApkName)
+    from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
+    into(layout.buildDirectory.dir("outputs/milu"))
+    rename { debugApkName }
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    dependsOn(stageDebugApk)
 }
 
 val renameReleaseApk = tasks.register<RenameReleaseApkTask>("renameReleaseApk") {

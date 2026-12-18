@@ -28,7 +28,7 @@ class MeloxInstrumentedTest {
             android.content.pm.PackageManager.GET_PERMISSIONS,
         )
 
-        assertEquals("com.melox.player", context.packageName)
+        assertEquals(BuildConfig.APPLICATION_ID, context.packageName)
         assertFalse(
             packageInfo.requestedPermissions
                 .orEmpty()

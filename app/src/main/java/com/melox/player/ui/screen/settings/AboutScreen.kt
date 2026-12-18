@@ -56,6 +56,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import com.melox.player.ui.component.PageScaffold
 import com.melox.player.ui.component.TopAppBar
 import com.melox.player.ui.component.LocalPageSurfaceBackdrop
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
@@ -151,6 +152,11 @@ private fun AboutContent(
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val versionName = BuildConfig.VERSION_NAME.ifBlank { "1.0.0" }
+    val gitBranch = BuildConfig.GIT_BRANCH
+    val gitSha = BuildConfig.GIT_SHA
+    val buildTime = BuildConfig.BUILD_TIME
+    val buildType = BuildConfig.BUILD_TYPE
+    val sourceUrl = "$DERIVED_REPO_URL/tree/$gitSha"
     var headerHeight by remember { mutableStateOf(190.dp) }
     var contentBackdropCaptureCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val customBackgroundVisible = LocalCustomPageBackground.current != null
@@ -254,35 +260,98 @@ private fun AboutContent(
                     )
                     Column {
                         Card(modifier = cardModifier, colors = cardColors) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.about_derived_title),
+                                    style = MiuixTheme.textStyles.headline2,
+                                    color = MiuixTheme.colorScheme.onSurfaceContainer,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(R.string.about_derived_summary),
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+                        Card(modifier = cardModifier, colors = cardColors) {
+                            AboutInfoRow(
+                                label = stringResource(R.string.about_version_label),
+                                value = versionName,
+                            )
+                            AboutInfoRow(
+                                label = stringResource(R.string.about_branch_label),
+                                value = gitBranch,
+                            )
+                            AboutInfoRow(
+                                label = stringResource(R.string.about_commit_label),
+                                value = gitSha,
+                            )
+                            AboutInfoRow(
+                                label = stringResource(R.string.about_build_time_label),
+                                value = buildTime,
+                            )
+                            AboutInfoRow(
+                                label = stringResource(R.string.about_build_type_label),
+                                value = buildType,
+                            )
+                        }
+                        Card(modifier = cardModifier, colors = cardColors) {
                             ArrowPreference(
                                 title = stringResource(R.string.about_project_title),
+                                summary = sourceUrl,
                                 endActions = {
-                                    Text(
-                                        text = stringResource(R.string.about_github_label),
-                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                    )
+                                    ArrowEndLabel(stringResource(R.string.about_github_label))
                                 },
                                 onClick = {
-                                    uriHandler.openUri(PROJECT_URL)
+                                    uriHandler.openUri(sourceUrl)
+                                },
+                            )
+                            ArrowPreference(
+                                title = stringResource(R.string.about_license_title),
+                                summary = stringResource(R.string.about_license_summary),
+                                onClick = {
+                                    uriHandler.openUri(GPLV3_URL)
                                 },
                             )
                             ArrowPreference(
                                 title = stringResource(R.string.about_join_group_title),
                                 endActions = {
-                                    Text(
-                                        text = stringResource(R.string.about_telegram_label),
-                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                    )
+                                    ArrowEndLabel(stringResource(R.string.about_telegram_label))
                                 },
                                 onClick = {
                                     uriHandler.openUri(TELEGRAM_URL)
                                 },
                             )
                             ArrowPreference(
-                                title = stringResource(R.string.about_sponsor_title),
+                                title = stringResource(R.string.about_upstream_sponsor_title),
                                 onClick = onOpenSponsor,
+                            )
+                        }
+                        Card(modifier = cardModifier, colors = cardColors) {
+                            ArrowPreference(
+                                title = stringResource(R.string.about_credit_inefy_title),
+                                summary = stringResource(R.string.about_credit_inefy_summary),
+                                endActions = {
+                                    ArrowEndLabel(stringResource(R.string.about_github_label))
+                                },
+                                onClick = {
+                                    uriHandler.openUri(UPSTREAM_BASE_URL)
+                                },
+                            )
+                            ArrowPreference(
+                                title = stringResource(R.string.about_credit_melox_third_title),
+                                summary = stringResource(R.string.about_credit_melox_third_summary),
+                                endActions = {
+                                    ArrowEndLabel(stringResource(R.string.about_github_label))
+                                },
+                                onClick = {
+                                    uriHandler.openUri(MELOX_THIRD_URL)
+                                },
                             )
                         }
                     }
@@ -292,8 +361,42 @@ private fun AboutContent(
     }
 }
 
-private const val PROJECT_URL = "https://github.com/Inefy-03/Melox"
+private const val DERIVED_REPO_URL = "https://github.com/obihs2501/Melox-Miuix"
+private const val UPSTREAM_BASE_URL = "https://github.com/Inefy-03/Melox/tree/fae1eb2"
+private const val MELOX_THIRD_URL = "https://github.com/MeloX-Third/MeloX-Android"
 private const val TELEGRAM_URL = "https://t.me/MeloxPlayerUpdate"
+private const val GPLV3_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
+
+@Composable
+private fun AboutInfoRow(
+    label: String,
+    value: String,
+) {
+    BasicComponent {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MiuixTheme.textStyles.body1,
+            color = MiuixTheme.colorScheme.onSurfaceContainer,
+            softWrap = true,
+            maxLines = Int.MAX_VALUE,
+        )
+    }
+}
+
+@Composable
+private fun ArrowEndLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = MiuixTheme.textStyles.body2.fontSize,
+        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+    )
+}
 
 @Composable
 private fun AboutHeader(

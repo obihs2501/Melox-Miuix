@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.State
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -501,13 +502,11 @@ fun MeloxApp(
     }
     val frameRecordingGeneration = playerTransition.currentFrameRecordingGeneration
     var miniPlayerChrome by remember { mutableStateOf<MiniPlayerChrome?>(null) }
-    var currentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
+    var currentRoute by rememberSaveable(
+        stateSaver = Saver<AppRoute, AppRoute>(save = { it }, restore = { it.restoredRoute() }),
+    ) { mutableStateOf(AppRoute.ROOT) }
     var showEqualizer by rememberSaveable(currentRoute) { mutableStateOf(false) }
     var returnToPlayerFromEqualizer by rememberSaveable(currentRoute) { mutableStateOf(false) }
-    LaunchedEffect(currentRoute) {
-        if (currentRoute == AppRoute.INTERFACE_STYLE) currentRoute = AppRoute.THEME_SETTINGS
-        if (currentRoute == AppRoute.BACKUP) currentRoute = AppRoute.ROOT
-    }
     var standaloneLibraryParent by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
     var sidebarEntryRoute by rememberSaveable { mutableStateOf<AppRoute?>(null) }
     val bottomSearchActions = remember { mutableStateMapOf<Any, BottomSearchAction>() }
@@ -1633,7 +1632,7 @@ fun MeloxApp(
                 else -> listOf(root, AppNavDestination(standaloneLibraryParent, depth = 1))
             }
             when {
-                currentRoute == AppRoute.ROOT || currentRoute == AppRoute.BACKUP -> listOf(root)
+                currentRoute == AppRoute.ROOT -> listOf(root)
                 currentRoute == AppRoute.INTERNAL_STORAGE -> buildList {
                     addAll(libraryParentStack)
                     add(AppNavDestination(AppRoute.INTERNAL_STORAGE, contentKey = INTERNAL_STORAGE_ROOT, depth = size))
@@ -2474,8 +2473,6 @@ fun MeloxApp(
                                                         },
                                                     )
 
-                                                    AppRoute.BACKUP -> Unit
-
                                                     AppRoute.SPONSOR -> SponsorScreen(
                                                         bottomContentPadding = routeBottomPadding,
                                                         onBack = navigateBack,
@@ -2843,7 +2840,7 @@ fun MeloxApp(
                                                         }
                                                     }
 
-                                                            AppRoute.ROOT -> Unit
+                                                    AppRoute.ROOT, AppRoute.BACKUP -> content(currentRootPadding)
                                                         }
                                                 }
                                             }
