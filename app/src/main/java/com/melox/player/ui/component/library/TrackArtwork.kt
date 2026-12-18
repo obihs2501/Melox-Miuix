@@ -1245,6 +1245,7 @@ private object ArtworkCache {
                 toWrite?.let { result ->
                     runCatching { ArtworkDiskCache.put(context, key, result) }
                 }
+                Unit
             }
         }
         val newRequest = Request(priority, ready, cacheJob)
