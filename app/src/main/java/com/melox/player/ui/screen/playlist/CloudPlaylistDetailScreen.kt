@@ -45,9 +45,7 @@ fun CloudPlaylistDetailScreen(
     val state = remember(playlist.id, cloud.music, accountKey) {
         CloudPlaylistDetailState(playlist.id, cloud.music, scope)
     }
-    LaunchedEffect(accountKey) {
-        if (accountKey == null) state.clear() else state.reload()
-    }
+    LaunchedEffect(state) { state.reload() }
     DisposableEffect(state) {
         onDispose { state.clear() }
     }
@@ -88,7 +86,7 @@ fun CloudPlaylistDetailScreen(
         miniPlayerTop = miniPlayerTop,
         playerContentBounds = playerContentBounds,
         readOnly = true,
-        loading = (!state.loaded && accountKey != null) ||
+        loading = !state.loaded ||
             (state.loading && state.tracks.isEmpty()),
         loadError = state.failed && state.tracks.isEmpty(),
         onRetry = state::retry,

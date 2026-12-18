@@ -15,11 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.melox.player.R
-import com.melox.player.model.DefaultHomePage
 import com.melox.player.ui.locale.AppLanguage
 import com.melox.player.ui.locale.currentAppLanguage
 import com.melox.player.ui.locale.setAppLanguage
@@ -33,17 +31,12 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 fun SettingsScreen(
-    defaultHomePage: DefaultHomePage,
-    trackCount: Int,
-    onDefaultHomePageChange: (DefaultHomePage) -> Unit,
     onOpenThemeSettings: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onOpenPlaybackBehavior: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenCloud: () -> Unit,
-    onOpenScanSettings: () -> Unit,
-    onOpenStatistics: () -> Unit,
     onOpenListeningStatistics: () -> Unit,
     scrollBehavior: ScrollBehavior,
     modifier: Modifier = Modifier,
@@ -64,10 +57,6 @@ fun SettingsScreen(
         item(key = "personalization") {
             SettingsCard {
                 LanguagePreference()
-                DefaultHomePagePreference(
-                    selectedPage = defaultHomePage,
-                    onSelectedPageChange = onDefaultHomePageChange,
-                )
                 ArrowPreference(
                     title = stringResource(R.string.settings_theme_settings_title),
                     summary = stringResource(R.string.settings_theme_settings_summary),
@@ -76,35 +65,6 @@ fun SettingsScreen(
                 ArrowPreference(
                     title = stringResource(R.string.settings_lyrics_entry_title),
                     onClick = onOpenLyricsSettings,
-                )
-
-            }
-        }
-        item(key = "music_library_title") {
-            SmallTitle(text = stringResource(R.string.settings_section_music_library))
-        }
-        item(key = "music_library") {
-            SettingsCard {
-                ArrowPreference(
-                    title = stringResource(R.string.settings_scan_local_music_title),
-                    summary = if (trackCount > 0) {
-                        pluralStringResource(
-                            R.plurals.settings_scan_music_song_count,
-                            trackCount,
-                            trackCount,
-                        )
-                    } else {
-                        stringResource(R.string.settings_scan_music_empty_summary)
-                    },
-                    onClick = onOpenScanSettings,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.settings_music_statistics_title),
-                    onClick = onOpenStatistics,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.listening_statistics_title),
-                    onClick = onOpenListeningStatistics,
                 )
             }
         }
@@ -120,6 +80,10 @@ fun SettingsScreen(
                 ArrowPreference(
                     title = stringResource(R.string.settings_playback_behavior_title),
                     onClick = onOpenPlaybackBehavior,
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.listening_statistics_title),
+                    onClick = onOpenListeningStatistics,
                 )
             }
         }
@@ -143,26 +107,6 @@ fun SettingsScreen(
             }
         }
     }
-}
-
-@Composable
-private fun DefaultHomePagePreference(
-    selectedPage: DefaultHomePage,
-    onSelectedPageChange: (DefaultHomePage) -> Unit,
-) {
-    val pages = listOf(
-        DefaultHomePage.HOME to stringResource(R.string.navigation_home),
-        DefaultHomePage.SONGS to stringResource(R.string.navigation_music),
-        DefaultHomePage.LIBRARY to stringResource(R.string.navigation_library),
-    )
-    OverlayDropdownPreference(
-        items = pages.map { it.second },
-        selectedIndex = pages.indexOfFirst { it.first == selectedPage }.coerceAtLeast(0),
-        title = stringResource(R.string.settings_default_home_title),
-        onSelectedIndexChange = { index ->
-            pages.getOrNull(index)?.first?.let(onSelectedPageChange)
-        },
-    )
 }
 
 @Composable

@@ -130,6 +130,25 @@ internal class Music(
         )
     }
 
+    override suspend fun songRadio(): List<CloudTrack> {
+        val response = api.call("/api/v1/radio/get", mapOf("mode" to "EXPLORE", "limit" to "30"), auth.state.value.revision)
+        return parseTracks(response.optJSONArray("data")).distinctBy(CloudTrack::id).take(30)
+    }
+
+    override suspend fun recommendedPlaylists(): List<CloudPlaylist> {
+        val response = api.call(
+            "/api/personalized/playlist", mapOf("limit" to "12", "total" to "true", "n" to "1000"),
+            auth.state.value.revision,
+        )
+        val rows = response.optJSONArray("result") ?: throw CloudException(CloudError.InvalidResponse)
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val id = row.optLong("id").takeIf { it > 0L } ?: return@mapNotNull null
+            val title = row.optCleanString("name") ?: return@mapNotNull null
+            CloudPlaylist(id, title, row.optCleanString("picUrl")?.let(::secureUrl), row.optInt("trackCount").coerceAtLeast(0), false)
+        }.distinctBy(CloudPlaylist::id).take(12)
+    }
+
     override suspend fun search(query: String, offset: Int, limit: Int): CloudPage<CloudTrack> {
         if (offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
         val keyword = query.trim()

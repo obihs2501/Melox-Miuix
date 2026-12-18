@@ -117,6 +117,7 @@ class PlaybackService : MediaSessionService() {
     private var listeningTransition = false
     private var listeningCheckpoint: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lyricon by lazy { LyriconOutput(this, serviceScope) }
     private val desktopLyrics by lazy {
         DesktopLyrics(
             this,
@@ -235,6 +236,7 @@ class PlaybackService : MediaSessionService() {
         override fun onEvents(player: Player, events: Player.Events) {
             if (player !== activePlayer) return
             desktopLyrics.updatePlayer(player)
+            lyricon.sync(player)
             if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
                 events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
                 events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
@@ -576,8 +578,8 @@ class PlaybackService : MediaSessionService() {
             (Build.BRAND.lowercase() in COLOR_OS_BRANDS || Build.MANUFACTURER.lowercase() in COLOR_OS_BRANDS)
         ) {
             colorOsLyricsPlayer = ColorOsLyricsPlayer(player, packageName)
-            lockscreenLyricsSettings = startupSettings
         }
+        lockscreenLyricsSettings = startupSettings
         serviceScope.launch {
             settingsRepository.settings.collect { settings ->
                 desktopLyrics.updateSettings(settings)
@@ -713,6 +715,7 @@ class PlaybackService : MediaSessionService() {
         (application as MeloxApplication).checkpointListening = null
         trackTransitions.release()
         lockscreenLyricsJob?.cancel()
+        lyricon.release()
         desktopLyrics.release()
         flushListening()
         updateAudioEffectSession(C.AUDIO_SESSION_ID_UNSET)
@@ -752,10 +755,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     private suspend fun visibleMediaItems(mediaItems: List<MediaItem>): List<MediaItem> {
-        if (mediaItems.any { it.localConfiguration == null }) throw UnsupportedOperationException()
-        val hiddenTrackUris = settingsRepository.loadPlaybackHiddenTrackUris()
-        if (hiddenTrackUris.isEmpty()) return mediaItems
-        return mediaItems.filterNot { it.toPlaybackQueueItem().contentUri in hiddenTrackUris }
+        if (mediaItems.any { item ->
+                val uri = item.localConfiguration?.uri?.toString()
+                uri?.cloudSongId() == null || uri != item.toPlaybackQueueItem().contentUri
+            }) throw UnsupportedOperationException()
+        return mediaItems
     }
 
     private val failureCounter = CloudFailureCounter()
@@ -897,7 +901,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun updateLockscreenLyrics(refreshContentUri: String? = null) {
-        val sessionPlayer = colorOsLyricsPlayer ?: return
+        val sessionPlayer = colorOsLyricsPlayer
         val settings = lockscreenLyricsSettings ?: return
         val player = activePlayer ?: return
         val item = player.currentMediaItem
@@ -916,24 +920,33 @@ class PlaybackService : MediaSessionService() {
             )
         }
         val previous = lockscreenLyricsRequest
-        if (refreshContentUri == null && request == previous) return
+        if (refreshContentUri == null && request == previous) {
+            lyricon.sync(player)
+            return
+        }
         lockscreenLyricsRequest = request
         lockscreenLyricsJob?.cancel()
         if (request?.mediaId != previous?.mediaId || request?.contentUri != previous?.contentUri) {
-            sessionPlayer.publishLyrics(null, null)
+            sessionPlayer?.publishLyrics(null, null)
+            lyricon.publish(track, null)
+            lyricon.sync(player)
         }
         lockscreenLyricsJob = if (request == null) null else serviceScope.launch {
-            val lineLrc = try {
+            val lines = try {
                 withContext(Dispatchers.IO) {
-                    lyricsRepository.loadForPlayback(request, refreshContentUri != null)?.lines?.let(::colorOsLineLrc)
+                    lyricsRepository.loadForPlayback(request, refreshContentUri != null)?.lines
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
-            } catch (exception: Exception) {
-                Log.w("PlaybackService", "Unable to load lock screen lyrics", exception)
+            } catch (_: Exception) {
+                Log.w("PlaybackService", "Unable to load lock screen lyrics")
                 return@launch
             }
-            sessionPlayer.publishLyrics(item, lineLrc)
+            if (lockscreenLyricsRequest !== request ||
+                activePlayer?.currentMediaItem?.toPlaybackQueueItem()?.contentUri != request.contentUri) return@launch
+            sessionPlayer?.publishLyrics(item, lines?.let(::colorOsLineLrc))
+            lyricon.publish(track, lines)
+            activePlayer?.let(lyricon::sync)
         }
     }
 

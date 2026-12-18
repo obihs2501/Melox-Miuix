@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_only_account_switch_summary">仅影响当前账号，其他账号仍保留在此设备上。</string>
+</resources>

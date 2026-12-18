@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.melox.cloud.api.CloudError
+import com.melox.cloud.api.CloudException
 import com.melox.cloud.api.CloudMusicRepository
 import com.melox.cloud.api.CloudPlaylist
 import com.melox.cloud.api.CloudTrack
@@ -38,6 +41,7 @@ import com.melox.player.data.playlist.appendCloudPlaylists
 import com.melox.player.data.playlist.appendCloudTracks
 import com.melox.player.data.playlist.nextCloudOffset
 import com.melox.player.ui.component.Icon
+import com.melox.player.ui.component.library.CloudPlaylistArtwork
 import com.melox.player.ui.component.PageCard
 import com.melox.player.ui.component.filledMusic1
 import kotlinx.coroutines.CancellationException
@@ -56,6 +60,8 @@ internal class CloudPlaylistsState(
     private val scope: CoroutineScope,
 ) {
     var signedIn by mutableStateOf(false)
+        private set
+    var loginExpired by mutableStateOf(false)
         private set
     var playlists by mutableStateOf<List<CloudPlaylist>>(emptyList())
         private set
@@ -80,6 +86,7 @@ internal class CloudPlaylistsState(
         job?.cancel()
         job = null
         signedIn = false
+        loginExpired = false
         playlists = emptyList()
         loading = false
         loaded = false
@@ -94,6 +101,7 @@ internal class CloudPlaylistsState(
         generation++
         job?.cancel()
         signedIn = true
+        loginExpired = false
         playlists = emptyList()
         loaded = false
         failed = false
@@ -105,34 +113,39 @@ internal class CloudPlaylistsState(
     }
 
     fun loadMore() {
-        if (loading || loadingMore || !hasMore) return
+        if (loading || loadingMore || !hasMore || loginExpired) return
         val offset = nextOffset ?: return
         loadMoreFailed = false
         request(offset = offset, initial = false)
     }
 
     fun retry() {
-        if (playlists.isEmpty()) refresh() else loadMore()
+        if (loginExpired || playlists.isEmpty()) refresh() else loadMore()
     }
 
     private fun request(offset: Int, initial: Boolean) {
         val requestGeneration = generation
+        loginExpired = false
         if (initial) loading = true else loadingMore = true
         job = scope.launch {
             try {
                 val page = music.playlists(offset = offset, limit = CLOUD_PLAYLIST_PAGE_SIZE)
                 if (requestGeneration != generation) return@launch
-                playlists = appendCloudPlaylists(playlists, page.items).sortedByDescending { it.liked }
+                playlists = sortCloudPlaylists(appendCloudPlaylists(playlists, page.items))
                 val next = nextCloudOffset(offset, page.nextOffset)
                 nextOffset = next
                 hasMore = next != null
                 loaded = true
                 failed = false
+                loginExpired = false
                 loadMoreFailed = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (requestGeneration != generation) return@launch
+                if ((failure as? CloudException)?.error == CloudError.LoginExpired) {
+                    loginExpired = true
+                }
                 if (initial) {
                     failed = true
                     loaded = true
@@ -263,6 +276,10 @@ internal class CloudPlaylistDetailState(
     }
 }
 
+/** Stable liked-first ordering; items keep their server order within each group. */
+internal fun sortCloudPlaylists(playlists: List<CloudPlaylist>): List<CloudPlaylist> =
+    playlists.sortedWith(compareByDescending<CloudPlaylist> { it.liked })
+
 @Composable
 internal fun CloudPlaylistCard(
     playlist: CloudPlaylist,
@@ -290,6 +307,12 @@ internal fun CloudPlaylistCard(
                     contentDescription = null,
                     modifier = Modifier.size(40.dp),
                     tint = MiuixTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.3f),
+                )
+                CloudPlaylistArtwork(
+                    playlistId = playlist.id,
+                    coverUrl = playlist.cover,
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = 12.dp,
                 )
             }
             Text(

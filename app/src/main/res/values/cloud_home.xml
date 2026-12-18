@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_home_song_radio_title">Song radio</string>
+    <string name="cloud_home_song_radio_description">%1$d songs picked for you</string>
+    <string name="cloud_home_song_radio_play">Play all</string>
+    <string name="cloud_home_song_radio_refresh">Shuffle</string>
+    <string name="cloud_home_song_radio_empty">No songs to play right now</string>
+    <string name="cloud_home_song_radio_failed">Song radio unavailable</string>
+    <string name="cloud_home_recommended_playlists_title">Recommended playlists</string>
+    <string name="cloud_home_recommended_playlists_empty">No recommended playlists yet</string>
+    <string name="cloud_home_recommended_playlists_failed">Recommended playlists unavailable</string>
+    <string name="cloud_home_recommendations_empty">No recommendations right now</string>
+    <string name="cloud_home_my_playlists_title">My playlists</string>
+    <string name="cloud_home_view_all">View all</string>
+    <string name="cloud_home_my_playlists_empty">No playlists yet</string>
+    <string name="cloud_home_my_playlists_failed">Playlists unavailable</string>
+</resources>

@@ -1,15 +1,11 @@
 package com.melox.player.ui.screen.home
 
 import top.yukonga.miuix.kmp.icon.symbol.*
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.icon.MiuixIcons
+import com.melox.cloud.api.CloudPlaylist
 import com.melox.cloud.api.RecommendationType
 import com.melox.player.R
-import com.melox.player.model.LocalPlaylist
 import com.melox.player.model.MusicTrack
-import com.melox.player.model.ScanStatus
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.setValue
 import android.graphics.Bitmap
 import android.graphics.LinearGradient
@@ -38,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import com.melox.player.ui.component.LazyColumn
 import com.melox.player.ui.component.PageCard
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -80,19 +77,15 @@ import com.melox.player.ui.component.home.HOME_RECOMMENDATION_ARTWORK_SIZE_PX
 import com.melox.player.ui.component.home.loadHomeRecommendationReflection
 import com.melox.player.ui.component.home.rememberHomeRecommendationReflection
 import com.melox.player.ui.component.library.PlaybackArtworkFrame
-import com.melox.player.ui.component.library.PlaylistGridHorizontalPadding
 import com.melox.player.ui.component.library.createArtworkCacheKey
 import com.melox.player.ui.component.library.currentPlaceholderArtworkPalette
 import com.melox.player.ui.component.library.extractArtworkColor
 import com.melox.player.ui.component.library.getArtworkLoadResultFromMemoryCache
-import com.melox.player.ui.component.library.gridViewportWidth
 import com.melox.player.ui.component.library.loadArtworkBitmap
 import com.melox.player.ui.component.library.loadPlaceholderArtworkBitmap
-import com.melox.player.ui.component.library.playlistGridColumnCount
 import com.melox.player.ui.component.library.rememberArtworkBitmapPixels
 import com.melox.player.ui.component.library.rememberPlaceholderArtworkBitmap
 import com.melox.player.ui.component.overScrollVertical
-import com.melox.player.ui.component.playlist.PlaylistGridItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -116,8 +109,8 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.melox.player.ui.screen.library.MusicLibraryPlaceholder
-import com.melox.player.ui.screen.library.toMusicLibraryPlaceholder
+import com.melox.player.ui.screen.playlist.CloudPlaylistCard
+import com.melox.player.ui.screen.playlist.CloudPlaylistsState
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlin.math.ceil
 import kotlin.math.max
@@ -130,17 +123,12 @@ data class HomeRecommendations(
 )
 
 @Composable
-fun HomeScreen(
-    tracks: List<MusicTrack>,
-    recommendations: HomeRecommendations?,
-    playlists: List<LocalPlaylist>,
-    playlistsLoaded: Boolean,
-    scanStatus: ScanStatus,
+internal fun HomeScreen(
+    cloudRecommendationController: CloudHomeRecommendationController,
+    myCloudPlaylistsState: CloudPlaylistsState,
     blurEnabled: Boolean,
     onOpenPlaylists: () -> Unit,
-    onOpenScanSettings: () -> Unit,
-    onCreatePlaylist: () -> Unit,
-    onPlaylistClick: (LocalPlaylist) -> Unit,
+    onOpenAccount: () -> Unit,
     onRecommendationClick: (MusicTrack, List<MusicTrack>) -> Unit,
     onRecommendationGestureActiveChanged: (Boolean) -> Unit,
     scrollBehavior: ScrollBehavior,
@@ -148,45 +136,29 @@ fun HomeScreen(
     landscape: Boolean,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    onCloudPlaylistClick: (CloudPlaylist) -> Unit = {},
 ) {
     val artworkSize = if (landscape) 240.dp else HomeRecommendationArtworkSize
     val layoutDirection = LocalLayoutDirection.current
-    val cloudRecommendationController = rememberCloudHomeRecommendations()
+    val cloudSongRadioController = rememberCloudSongRadio()
+    val cloudPlaylistsController = rememberCloudRecommendedPlaylists()
+    val cloudAccountKey = rememberCloudHomeAccountKey()
+    val signedIn = cloudAccountKey.accountId != null
     val cloudRecommendationState = cloudRecommendationController.state
     val cloudRecommendations = cloudRecommendationState as? CloudHomeRecommendationState.Loaded
-    val cloudTracks = cloudRecommendations?.tracks.orEmpty()
-    val usingCloudRecommendations = cloudTracks.isNotEmpty()
-    val recommendationTracks = if (usingCloudRecommendations) {
-        cloudTracks
-    } else {
-        recommendations?.tracks.orEmpty()
+    val recommendationTracks = cloudRecommendations?.tracks.orEmpty()
+    val artworkTrackIds = remember(recommendationTracks) {
+        recommendationTracks.mapTo(HashSet(), MusicTrack::id)
     }
-    val artworkTrackIds = if (usingCloudRecommendations) {
-        remember(cloudTracks) { cloudTracks.mapTo(HashSet(), MusicTrack::id) }
-    } else {
-        recommendations?.artworkTrackIds.orEmpty()
-    }
-    val cloudRecommendationLoading = cloudRecommendationState is CloudHomeRecommendationState.Loading
-    val cloudRecommendationFailed = cloudRecommendationState is CloudHomeRecommendationState.Failed
-    val recommendationTitleRes = if (usingCloudRecommendations) {
-        when (cloudRecommendations?.type) {
-            RecommendationType.NewChineseSongs -> R.string.cloud_home_new_chinese_songs
-            RecommendationType.Daily -> R.string.cloud_home_daily_recommendations
-            null -> R.string.home_recommendation_title
-        }
-    } else {
-        R.string.home_recommendation_title
+    val recommendationTitleRes = when (cloudRecommendations?.type) {
+        RecommendationType.NewChineseSongs -> R.string.cloud_home_new_chinese_songs
+        RecommendationType.Daily -> R.string.cloud_home_daily_recommendations
+        null -> R.string.home_recommendation_title
     }
     val currentOnRecommendationGestureActiveChanged by rememberUpdatedState(
         onRecommendationGestureActiveChanged,
     )
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val viewportWidth = maxWidth
-        val playlistGridColumns by remember(landscape, viewportWidth, contentPadding, layoutDirection) {
-            derivedStateOf {
-                playlistGridColumnCount(landscape, contentPadding.gridViewportWidth(viewportWidth, layoutDirection))
-            }
-        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -196,15 +168,15 @@ fun HomeScreen(
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = contentPadding.adjustPadding(
                 top = { it + 12.dp },
-                bottom = { it + 12.dp },
+                bottom = { it + 16.dp },
             ),
             overscrollEffect = null,
         ) {
-        if (recommendationTracks.isNotEmpty()) {
-            item(key = "home_recommendation_title") {
-                HomeSectionTitle(recommendationTitleRes)
-            }
-            item(key = "home_recommendations") {
+        item(key = "home_recommendation_title") {
+            HomeSectionTitle(recommendationTitleRes)
+        }
+        when {
+            recommendationTracks.isNotEmpty() -> item(key = "home_recommendations") {
                 val pagerState = rememberPagerState(
                     pageCount = { recommendationTracks.size },
                 )
@@ -275,89 +247,122 @@ fun HomeScreen(
                     )
                 }
             }
-            if (cloudRecommendationFailed) {
-                item(key = "home_recommendation_cloud_fallback") {
-                    HomeRecommendationFallbackNotice(
-                        onRetry = cloudRecommendationController::retry,
-                    )
-                }
-            }
-        } else {
-            item(key = "home_recommendation_title") {
-                HomeSectionTitle(recommendationTitleRes)
-            }
-            when {
-                cloudRecommendationLoading -> item(key = "home_recommendation_loading") {
+
+            cloudRecommendationState is CloudHomeRecommendationState.Loading ->
+                item(key = "home_recommendation_loading") {
                     HomeRecommendationLoadingState(artworkSize = artworkSize)
                 }
 
-                recommendations == null -> item(key = "home_recommendation_loading") {
-                    HomeRecommendationLoadingState(artworkSize = artworkSize)
-                }
-
-                cloudRecommendationFailed -> item(key = "home_recommendation_cloud_error") {
+            cloudRecommendationState is CloudHomeRecommendationState.Failed ->
+                item(key = "home_recommendation_cloud_error") {
                     HomeRecommendationRetryCard(
                         onRetry = cloudRecommendationController::retry,
                     )
                 }
 
-                else -> item(key = "home_recommendation_empty") {
-                    HomeEmptyRecommendationState(
-                        scanStatus = scanStatus,
-                        hasScannedMusic = tracks.isNotEmpty(),
-                        onOpenScanSettings = onOpenScanSettings,
-                    )
-                }
+            else -> item(key = "home_recommendation_empty") {
+                HomeCloudSectionMessageCard(
+                    title = stringResource(R.string.cloud_home_recommendations_empty),
+                )
             }
         }
 
-        item(key = "home_playlists_title") {
-            HomeSectionTitle(
-                stringRes = R.string.home_playlists_title,
-                onClick = onOpenPlaylists,
-                topPadding = HomeSectionSpacing - HomeRecommendationSectionBottomSpacing,
-                endPadding = 28.dp,
-            )
+        item(key = "home_song_radio_title") {
+            HomeSectionTitle(R.string.cloud_home_song_radio_title)
         }
-        when {
-            !playlistsLoaded -> item(key = "home_playlists_loading") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(96.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
-                }
-            }
+        item(key = "home_song_radio") {
+            when (val radioState = cloudSongRadioController.state) {
+                CloudSongRadioState.Loading -> HomeCloudSectionLoadingCard()
 
-            playlists.isEmpty() -> item(key = "home_playlists_empty") {
-                HomeEmptyPlaylistCard(onCreatePlaylist = onCreatePlaylist)
-            }
+                CloudSongRadioState.Failed -> HomeCloudSectionMessageCard(
+                    title = stringResource(R.string.cloud_home_song_radio_failed),
+                    description = stringResource(R.string.cloud_home_error_description),
+                    actionLabel = stringResource(R.string.cloud_home_retry),
+                    onAction = cloudSongRadioController::retry,
+                )
 
-            else -> {
-                items(
-                    items = playlists.take(playlistGridColumns * 3).chunked(playlistGridColumns),
-                    key = { row -> row.first().id },
-                ) { row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PlaylistGridHorizontalPadding).padding(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        row.forEach { playlist ->
-                            PlaylistGridItem(
-                                playlist = playlist,
-                                onClick = { onPlaylistClick(playlist) },
-                                modifier = Modifier.weight(1f),
-                                showEmptyArtworkIcon = false,
-                            )
-                        }
-                        repeat(playlistGridColumns - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                is CloudSongRadioState.Loaded -> {
+                    val radioTracks = radioState.tracks
+                    if (radioTracks.isEmpty()) {
+                        HomeCloudSectionMessageCard(
+                            title = stringResource(R.string.cloud_home_song_radio_empty),
+                        )
+                    } else {
+                        HomeSongRadioCard(
+                            tracks = radioTracks,
+                            onPlay = { onRecommendationClick(radioTracks.first(), radioTracks) },
+                            onRefresh = cloudSongRadioController::refresh,
+                        )
                     }
+                }
+            }
+        }
+
+        item(key = "home_cloud_playlists_title") {
+            HomeSectionTitle(R.string.cloud_home_recommended_playlists_title)
+        }
+        item(key = "home_cloud_playlists") {
+            when (val playlistsState = cloudPlaylistsController.state) {
+                CloudRecommendedPlaylistsState.Loading -> HomeCloudSectionLoadingCard()
+
+                CloudRecommendedPlaylistsState.Failed -> HomeCloudSectionMessageCard(
+                    title = stringResource(R.string.cloud_home_recommended_playlists_failed),
+                    description = stringResource(R.string.cloud_home_error_description),
+                    actionLabel = stringResource(R.string.cloud_home_retry),
+                    onAction = cloudPlaylistsController::retry,
+                )
+
+                is CloudRecommendedPlaylistsState.Loaded -> {
+                    val cloudPlaylists = playlistsState.playlists
+                    if (cloudPlaylists.isEmpty()) {
+                        HomeCloudSectionMessageCard(
+                            title = stringResource(R.string.cloud_home_recommended_playlists_empty),
+                        )
+                    } else {
+                        HomeCloudPlaylistRow(
+                            playlists = cloudPlaylists,
+                            onCloudPlaylistClick = onCloudPlaylistClick,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (signedIn) {
+            item(key = "home_my_cloud_playlists_title") {
+                HomeCloudPlaylistsHeader(
+                    title = stringResource(R.string.cloud_home_my_playlists_title),
+                    actionLabel = stringResource(R.string.cloud_home_view_all),
+                    onAction = onOpenPlaylists,
+                )
+            }
+            item(key = "home_my_cloud_playlists") {
+                val myPlaylists = myCloudPlaylistsState.playlists
+                when {
+                    myCloudPlaylistsState.loginExpired -> HomeCloudSectionMessageCard(
+                        title = stringResource(R.string.cloud_playback_expired),
+                        actionLabel = stringResource(R.string.cloud_playback_login),
+                        onAction = onOpenAccount,
+                    )
+                    myCloudPlaylistsState.failed && myPlaylists.isEmpty() ->
+                        HomeCloudSectionMessageCard(
+                            title = stringResource(R.string.cloud_home_my_playlists_failed),
+                            description = stringResource(R.string.cloud_home_error_description),
+                            actionLabel = stringResource(R.string.cloud_home_retry),
+                            onAction = myCloudPlaylistsState::retry,
+                        )
+
+                    !myCloudPlaylistsState.loaded && myPlaylists.isEmpty() ->
+                        HomeCloudSectionLoadingCard()
+
+                    myPlaylists.isEmpty() -> HomeCloudSectionMessageCard(
+                        title = stringResource(R.string.cloud_home_my_playlists_empty),
+                    )
+
+                    else -> HomeCloudPlaylistRow(
+                        playlists = myPlaylists,
+                        onCloudPlaylistClick = onCloudPlaylistClick,
+                    )
                 }
             }
         }
@@ -366,24 +371,194 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeEmptyPlaylistCard(
-    onCreatePlaylist: () -> Unit,
+private fun HomeCloudPlaylistRow(
+    playlists: List<CloudPlaylist>,
+    onCloudPlaylistClick: (CloudPlaylist) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = HomeRecommendationSectionBottomSpacing),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(
+            items = playlists,
+            key = { playlist -> playlist.id },
+        ) { playlist ->
+            CloudPlaylistCard(
+                playlist = playlist,
+                onClick = { onCloudPlaylistClick(playlist) },
+                modifier = Modifier.width(HomeCloudPlaylistCardWidth),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeCloudPlaylistsHeader(
+    title: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 28.dp, top = 2.dp, end = 16.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = MiuixTheme.textStyles.title4,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = actionLabel,
+            modifier = Modifier
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onAction,
+                )
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            style = MiuixTheme.textStyles.button,
+            color = MiuixTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun HomeCloudSectionLoadingCard(
     modifier: Modifier = Modifier,
 ) {
     PageCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(bottom = HomeRecommendationSectionBottomSpacing),
         cornerRadius = 20.dp,
     ) {
-        HomeEmptyCardContent(
-            imageVector = MiuixIcons.Symbol.Item.toImageVector(),
-            title = stringResource(R.string.home_playlist_empty_title),
-            description = stringResource(R.string.home_playlist_empty_description),
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun HomeCloudSectionMessageCard(
+    title: String,
+    description: String? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    PageCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = HomeRecommendationSectionBottomSpacing,
+            ),
+        cornerRadius = 20.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+        ) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            if (description != null) {
+                Text(
+                    text = description,
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        if (actionLabel != null && onAction != null) {
+            HomeEmptyActionRow(
+                label = actionLabel,
+                onClick = onAction,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeSongRadioCard(
+    tracks: List<MusicTrack>,
+    onPlay: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val refreshInteractionSource = remember { MutableInteractionSource() }
+    PageCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = HomeRecommendationSectionBottomSpacing,
+            ),
+        cornerRadius = 20.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tracks.first().title ?: stringResource(R.string.music_unknown_title),
+                    style = MiuixTheme.textStyles.title4,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.cloud_home_song_radio_description, tracks.size),
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = stringResource(R.string.cloud_home_song_radio_refresh),
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = refreshInteractionSource,
+                        indication = null,
+                        onClick = onRefresh,
+                    )
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                style = MiuixTheme.textStyles.button,
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+        }
         HomeEmptyActionRow(
-            label = stringResource(R.string.playlist_create_title),
-            onClick = onCreatePlaylist,
+            label = stringResource(R.string.cloud_home_song_radio_play),
+            onClick = onPlay,
         )
     }
 }
@@ -401,83 +576,6 @@ private fun HomeRecommendationLoadingState(
         contentAlignment = Alignment.Center,
     ) {
         InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
-    }
-}
-
-@Composable
-private fun HomeEmptyRecommendationState(
-    scanStatus: ScanStatus,
-    hasScannedMusic: Boolean,
-    onOpenScanSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    when (scanStatus.toMusicLibraryPlaceholder()) {
-        MusicLibraryPlaceholder.Loading -> HomeRecommendationLoadingState(modifier)
-
-        MusicLibraryPlaceholder.Error,
-        MusicLibraryPlaceholder.Empty,
-        -> PageCard(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = HomeRecommendationSectionBottomSpacing,
-                ),
-            cornerRadius = 20.dp,
-        ) {
-            HomeEmptyCardContent(
-                imageVector = MiuixIcons.Symbol.Wallpaper.toImageVector(),
-                title = if (scanStatus is ScanStatus.Error) {
-                    stringResource(R.string.music_scan_failed)
-                } else if (hasScannedMusic) {
-                    stringResource(R.string.home_recommendation_unavailable_title)
-                } else {
-                    stringResource(R.string.home_recommendation_empty_title)
-                },
-                description = stringResource(
-                    if (hasScannedMusic) R.string.home_recommendation_unavailable_description
-                    else R.string.home_recommendation_empty_description,
-                ),
-            )
-            HomeEmptyActionRow(
-                label = stringResource(R.string.scan_music_page_title),
-                onClick = onOpenScanSettings,
-            )
-        }
-    }
-}
-
-@Composable
-private fun HomeRecommendationFallbackNotice(
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    PageCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                bottom = HomeRecommendationSectionBottomSpacing,
-            ),
-        cornerRadius = 20.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.cloud_home_fallback_notice),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        HomeEmptyActionRow(
-            label = stringResource(R.string.cloud_home_retry),
-            onClick = onRetry,
-        )
     }
 }
 
@@ -1059,3 +1157,4 @@ private val HomeRecommendationMetadataBottomPadding = 14.dp
 internal val HomeSectionSpacing = 32.dp
 private val HomeRecommendationSectionBottomSpacing = 14.dp
 private val HomeEmptyCardContentHeight = 160.dp
+private val HomeCloudPlaylistCardWidth = 148.dp

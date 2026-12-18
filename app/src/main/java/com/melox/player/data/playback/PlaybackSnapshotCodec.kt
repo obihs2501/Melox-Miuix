@@ -205,7 +205,7 @@ internal class PlaybackSnapshotStore(context: Context) {
         val checkpoint = runCatching {
             positionFile.openRead().use(PlaybackPositionCheckpointCodec::read)
         }.getOrNull()
-        return checkpoint?.applyTo(record) ?: record.snapshot
+        return (checkpoint?.applyTo(record) ?: record.snapshot).retainReadableItems { it.contentUri.cloudSongId() != null }
     }
 
     fun validate(snapshot: PlaybackSnapshot): PlaybackSnapshot? =
@@ -251,12 +251,7 @@ internal class PlaybackSnapshotStore(context: Context) {
         }
     }
 
-    private fun canOpen(item: PlaybackQueueItem): Boolean = item.contentUri.cloudSongId() != null || runCatching {
-        applicationContext.contentResolver
-            .openFileDescriptor(item.contentUri.toUri(), "r")
-            ?.use { true }
-            ?: false
-    }.getOrDefault(false)
+    private fun canOpen(item: PlaybackQueueItem): Boolean = item.contentUri.cloudSongId() != null
 
     private companion object {
         const val FILE_NAME = "playback_snapshot.bin"
@@ -270,7 +265,7 @@ internal class MiniPlaybackSnapshotStore(context: Context) {
     )
 
     fun load(): PlaybackSnapshot? = runCatching {
-        atomicFile.openRead().use(PlaybackSnapshotCodec::read)
+        atomicFile.openRead().use(PlaybackSnapshotCodec::read)?.retainReadableItems { it.contentUri.cloudSongId() != null }
     }.getOrElse {
         atomicFile.delete()
         null

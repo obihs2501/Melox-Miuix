@@ -57,6 +57,7 @@ import com.melox.player.ui.component.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun ThemeSettingsScreen(
     settings: AppSettings,
     bottomContentPadding: Dp,
@@ -115,9 +116,6 @@ fun ThemeSettingsScreen(
     }
     var artworkFlipAnimationChecked by remember(settings.artworkFlipAnimation) {
         mutableStateOf(settings.artworkFlipAnimation)
-    }
-    var songListFileNameChecked by remember(settings.showSongListFileName) {
-        mutableStateOf(settings.showSongListFileName)
     }
     var songListDurationChecked by remember(settings.showSongListDuration) {
         mutableStateOf(settings.showSongListDuration)
@@ -424,14 +422,6 @@ fun ThemeSettingsScreen(
                             onCheckedChange = { checked ->
                                 songListArtworkChecked = checked
                                 onShowSongListArtworkChange(checked)
-                            },
-                        )
-                        SwitchPreference(
-                            title = stringResource(R.string.settings_song_list_file_name_title),
-                            checked = songListFileNameChecked,
-                            onCheckedChange = { checked ->
-                                songListFileNameChecked = checked
-                                onShowSongListFileNameChange(checked)
                             },
                         )
                         SwitchPreference(

@@ -90,6 +90,35 @@ class MusicTest {
     }
 
     @Test
+    fun guestRadioAndRecommendedPlaylistsUseSeparateEndpointsAndDeduplicate() = runBlocking {
+        val scope = testScope()
+        try {
+            val api = RecordingApi { path, params, revision ->
+                assertEquals(0L, revision)
+                when (path) {
+                    "/api/v1/radio/get" -> {
+                        assertEquals("EXPLORE", params["mode"])
+                        JSONObject().put("data", JSONArray().put(song(42)).put(song(42)))
+                    }
+                    "/api/personalized/playlist" -> {
+                        assertEquals("12", params["limit"])
+                        val item = JSONObject().put("id", 5).put("name", "歌单").put("trackCount", 11)
+                            .put("picUrl", "http://p1.music.126.net/cover.jpg")
+                        JSONObject().put("result", JSONArray().put(item).put(item).put(JSONObject()))
+                    }
+                    else -> error("Unexpected endpoint")
+                }
+            }
+            val music = Music(api, FakeAuth(CloudAccountState()), scope)
+            assertEquals(42L, music.songRadio().single().id)
+            val playlist = music.recommendedPlaylists().single()
+            assertEquals(5L, playlist.id)
+            assertEquals(11, playlist.count)
+            assertEquals("https://p1.music.126.net/cover.jpg", playlist.cover)
+        } finally { scope.cancel() }
+    }
+
+    @Test
     fun guestRecommendationsUseOfficialChineseNewSongs() = runBlocking {
         val scope = testScope()
         try {

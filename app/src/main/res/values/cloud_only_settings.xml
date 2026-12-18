@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_only_account_switch_summary">Only this account is affected. Other accounts stay on this device.</string>
+</resources>

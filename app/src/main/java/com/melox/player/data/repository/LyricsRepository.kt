@@ -55,7 +55,7 @@ class LyricsRepository(context: Context) {
     internal suspend fun loadForPlayback(request: LyricsRequest, refresh: Boolean = false): LyricsDocument? {
         val cloudSongId = cloudSongGuard.begin(request.contentUri.cloudSongId())
         if (cloudSongId != null) {
-            val document = readDocument(request)
+            val document = if (refresh) readDocument(request) else load(request)
             return document.takeIf { cloudSongGuard.isCurrent(cloudSongId) }
         }
         val uri = Uri.parse(request.contentUri)

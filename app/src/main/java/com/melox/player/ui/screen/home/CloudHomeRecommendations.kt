@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.melox.cloud.api.CloudMusicRepository
+import com.melox.cloud.api.CloudPlaylist
 import com.melox.cloud.api.RecommendationType
 import com.melox.player.MeloxApplication
 import com.melox.player.cloud.toMusicTrack
@@ -75,17 +76,159 @@ internal class CloudHomeRecommendationController(
     }
 }
 
+internal sealed interface CloudSongRadioState {
+    data object Loading : CloudSongRadioState
+
+    data class Loaded(
+        val tracks: List<MusicTrack>,
+    ) : CloudSongRadioState
+
+    data object Failed : CloudSongRadioState
+}
+
+internal class CloudSongRadioController(
+    private val music: CloudMusicRepository,
+) {
+    var state by mutableStateOf<CloudSongRadioState>(CloudSongRadioState.Loading)
+        private set
+
+    var retryToken by mutableIntStateOf(0)
+        private set
+
+    private var generation = 0L
+    private var attemptedKey: CloudHomeAccountKey? = null
+
+    fun retry() {
+        attemptedKey = null
+        state = CloudSongRadioState.Loading
+        retryToken++
+    }
+
+    fun refresh() {
+        retry()
+    }
+
+    suspend fun load(key: CloudHomeAccountKey) {
+        if (attemptedKey == key) return
+        val requestGeneration = ++generation
+        attemptedKey = key
+        state = CloudSongRadioState.Loading
+        try {
+            val tracks = music.songRadio()
+            if (requestGeneration != generation) return
+            state = CloudSongRadioState.Loaded(tracks.map { it.toMusicTrack() })
+        } catch (cancelled: CancellationException) {
+            if (requestGeneration == generation) {
+                attemptedKey = null
+                state = CloudSongRadioState.Loading
+            }
+            throw cancelled
+        } catch (_: Exception) {
+            if (requestGeneration != generation) return
+            state = CloudSongRadioState.Failed
+        }
+    }
+}
+
+internal sealed interface CloudRecommendedPlaylistsState {
+    data object Loading : CloudRecommendedPlaylistsState
+
+    data class Loaded(
+        val playlists: List<CloudPlaylist>,
+    ) : CloudRecommendedPlaylistsState
+
+    data object Failed : CloudRecommendedPlaylistsState
+}
+
+internal class CloudRecommendedPlaylistsController(
+    private val music: CloudMusicRepository,
+) {
+    var state by mutableStateOf<CloudRecommendedPlaylistsState>(
+        CloudRecommendedPlaylistsState.Loading,
+    )
+        private set
+
+    var retryToken by mutableIntStateOf(0)
+        private set
+
+    private var generation = 0L
+    private var attemptedKey: CloudHomeAccountKey? = null
+
+    fun retry() {
+        attemptedKey = null
+        state = CloudRecommendedPlaylistsState.Loading
+        retryToken++
+    }
+
+    suspend fun load(key: CloudHomeAccountKey) {
+        if (attemptedKey == key) return
+        val requestGeneration = ++generation
+        attemptedKey = key
+        state = CloudRecommendedPlaylistsState.Loading
+        try {
+            val playlists = music.recommendedPlaylists()
+            if (requestGeneration != generation) return
+            state = CloudRecommendedPlaylistsState.Loaded(playlists)
+        } catch (cancelled: CancellationException) {
+            if (requestGeneration == generation) {
+                attemptedKey = null
+                state = CloudRecommendedPlaylistsState.Loading
+            }
+            throw cancelled
+        } catch (_: Exception) {
+            if (requestGeneration != generation) return
+            state = CloudRecommendedPlaylistsState.Failed
+        }
+    }
+}
+
 @Composable
-internal fun rememberCloudHomeRecommendations(): CloudHomeRecommendationController {
+internal fun rememberCloudHomeAccountKey(): CloudHomeAccountKey {
     val context = LocalContext.current.applicationContext
     val cloud = remember(context) {
         (context as MeloxApplication).cloud
     }
     val authState by cloud.auth.state.collectAsStateWithLifecycle()
-    val accountKey = remember(authState.active?.id, authState.revision) {
+    return remember(authState.active?.id, authState.revision) {
         CloudHomeAccountKey(authState.active?.id, authState.revision)
     }
-    val controller = remember(cloud, accountKey) { CloudHomeRecommendationController(cloud.music) }
+}
+
+@Composable
+private fun rememberCloudHomeEnvironment(): Pair<CloudMusicRepository, CloudHomeAccountKey> {
+    val context = LocalContext.current.applicationContext
+    val cloud = remember(context) {
+        (context as MeloxApplication).cloud
+    }
+    return cloud.music to rememberCloudHomeAccountKey()
+}
+
+@Composable
+internal fun rememberCloudHomeRecommendations(): CloudHomeRecommendationController {
+    val (music, accountKey) = rememberCloudHomeEnvironment()
+    val controller = remember(music, accountKey) { CloudHomeRecommendationController(music) }
+    val retryToken = controller.retryToken
+    LaunchedEffect(accountKey, retryToken) {
+        controller.load(accountKey)
+    }
+    return controller
+}
+
+@Composable
+internal fun rememberCloudSongRadio(): CloudSongRadioController {
+    val (music, accountKey) = rememberCloudHomeEnvironment()
+    val controller = remember(music, accountKey) { CloudSongRadioController(music) }
+    val retryToken = controller.retryToken
+    LaunchedEffect(accountKey, retryToken) {
+        controller.load(accountKey)
+    }
+    return controller
+}
+
+@Composable
+internal fun rememberCloudRecommendedPlaylists(): CloudRecommendedPlaylistsController {
+    val (music, accountKey) = rememberCloudHomeEnvironment()
+    val controller = remember(music, accountKey) { CloudRecommendedPlaylistsController(music) }
     val retryToken = controller.retryToken
     LaunchedEffect(accountKey, retryToken) {
         controller.load(accountKey)

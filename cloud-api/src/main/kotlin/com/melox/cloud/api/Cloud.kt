@@ -43,6 +43,8 @@ interface CloudMusicRepository {
     val likesRevision: StateFlow<Long?>
     suspend fun trackDetails(id: Long): CloudTrack?
     suspend fun recommendations(): Recommendations
+    suspend fun songRadio(): List<CloudTrack>
+    suspend fun recommendedPlaylists(): List<CloudPlaylist>
     suspend fun search(query: String, offset: Int = 0, limit: Int = 30): CloudPage<CloudTrack>
     suspend fun playlists(offset: Int = 0, limit: Int = 30): CloudPage<CloudPlaylist>
     suspend fun playlist(id: Long, offset: Int = 0, limit: Int = 50): CloudPage<CloudTrack>

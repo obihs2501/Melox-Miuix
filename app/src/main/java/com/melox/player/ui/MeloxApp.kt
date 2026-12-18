@@ -4,25 +4,19 @@ import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -36,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.graphics.isUnspecified
@@ -82,30 +75,18 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.melox.player.model.isDuetForMedia
 import com.melox.player.R
 import com.melox.player.ui.component.*
 import com.melox.player.data.library.AlbumGroup
-import com.melox.player.data.library.searchMatch
-import com.melox.player.data.library.SongSearchFields
 import com.melox.player.data.library.MusicSortConfig
 import com.melox.player.data.library.MusicSortField
-import com.melox.player.data.library.AlbumSortConfig
-import com.melox.player.data.library.AlbumSortField
-import com.melox.player.data.library.AlbumGridStyle
 import com.melox.player.data.library.ArtistGroup
-import com.melox.player.data.library.ArtistSortConfig
-import com.melox.player.data.library.ArtistSortField
-import com.melox.player.data.library.FolderSortConfig
 import com.melox.player.data.library.INTERNAL_STORAGE_ROOT
 import com.melox.player.data.library.internalStorageDirectoryTrail
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
-import top.yukonga.miuix.kmp.basic.BreadcrumbItem
-import com.melox.player.data.library.FolderSortField
-import com.melox.player.ui.viewmodel.withHiddenFolders
 import com.melox.player.model.BottomBarStyle
 import com.melox.player.model.normalizeCustomBackgroundDimPercent
 import com.melox.player.model.DefaultHomePage
@@ -141,18 +122,13 @@ import com.melox.player.ui.component.rootPageContainerColor
 import com.melox.player.ui.component.TopBarBlurSettings
 import com.melox.player.ui.component.rememberBlurBackdrop
 import com.melox.player.ui.component.library.LibrarySearchBar
-import com.melox.player.ui.component.library.rememberLibrarySearch
 import com.melox.player.ui.component.library.LibrarySearchButton
 import com.melox.player.ui.component.library.publishLibraryBottomSearchAction
-import com.melox.player.ui.component.library.LibraryViewButton
-import com.melox.player.ui.component.LocalGlassTopBackdrop
 import com.melox.player.ui.component.LocalAlphabetIndexBottomPadding
-import com.melox.player.ui.component.library.MusicSortButton
 import com.melox.player.ui.component.library.SelectionActionsAnimatedContent
 import com.melox.player.ui.component.library.SelectionNavigationIconAnimatedContent
 import com.melox.player.ui.component.library.ShufflePlayButton
 import com.melox.player.ui.component.library.rememberSearchTopBarScrollBehavior
-import com.melox.player.ui.component.library.shouldClearSearchFocusAfterImeDismissed
 import com.melox.player.ui.component.library.AddSelectedTracksActions
 import com.melox.player.ui.component.library.extractArtworkColor
 import com.melox.player.ui.component.library.rememberArtworkBitmap
@@ -161,9 +137,6 @@ import com.melox.player.model.CoverShape
 import com.melox.player.model.DynamicFlowStyle
 import com.melox.player.model.withTrackMetadata
 import com.melox.player.ui.component.playback.rememberPlaybackArtworkTransitions
-import com.melox.player.ui.component.library.AlbumSortButton
-import com.melox.player.ui.component.library.ArtistSortButton
-import com.melox.player.ui.component.library.FolderSortButton
 import com.melox.player.ui.component.library.handleSongListTrackClick
 import com.melox.player.ui.component.playlist.PlaylistNameDialog
 import com.melox.player.ui.component.playlist.PlaylistPickerOverlay
@@ -182,23 +155,16 @@ import com.melox.player.ui.component.playback.rememberDynamicFlowBackgroundState
 import com.melox.player.ui.component.playback.rememberPlaybackArtworkResource
 import com.melox.player.ui.component.playback.rememberPlayerSheetTransitionState
 import com.melox.player.ui.navigation.PredictiveNavDisplay
-import com.melox.player.data.library.sortAlbums
-import com.melox.player.data.library.sortArtists
-import com.melox.player.data.library.sortFolders
 import com.melox.player.ui.navigation.ImmediateNavigationTransition
 import com.melox.player.ui.screen.library.LibraryOverviewScreen
-import com.melox.player.ui.screen.library.LibraryTabs
 import com.melox.player.ui.navigation.secondaryPageEnterMotion
 import com.melox.player.ui.screen.library.MusicListScreen
-import com.melox.player.ui.screen.library.AlbumDetailScreen
-import com.melox.player.ui.screen.library.AlbumLibraryScreen
-import com.melox.player.ui.screen.library.ArtistDetailScreen
-import com.melox.player.ui.screen.library.ArtistLibraryScreen
-import com.melox.player.ui.screen.library.FolderDetailScreen
-import com.melox.player.ui.screen.library.FolderLibraryScreen
 import com.melox.player.ui.screen.home.HomeScreen
-import com.melox.player.ui.screen.home.homeInitialRecommendationCount
-import com.melox.player.ui.screen.home.rememberHomeRecommendations
+import com.melox.player.ui.screen.home.CloudHomeRecommendationState
+import com.melox.player.ui.screen.home.rememberCloudHomeRecommendations
+import com.melox.player.ui.screen.playlist.rememberCloudPlaylists
+import com.melox.player.ui.screen.playlist.CloudPlaylistsMessageCard
+import com.melox.player.ui.screen.playlist.CloudPlaylistsLoadingCard
 import com.melox.player.ui.screen.playback.FullPlayerHost
 import com.melox.player.ui.screen.playback.MiniPlayerHost
 import com.melox.player.ui.screen.playback.PlaybackArtworkPrefetchEffect
@@ -210,11 +176,8 @@ import com.melox.player.ui.screen.playlist.PlaylistDetailScreen
 import com.melox.player.ui.screen.playlist.CloudPlaylistDetailScreen
 import com.melox.player.data.playlist.cloudPlaylistIdOrNull
 import com.melox.player.cloud.cloudTrackOrNull
-import com.melox.player.ui.screen.playlist.PlaylistLibraryScreen
 import com.melox.player.ui.screen.settings.SettingsScreen
-import com.melox.player.ui.screen.settings.ScanMusicScreen
 import com.melox.player.ui.screen.settings.ListeningStatisticsScreen
-import com.melox.player.ui.screen.settings.MusicStatisticsScreen
 import com.melox.player.ui.screen.settings.AboutScreen
 import com.melox.player.ui.screen.settings.CloudAccountScreen
 import com.melox.player.ui.screen.settings.CloudPhoneScreen
@@ -229,7 +192,6 @@ import com.melox.player.ui.screen.settings.ThemeSettingsScreen
 import com.melox.player.ui.screen.settings.MainBackgroundScreen
 import com.melox.player.ui.screen.settings.LyricsSettingsScreen
 import com.melox.player.ui.screen.settings.LyricsInterfaceSettingsScreen
-import com.melox.player.ui.screen.settings.BlockedFoldersScreen
 import com.melox.player.ui.viewmodel.MeloxViewModel
 import com.melox.player.ui.viewmodel.AppUiState
 import com.melox.player.ui.theme.MeloxTheme
@@ -240,14 +202,12 @@ import com.melox.player.ui.component.library.LocalSongListArtworkVisible
 import com.melox.player.ui.component.library.LocalTrackMutationActions
 import com.melox.player.ui.component.library.TrackMutationActions
 import com.melox.player.ui.component.library.rememberTrackSourceDeletionHandler
-import com.melox.player.ui.screen.settings.HiddenSongsScreen
 import com.melox.player.ui.component.library.LocalSongListFileNameVisible
 import com.melox.player.ui.component.library.LocalSongListDurationVisible
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import com.melox.player.ui.component.Icon
 import com.melox.player.ui.component.IconButton
-import top.yukonga.miuix.kmp.basic.NavigationRailDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import androidx.compose.runtime.snapshots.Snapshot
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
@@ -260,7 +220,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private const val LIBRARY_ALBUMS_TAB_INDEX = 0
 private const val LIBRARY_ARTISTS_TAB_INDEX = 1
@@ -285,18 +244,8 @@ fun MeloxApp(
     val compactPlayback by compactPlaybackState
     val currentTrackId by viewModel.currentTrackId.collectAsStateWithLifecycle()
     val hasCurrentItem by viewModel.hasCurrentItem.collectAsStateWithLifecycle()
-    val musicPresentation by viewModel.musicPresentation.collectAsStateWithLifecycle()
-    val albumPresentation by viewModel.albumPresentation.collectAsStateWithLifecycle()
-    val artistPresentation by viewModel.artistPresentation.collectAsStateWithLifecycle()
-    val preparedFolderPresentation by viewModel.folderPresentation.collectAsStateWithLifecycle()
     val internalStorageHierarchy by viewModel.internalStorageHierarchy.collectAsStateWithLifecycle()
-    val hiddenFolderPaths by viewModel.hiddenFolderPaths.collectAsStateWithLifecycle()
-    val hiddenFolderAddresses by viewModel.hiddenFolderAddresses.collectAsStateWithLifecycle()
-    val hiddenTracks by viewModel.hiddenTracks.collectAsStateWithLifecycle()
     val hiddenTrackUris by viewModel.hiddenTrackUris.collectAsStateWithLifecycle()
-    val folderPresentation = remember(preparedFolderPresentation, hiddenFolderPaths) {
-        preparedFolderPresentation.withHiddenFolders(hiddenFolderPaths)
-    }
     val playlistState by viewModel.playlistState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     val context = LocalContext.current
@@ -392,23 +341,6 @@ fun MeloxApp(
         settings.bottomBarStyle,
         liquidGlassSupported,
     )
-    val recommendationViewportWidth = if (
-        shouldUseNavigationRail(
-            windowWidth = windowWidth,
-            windowHeight = windowHeight,
-            effectiveStyle = requestedBottomBarStyle,
-        )
-    ) {
-        windowWidth - if (windowWidth >= 1200.dp) {
-            NavigationRailDefaults.ExpandedWidth
-        } else {
-            NavigationRailDefaults.MinWidth
-        }
-    } else if (landscape && requestedBottomBarStyle == BottomBarStyle.LIQUID_GLASS) {
-        windowWidth - FloatingNavigationRailInset
-    } else {
-        windowWidth
-    }
     val initialRootPage = remember {
         when (settings.defaultHomePage) {
             DefaultHomePage.HOME -> HOME_TAB_INDEX
@@ -424,46 +356,16 @@ fun MeloxApp(
     val playerPagerState = rememberPlayerPagerState(pagerState)
     var firstVisitedPage by remember(pagerState) { mutableIntStateOf(pagerState.currentPage) }
     var lastVisitedPage by remember(pagerState) { mutableIntStateOf(pagerState.currentPage) }
-    val libraryPagerState = rememberPagerState(pageCount = { LIBRARY_TAB_COUNT })
-    val libraryPagerSelection = rememberPlayerPagerState(libraryPagerState)
     // A tab tap owns presentation until its scroll settles; swipes follow the visible page.
     val navigationPresentationPage = if (playerPagerState.isNavigating) playerPagerState.selectedPage else pagerState.currentPage
-    val homeRecommendations = rememberHomeRecommendations(
-        tracks = uiState.tracks,
-        active = playerPagerState.selectedPage == HOME_TAB_INDEX,
-        blurEnabled = settings.blurEnabled,
-        initialRecommendationCount = homeInitialRecommendationCount(
-            recommendationViewportWidth,
-            landscape = windowWidth > windowHeight,
-        ),
-    )
-    var musicSortFieldOrdinal by rememberSaveable {
-        mutableIntStateOf(MusicSortField.TITLE.ordinal)
-    }
-    var musicSortDescending by rememberSaveable { mutableStateOf(false) }
+    val recommendations = rememberCloudHomeRecommendations()
+    val cloudPlaylists = rememberCloudPlaylists()
+    val cloudSongs = (recommendations.state as? CloudHomeRecommendationState.Loaded)?.tracks.orEmpty()
     val songSearchQuery = rememberTextFieldState()
     var songSearchVisible by rememberSaveable { mutableStateOf(false) }
     var songSearchFocused by remember { mutableStateOf(false) }
     var selectedSongUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var songsSelectionMode by remember { mutableStateOf(false) }
-    val secondarySearchQuery = List(LIBRARY_TAB_COUNT) { rememberTextFieldState() }
-    val secondarySearchVisible = List(LIBRARY_TAB_COUNT) { rememberSaveable { mutableStateOf(false) } }
-    val secondarySearchFocused = List(LIBRARY_TAB_COUNT) { remember { mutableStateOf(false) } }
-    var albumSortFieldOrdinal by rememberSaveable {
-        mutableIntStateOf(AlbumSortField.ALBUM.ordinal)
-    }
-    var albumSortDescending by rememberSaveable { mutableStateOf(false) }
-    var albumGridStyleOrdinal by rememberSaveable {
-        mutableIntStateOf(AlbumGridStyle.THREE.ordinal)
-    }
-    var artistSortFieldOrdinal by rememberSaveable {
-        mutableIntStateOf(ArtistSortField.NAME.ordinal)
-    }
-    var artistSortDescending by rememberSaveable { mutableStateOf(false) }
-    var folderSortFieldOrdinal by rememberSaveable {
-        mutableIntStateOf(FolderSortField.NAME.ordinal)
-    }
-    var folderSortDescending by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     val playerTransition = rememberPlayerSheetTransitionState()
     val playerMounted by remember(playerTransition) {
@@ -541,45 +443,11 @@ fun MeloxApp(
     var albumParentArtistKey by rememberSaveable { mutableStateOf<String?>(null) }
     var artistParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
     var artistParentAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var libraryPreferencesHydrated by remember { mutableStateOf(false) }
-    val musicSortConfig = MusicSortConfig(
-        field = MusicSortField.entries.getOrElse(musicSortFieldOrdinal) {
-            MusicSortField.TITLE
-        },
-        descending = musicSortDescending,
-    )
-    val albumSortConfig = AlbumSortConfig(
-        field = AlbumSortField.entries.getOrElse(albumSortFieldOrdinal) {
-            AlbumSortField.ALBUM
-        },
-        descending = albumSortDescending,
-        gridStyle = AlbumGridStyle.entries.getOrElse(albumGridStyleOrdinal) {
-            AlbumGridStyle.THREE
-        },
-    )
-    val artistSortConfig = ArtistSortConfig(
-        field = ArtistSortField.entries.getOrElse(artistSortFieldOrdinal) {
-            ArtistSortField.NAME
-        },
-        descending = artistSortDescending,
-    )
-    val folderSortConfig = FolderSortConfig(
-        field = FolderSortField.entries.getOrElse(folderSortFieldOrdinal) {
-            FolderSortField.NAME
-        },
-        descending = folderSortDescending,
-    )
-    val audioPermission = remember { requiredAudioPermission() }
+    val musicSortConfig = MusicSortConfig(field = MusicSortField.TITLE, descending = false)
     val homeTitle = stringResource(R.string.navigation_home)
     val musicTitle = stringResource(R.string.navigation_music)
     val libraryTitle = stringResource(R.string.navigation_library)
-    val albumsTitle = stringResource(R.string.navigation_albums)
-    val artistsTitle = stringResource(R.string.navigation_artists)
-    val foldersTitle = stringResource(R.string.navigation_folders)
     val settingsTitle = stringResource(R.string.navigation_settings)
-    val libraryTabs = remember(albumsTitle, artistsTitle, foldersTitle) {
-        listOf(albumsTitle, artistsTitle, foldersTitle)
-    }
     val closePlayer = { playerTransition.close() }
     val loginRequest = (context.applicationContext as com.melox.player.MeloxApplication).cloudLoginRequest
     val expiredId by loginRequest.collectAsStateWithLifecycle()
@@ -627,39 +495,6 @@ fun MeloxApp(
             fullPlayerVisible = playerMounted && playerUsesFullPlayerStatusBar,
         ),
     )
-    LaunchedEffect(uiState.settingsLoaded) {
-        if (uiState.settingsLoaded && !libraryPreferencesHydrated) {
-            musicSortFieldOrdinal = settings.musicSortFieldOrdinal
-            musicSortDescending = settings.musicSortDescending
-            albumSortFieldOrdinal = settings.albumSortFieldOrdinal
-            albumSortDescending = settings.albumSortDescending
-            albumGridStyleOrdinal = settings.albumGridStyleOrdinal
-                .coerceIn(AlbumGridStyle.entries.indices)
-            artistSortFieldOrdinal = settings.artistSortFieldOrdinal
-            artistSortDescending = settings.artistSortDescending
-            folderSortFieldOrdinal = settings.folderSortFieldOrdinal
-            folderSortDescending = settings.folderSortDescending
-            libraryPreferencesHydrated = true
-        }
-    }
-    val songSearchFields = SongSearchFields(
-        showFileName = settings.showSongListFileName,
-        unknownTitle = stringResource(R.string.music_unknown_title),
-    )
-    LaunchedEffect(musicSortConfig, songSearchFields) {
-        viewModel.updateMusicPresentation("", musicSortConfig, songSearchFields)
-    }
-    val unknownAlbumName = stringResource(R.string.album_unknown)
-    LaunchedEffect(albumSortConfig, unknownAlbumName) {
-        viewModel.updateAlbumPresentation("", albumSortConfig, unknownAlbumName)
-    }
-    val unknownArtistName = stringResource(R.string.artist_unknown)
-    LaunchedEffect(artistSortConfig, unknownArtistName) {
-        viewModel.updateArtistPresentation("", artistSortConfig, unknownArtistName)
-    }
-    LaunchedEffect(folderSortConfig) {
-        viewModel.updateFolderPresentation(folderSortConfig)
-    }
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.collectLatest { page ->
             firstVisitedPage = minOf(firstVisitedPage, page)
@@ -717,15 +552,9 @@ fun MeloxApp(
     }
     val focusManager = LocalFocusManager.current
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
-    val dismissLibrarySearchFocus = {
-        secondarySearchFocused.forEach { it.value = false }
-        focusManager.clearFocus(force = true)
-        softwareKeyboardController?.hide()
-    }
     LaunchedEffect(playerMounted) {
         if (playerMounted) {
             songSearchFocused = false
-            secondarySearchFocused.forEach { it.value = false }
             focusManager.clearFocus(force = true)
             softwareKeyboardController?.hide()
         }
@@ -738,29 +567,10 @@ fun MeloxApp(
             .collectLatest { currentPage ->
                 if (currentPage == previousRootPage) return@collectLatest
                 songSearchFocused = false
-                secondarySearchFocused.forEach { it.value = false }
                 previousRootPage = currentPage
                 focusManager.clearFocus(force = true)
                 softwareKeyboardController?.hide()
             }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            viewModel.scanMusic()
-        } else {
-            viewModel.markPermissionRequired()
-        }
-    }
-
-    val startManualScan: () -> Unit = {
-        if (context.hasPermission(audioPermission)) {
-            viewModel.scanMusic()
-        } else {
-            permissionLauncher.launch(audioPermission)
-        }
     }
 
     val playbackArtworkColor = if (
@@ -1023,343 +833,32 @@ fun MeloxApp(
                 )
             }
         }
-        val libraryRoutes = listOf(AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS)
-        val sidebarRoutes = listOf(AppRoute.PLAYLISTS) + libraryRoutes
-        val libraryContent: @Composable (PaddingValues, Int?, () -> Unit) -> Unit =
-            { outerPadding, standaloneSection, onBack ->
-                val split = standaloneSection == null && settings.librarySplitView
-                val section = standaloneSection ?: libraryPagerSelection.selectedPage.takeIf { split }
-                val overview = section == null
-                val libraryPageActive = if (standaloneSection == null) {
-                    currentRoute == AppRoute.ROOT && !showEqualizer && navigationPresentationPage == LIBRARY_TAB_INDEX
-                } else currentRoute == libraryRoutes[standaloneSection]
-                val canSearch = section == LIBRARY_ALBUMS_TAB_INDEX || section == LIBRARY_ARTISTS_TAB_INDEX
-                val librarySearchQuery = secondarySearchQuery[section ?: LIBRARY_ALBUMS_TAB_INDEX]
-                var librarySearchVisible by secondarySearchVisible[section ?: LIBRARY_ALBUMS_TAB_INDEX]
-                var librarySearchFocused by secondarySearchFocused[section ?: LIBRARY_ALBUMS_TAB_INDEX]
-                val pageLibraryScrollBehavior = key(split) {
-                    rememberSearchTopBarScrollBehavior(canSearch && librarySearchVisible)
-                }
-                // Keep state across category changes. Switching view modes disposes the outgoing lists.
-                val previewListState = if (overview) rememberLazyListState() else null
-                val hasAlbums = split || section == LIBRARY_ALBUMS_TAB_INDEX
-                val hasArtists = split || section == LIBRARY_ARTISTS_TAB_INDEX
-                val pageAlbumsGridState = if (hasAlbums) rememberLazyGridState() else null
-                val pageAlbumsSearchGridState = if (hasAlbums) rememberLazyGridState() else null
-                val pageArtistsListState = if (hasArtists) rememberLazyListState() else null
-                val pageArtistsSearchListState = if (hasArtists) rememberLazyListState() else null
-                val pageFoldersListState = if (split || section == LIBRARY_FOLDERS_TAB_INDEX) {
-                    rememberLazyListState()
-                } else null
-                var pendingAlbumGridReset by remember(split) { mutableStateOf<AlbumGridStyle?>(null) }
-                LaunchedEffect(pageAlbumsGridState, pendingAlbumGridReset, albumSortConfig.gridStyle, libraryPageActive) {
-                    val pendingGridStyle = pendingAlbumGridReset ?: return@LaunchedEffect
-                    if (pageAlbumsGridState == null || !libraryPageActive ||
-                        albumSortConfig.gridStyle != pendingGridStyle
-                    ) {
-                        return@LaunchedEffect
-                    }
-                    withFrameNanos { }
-                    pageAlbumsGridState.scrollToItem(0)
-                    pageLibraryScrollBehavior.state.heightOffset = 0f
-                    pageLibraryScrollBehavior.state.contentOffset = 0f
-                    pendingAlbumGridReset = null
-                }
+        val sidebarRoutes = listOf(AppRoute.PLAYLISTS)
+        val libraryContent: @Composable (PaddingValues, AppRoute, () -> Unit) -> Unit =
+            { outerPadding, parent, onBack ->
+                val root = parent == AppRoute.ROOT
+                val list = rememberLazyListState()
+                val behavior = rememberSearchTopBarScrollBehavior(false)
                 PlayerPage(
-                    title = standaloneSection?.let { libraryTabs[it] } ?: libraryTitle,
+                    title = if (root) libraryTitle else stringResource(R.string.cloud_home_my_playlists_title),
                     navigationIcon = {
-                        if (standaloneSection != null) {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    com.melox.player.ui.component.navigationBackIcon(),
-                                    stringResource(R.string.back),
-                                )
-                            }
+                        if (!root) IconButton(onClick = onBack) {
+                            Icon(com.melox.player.ui.component.navigationBackIcon(), stringResource(R.string.back))
                         }
                     },
                     outerPadding = outerPadding,
-                    scrollBehavior = pageLibraryScrollBehavior,
+                    scrollBehavior = behavior,
                     useSmallTopAppBar = useSmallTopAppBar,
-                    isRootPage = standaloneSection == null,
-                    hasAlphabetIndex = !overview,
-                    actions = {
-                        if (!overview) {
-                            val sortIcon = if (split) MiuixIcons.Symbol.Sort1.toImageVector()
-                            else MiuixIcons.Symbol.Tune.toImageVector()
-                            if (canSearch) {
-                                val searchLabel = when (section) {
-                                    LIBRARY_ARTISTS_TAB_INDEX -> stringResource(R.string.artist_search_hint)
-                                    else -> stringResource(R.string.album_search_hint)
-                                }
-                                val toggleSearch = {
-                                    librarySearchVisible = !librarySearchVisible
-                                    librarySearchFocused = librarySearchVisible
-                                }
-                                val searchInBottomBar = publishLibraryBottomSearchAction(
-                                    visible = librarySearchVisible,
-                                    contentDescription = searchLabel,
-                                    bottomActionActive = libraryPageActive,
-                                    onClick = toggleSearch,
-                                )
-                                if (!searchInBottomBar) {
-                                    LibrarySearchButton(librarySearchVisible, searchLabel, toggleSearch)
-                                }
-                            }
-                            when (section) {
-                                LIBRARY_ARTISTS_TAB_INDEX -> ArtistSortButton(
-                                    config = artistSortConfig,
-                                    icon = sortIcon,
-                                    onConfigChange = { config ->
-                                        artistSortFieldOrdinal = config.field.ordinal
-                                        artistSortDescending = config.descending
-                                        viewModel.setArtistSortConfig(config)
-                                    },
-                                )
-
-                                LIBRARY_FOLDERS_TAB_INDEX -> FolderSortButton(
-                                    config = folderSortConfig,
-                                    icon = sortIcon,
-                                    onConfigChange = { config ->
-                                        folderSortFieldOrdinal = config.field.ordinal
-                                        folderSortDescending = config.descending
-                                        viewModel.setFolderSortConfig(config)
-                                    },
-                                )
-
-                                else -> AlbumSortButton(
-                                    config = albumSortConfig,
-                                    icon = sortIcon,
-                                    onConfigChange = { config ->
-                                        val gridStyleChanged =
-                                            config.gridStyle != albumSortConfig.gridStyle
-                                        albumSortFieldOrdinal = config.field.ordinal
-                                        albumSortDescending = config.descending
-                                        albumGridStyleOrdinal = config.gridStyle.ordinal
-                                        viewModel.setAlbumSortConfig(config)
-                                        if (gridStyleChanged) {
-                                            pendingAlbumGridReset = config.gridStyle
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                        if (standaloneSection == null) {
-                            LibraryViewButton(
-                                splitView = split,
-                                onSplitViewChange = { enabled ->
-                                    if (enabled != split) {
-                                        if (canSearch && librarySearchVisible) {
-                                            dismissLibrarySearchFocus()
-                                            librarySearchVisible = false
-                                            librarySearchFocused = false
-                                        }
-                                        viewModel.setLibrarySplitView(enabled)
-                                    }
-                                },
-                            )
-                        }
-                    },
-                    bottomContent = {
-                        if (split || canSearch) {
-                            Column {
-                                if (split) {
-                                    val canScrollBackward = when (libraryPagerState.currentPage) {
-                                        LIBRARY_ALBUMS_TAB_INDEX -> checkNotNull(pageAlbumsGridState).canScrollBackward
-                                        LIBRARY_ARTISTS_TAB_INDEX -> checkNotNull(pageArtistsListState).canScrollBackward
-                                        else -> checkNotNull(pageFoldersListState).canScrollBackward
-                                    }
-                                    val contentUnderTopBar = canScrollBackward ||
-                                        pageLibraryScrollBehavior.state.overscrollOffset < -1f
-                                    LibraryTabs(
-                                        tabs = libraryTabs,
-                                        selectedIndex = libraryPagerSelection.selectedPage,
-                                        onSelect = { target ->
-                                            if (section != target) dismissLibrarySearchFocus()
-                                            libraryPagerSelection.animateToPage(target)
-                                        },
-                                        backdrop = LocalGlassTopBackdrop.current,
-                                        surfaceAlpha = if (contentUnderTopBar) 1f else 0f,
-                                        modifier = Modifier.padding(bottom = 12.dp),
-                                    )
-                                }
-                                if (canSearch) LibrarySearchBar(
-                                    visible = librarySearchVisible,
-                                    focused = librarySearchFocused,
-                                    backEnabled = libraryPageActive,
-                                    queryState = librarySearchQuery,
-                                    label = stringResource(R.string.search_hint),
-                                    onFocusedChange = { librarySearchFocused = it },
-                                    onVisibleChange = { visible ->
-                                        librarySearchVisible = visible
-                                        if (!visible) {
-                                            librarySearchFocused = false
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    },
-                ) { contentPadding, _ ->
-                    // The library and its prepared lists arrive through independent flows.
-                    // Preserve the current library and sort order if preparation is still catching up.
-                    val sortedAlbums = @Composable {
-                        if (
-                            albumPresentation.sourceItems === uiState.albums &&
-                            albumPresentation.sortConfig == albumSortConfig &&
-                            albumPresentation.query.isBlank()
-                        ) {
-                            albumPresentation.items
-                        } else {
-                            remember(uiState.albums, albumSortConfig) { sortAlbums(uiState.albums, albumSortConfig) }
-                        }
-                    }
-                    val sortedArtists = @Composable {
-                        if (
-                            artistPresentation.sourceItems === uiState.artists &&
-                            artistPresentation.sortConfig == artistSortConfig &&
-                            artistPresentation.query.isBlank()
-                        ) {
-                            artistPresentation.items
-                        } else {
-                            remember(uiState.artists, artistSortConfig) { sortArtists(uiState.artists, artistSortConfig) }
-                        }
-                    }
-                    val searchQuery = LocalGlassSearchQuery.current
-                    if (searchQuery != null && !canSearch) return@PlayerPage
-                    if (overview) {
-                        LibraryOverviewScreen(
-                            onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
-                            albums = sortedAlbums(),
-                            artists = sortedArtists(),
-                            folders = if (
-                                preparedFolderPresentation.sourceItems === uiState.folders &&
-                                preparedFolderPresentation.sortConfig == folderSortConfig
-                            ) {
-                                preparedFolderPresentation.items
-                            } else {
-                                remember(uiState.folders, folderSortConfig) { sortFolders(uiState.folders, folderSortConfig) }
-                            },
-                            gridStyle = albumSortConfig.gridStyle,
-                            listState = checkNotNull(previewListState),
-                            scrollBehavior = pageLibraryScrollBehavior,
-                            contentPadding = contentPadding,
-                            onOpenSection = { index ->
-                                currentRoute = libraryRoutes[index]
-                            },
-                            onAlbumClick = { album ->
-                                standaloneLibraryParent = AppRoute.ROOT
-                                selectedAlbumKey = album.key
-                                albumParentRoute = AppRoute.ROOT
-                                albumParentArtistKey = null
-                                currentRoute = AppRoute.ALBUM_DETAIL
-                            },
-                            onArtistClick = openTrackArtist,
-                            onFolderClick = { folder ->
-                                standaloneLibraryParent = AppRoute.ROOT
-                                selectedFolderKey = folder.key
-                                currentRoute = AppRoute.FOLDER_DETAIL
-                            },
-                        )
-                    } else {
-                        val detailParent = standaloneSection?.let { libraryRoutes[it] } ?: AppRoute.ROOT
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            val renderLibrarySection: @Composable (Int) -> Unit = { libraryPage ->
-                                val showIndex = searchQuery == null &&
-                                    (!split || libraryPagerState.currentPage == libraryPage)
-                                when (libraryPage) {
-                                    LIBRARY_ALBUMS_TAB_INDEX -> {
-                                        val albums = rememberLibrarySearch(
-                                            if (searchQuery == null) albumPresentation.items else sortedAlbums(),
-                                            librarySearchQuery, searchQuery, unknownAlbumName,
-                                        ) { album, keyword -> searchMatch(album.name ?: unknownAlbumName, keyword) }
-                                        AlbumLibraryScreen(
-                                            displayedAlbums = albums.displayed,
-                                            sectionIndexMap = albumPresentation.sectionIndexMap,
-                                            query = albums.query,
-                                            scanStatus = uiState.scanStatus,
-                                            sortConfig = albumPresentation.sortConfig.copy(
-                                                gridStyle = albumSortConfig.gridStyle,
-                                            ),
-                                            onAlbumClick = { album ->
-                                                dismissLibrarySearchFocus()
-                                                standaloneLibraryParent = detailParent
-                                                selectedAlbumKey = album.key
-                                                albumParentRoute = AppRoute.ROOT
-                                                albumParentArtistKey = null
-                                                currentRoute = AppRoute.ALBUM_DETAIL
-                                            },
-                                            scrollBehavior = pageLibraryScrollBehavior,
-                                            gridState = checkNotNull(if (searchQuery != null) pageAlbumsSearchGridState else pageAlbumsGridState),
-                                            contentPadding = contentPadding,
-                                            showIndex = showIndex,
-                                        )
-                                    }
-
-                                    LIBRARY_ARTISTS_TAB_INDEX -> {
-                                        val artists = rememberLibrarySearch(
-                                            if (searchQuery == null) artistPresentation.items else sortedArtists(),
-                                            librarySearchQuery, searchQuery, unknownArtistName,
-                                        ) { artist, keyword -> searchMatch(artist.name ?: unknownArtistName, keyword) }
-                                        ArtistLibraryScreen(
-                                            displayedArtists = artists.displayed,
-                                            sectionIndexMap = artistPresentation.sectionIndexMap,
-                                            query = artists.query,
-                                            scanStatus = uiState.scanStatus,
-                                            sortConfig = artistPresentation.sortConfig,
-                                            onArtistClick = { artist ->
-                                                dismissLibrarySearchFocus()
-                                                standaloneLibraryParent = detailParent
-                                                openTrackArtist(artist)
-                                            },
-                                            scrollBehavior = pageLibraryScrollBehavior,
-                                            listState = checkNotNull(if (searchQuery != null) pageArtistsSearchListState else pageArtistsListState),
-                                            contentPadding = contentPadding,
-                                            showIndex = showIndex,
-                                        )
-                                    }
-
-                                    LIBRARY_FOLDERS_TAB_INDEX -> FolderLibraryScreen(
-                                        displayedFolders = folderPresentation.items,
-                                        sectionIndexMap = folderPresentation.sectionIndexMap,
-                                        scanStatus = uiState.scanStatus,
-                                        sortConfig = folderPresentation.sortConfig,
-                                        onFolderClick = { folder ->
-                                            dismissLibrarySearchFocus()
-                                            standaloneLibraryParent = detailParent
-                                            selectedFolderKey = folder.key
-                                            currentRoute = AppRoute.FOLDER_DETAIL
-                                        },
-                                        onOpenInternalStorage = {
-                                            dismissLibrarySearchFocus()
-                                            standaloneLibraryParent = detailParent
-                                            internalStoragePath = INTERNAL_STORAGE_ROOT
-                                            currentRoute = AppRoute.INTERNAL_STORAGE
-                                        },
-                                        onBlockFolder = { path ->
-                                            viewModel.addBlockedFolderPath(path)
-                                        },
-                                        scrollBehavior = pageLibraryScrollBehavior,
-                                        listState = checkNotNull(pageFoldersListState),
-                                        contentPadding = contentPadding,
-                                        showIndex = showIndex,
-                                    )
-                                }
-                            }
-                            if (split && searchQuery == null) {
-                                HorizontalPager(
-                                    state = libraryPagerState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    userScrollEnabled = false,
-                                    overscrollEffect = null,
-                                    verticalAlignment = Alignment.Top,
-                                ) { libraryPage ->
-                                    renderLibrarySection(libraryPage)
-                                }
-                            } else {
-                                renderLibrarySection(checkNotNull(section))
-                            }
-                        }
-                    }
+                    isRootPage = root,
+                ) { padding, scroll ->
+                    LibraryOverviewScreen(
+                        state = cloudPlaylists,
+                        listState = list,
+                        scrollBehavior = scroll,
+                        onOpenAccount = { currentRoute = AppRoute.CLOUD },
+                        onCloudPlaylistClick = { openCloudPlaylist(it, parent) },
+                        contentPadding = padding,
+                    )
                 }
             }
         val content: @Composable (PaddingValues) -> Unit =
@@ -1367,8 +866,7 @@ fun MeloxApp(
             FixedPageBackgroundHost(
                 modifier = Modifier.fillMaxSize(),
                 refreshSignal = {
-                    pagerState.currentPage + pagerState.currentPageOffsetFraction +
-                        if (settings.librarySplitView) libraryPagerState.currentPageOffsetFraction else 0f
+                    pagerState.currentPage + pagerState.currentPageOffsetFraction
                 },
             ) {
             // Each page owns its top bar so the title moves with the Pager, like the Miuix demo.
@@ -1411,30 +909,14 @@ fun MeloxApp(
                         useSmallTopAppBar = useSmallTopAppBar,
                     ) { contentPadding, scrollBehavior ->
                         HomeScreen(
-                            tracks = uiState.tracks,
-                            recommendations = homeRecommendations,
-                            playlists = playlistState.playlists,
-                            playlistsLoaded = playlistState.loaded,
-                            scanStatus = uiState.scanStatus,
+                            onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
+                            cloudRecommendationController = recommendations,
+                            myCloudPlaylistsState = cloudPlaylists,
+                            onOpenAccount = { currentRoute = AppRoute.CLOUD },
                             blurEnabled = settings.blurEnabled,
                             onOpenPlaylists = {
                                 sidebarEntryRoute = null
                                 currentRoute = AppRoute.PLAYLISTS
-                            },
-                            onOpenScanSettings = {
-                                currentRoute = AppRoute.SCAN_SETTINGS
-                            },
-                            onCreatePlaylist = {
-                                if (playlistState.loaded) {
-                                    playlistCreateRequest = PlaylistCreateRequest(
-                                        tracks = emptyList(),
-                                        openAfterCreate = true,
-                                        detailParentRoute = AppRoute.ROOT,
-                                    )
-                                }
-                            },
-                            onPlaylistClick = { playlist ->
-                                openPlaylist(playlist.id, AppRoute.ROOT)
                             },
                             onRecommendationClick = { track, recommendations ->
                                 handleSongListTrackClick(
@@ -1473,7 +955,7 @@ fun MeloxApp(
                         outerPadding = outerPadding,
                         scrollBehavior = songsScrollBehavior,
                         useSmallTopAppBar = useSmallTopAppBar,
-                        hasAlphabetIndex = true,
+                        hasAlphabetIndex = false,
                         navigationIcon = {
                             SelectionNavigationIconAnimatedContent(
                                 selectionMode = songsSelectionMode,
@@ -1483,8 +965,8 @@ fun MeloxApp(
                                 },
                                 defaultNavigationIcon = {
                                     ShufflePlayButton(
-                                        enabled = musicPresentation.items.isNotEmpty(),
-                                        onClick = { viewModel.shuffleTracks(musicPresentation.items) },
+                                        enabled = cloudSongs.isNotEmpty(),
+                                        onClick = { viewModel.shuffleTracks(cloudSongs) },
                                     )
                                 },
                             )
@@ -1503,7 +985,7 @@ fun MeloxApp(
                                 selectionMode = songsSelectionMode,
                                 selectionActions = {
                                     AddSelectedTracksActions(
-                                        tracks = musicPresentation.items,
+                                        tracks = cloudSongs,
                                         selectedUris = selectedSongUris,
                                         onSelectionChange = { selectedSongUris = it },
                                         onAddToPlaylist = openPlaylistPickerForSelection,
@@ -1518,14 +1000,6 @@ fun MeloxApp(
                                     if (!searchInBottomBar) {
                                         LibrarySearchButton(visible = songSearchVisible, onClick = toggleSearch)
                                     }
-                                    MusicSortButton(
-                                        config = musicSortConfig,
-                                        onConfigChange = { config ->
-                                            musicSortFieldOrdinal = config.field.ordinal
-                                            musicSortDescending = config.descending
-                                            viewModel.setMusicSortConfig(config)
-                                        },
-                                    )
                                 },
                             )
                         },
@@ -1548,26 +1022,23 @@ fun MeloxApp(
                     ) { contentPadding, scrollBehavior ->
                         val searchQuery = LocalGlassSearchQuery.current
                         val showingSearch = searchQuery != null
-                        val songs = rememberLibrarySearch(
-                            musicPresentation.queueItems, songSearchQuery, searchQuery, songSearchFields,
-                            match = songSearchFields::match,
-                        )
+                        val songs = if (showingSearch) emptyList() else cloudSongs
                         MusicListScreen(
                             showLocateAction = !showingSearch,
-                            showIndex = !showingSearch,
+                            showIndex = false,
                             currentTrackContentUri = compactPlayback.currentItem?.contentUri,
                             miniPlayerTop = miniPlayerTop,
                             playerContentBounds = playerContentBounds,
                             onTrackClick = onSongListTrackClick,
                             cloudSearchEnabled = true,
                             onSearchQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
-                            displayedTracks = songs.displayed,
-                            queueTracks = songs.queue,
-                            sectionIndexMap = musicPresentation.queueSectionIndexMap,
+                            displayedTracks = songs,
+                            queueTracks = songs,
+                            sectionIndexMap = emptyMap(),
                             scanStatus = uiState.scanStatus,
                             currentTrackId = currentTrackId,
-                            query = songs.query,
-                            sortConfig = musicPresentation.sortConfig,
+                            query = searchQuery.orEmpty(),
+                            sortConfig = musicSortConfig,
                             onAddToQueue = viewModel::insertIntoQueue,
                             onAddToPlaylist = { track ->
                                 openPlaylistPicker(listOf(track))
@@ -1575,18 +1046,26 @@ fun MeloxApp(
                             onGoToAlbum = openTrackAlbum,
                             artistGroups = uiState.artists,
                             onGoToArtist = openTrackArtist,
-                            onExternalEditReturned =
-                                viewModel::refreshTrackAfterExternalEdit,
-                            showMusicTagEditor = settings.showMusicTagEditor,
-                            showLyricoEditor = settings.showLyricoEditor,
-                            showLunaBeatEditor = settings.showLunaBeatEditor,
-                            showSaltAudioEditor = settings.showSaltAudioEditor,
-                            showSaltAudioAnalyzer = settings.showSaltAudioAnalyzer,
+                            onExternalEditReturned = {},
+                            showMusicTagEditor = false,
+                            showLyricoEditor = false,
+                            showLunaBeatEditor = false,
+                            showSaltAudioEditor = false,
+                            showSaltAudioAnalyzer = false,
                             scrollBehavior = scrollBehavior,
                             listState = if (showingSearch) songsSearchListState else songsListState,
-                            onRefresh = if (settings.songListPullToRefresh && !showingSearch) {
-                                viewModel::scanMusic
-                            } else null,
+                            onRefresh = if (settings.songListPullToRefresh && !showingSearch) recommendations::retry else null,
+                            emptyContent = {
+                                when (recommendations.state) {
+                                    CloudHomeRecommendationState.Loading -> CloudPlaylistsLoadingCard()
+                                    else -> CloudPlaylistsMessageCard(
+                                        message = stringResource(if (recommendations.state is CloudHomeRecommendationState.Failed)
+                                            R.string.cloud_home_error_title else R.string.cloud_home_recommendations_empty),
+                                        actionLabel = stringResource(R.string.cloud_home_retry),
+                                        onAction = recommendations::retry,
+                                    )
+                                }
+                            },
                             contentPadding = contentPadding,
                             selectionMode = songsSelectionMode,
                             selectedTrackUris = selectedSongUris,
@@ -1595,7 +1074,7 @@ fun MeloxApp(
                         )
                     }
 
-                    LIBRARY_TAB_INDEX -> libraryContent(outerPadding, null, {})
+                    LIBRARY_TAB_INDEX -> libraryContent(outerPadding, AppRoute.ROOT, {})
 
                     SETTINGS_TAB_INDEX -> PlayerPage(
                         title = settingsTitle,
@@ -1604,9 +1083,6 @@ fun MeloxApp(
                         useSmallTopAppBar = useSmallTopAppBar,
                     ) { contentPadding, scrollBehavior ->
                         SettingsScreen(
-                            defaultHomePage = settings.defaultHomePage,
-                            trackCount = uiState.tracks.size,
-                            onDefaultHomePageChange = viewModel::setDefaultHomePage,
                             onOpenThemeSettings = {
                                 themeSettingsListState.requestScrollToItem(0)
                                 themeSettingsScrollBehavior.state.heightOffset = 0f
@@ -1620,12 +1096,6 @@ fun MeloxApp(
                             onOpenAbout = { currentRoute = AppRoute.ABOUT },
                             onOpenPlaybackBehavior = { currentRoute = AppRoute.PLAYBACK_BEHAVIOR },
                             onOpenAudioOutput = { currentRoute = AppRoute.AUDIO_OUTPUT },
-                            onOpenScanSettings = {
-                                currentRoute = AppRoute.SCAN_SETTINGS
-                            },
-                            onOpenStatistics = {
-                                currentRoute = AppRoute.MUSIC_STATISTICS
-                            },
                             onOpenListeningStatistics = {
                                 currentRoute = AppRoute.LISTENING_STATISTICS
                             },
@@ -1968,16 +1438,8 @@ fun MeloxApp(
                     val searchDestinationKey = searchDestination to navigationPresentationPage.takeIf { currentRoute == AppRoute.ROOT }
                     var preparedSearchDestination by remember { mutableStateOf<Pair<String?, Int?>?>(null) }
                     val destinationHasSearch = !showEqualizer && useBottomSearch && when (currentRoute) {
-                        AppRoute.ROOT -> navigationPresentationPage == SONGS_TAB_INDEX ||
-                            navigationPresentationPage == LIBRARY_TAB_INDEX && settings.librarySplitView &&
-                            libraryPagerSelection.selectedPage != LIBRARY_FOLDERS_TAB_INDEX
-                        AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.PLAYLIST_DETAIL -> true
-                        AppRoute.FOLDER_DETAIL -> uiState.folders.any {
-                            it.key == selectedFolderKey && it.tracks.isNotEmpty()
-                        }
-                        AppRoute.INTERNAL_STORAGE -> internalStorageHierarchy.directories[
-                            internalStorageHierarchy.closestDirectoryKey(internalStoragePath)
-                        ]?.tracks?.isNotEmpty() == true
+                        AppRoute.ROOT -> navigationPresentationPage == SONGS_TAB_INDEX
+                        AppRoute.PLAYLIST_DETAIL -> true
                         else -> false
                     }
                     if (currentSearchAction != null || !destinationHasSearch) {
@@ -2003,28 +1465,17 @@ fun MeloxApp(
                             selectedTab = playerPagerState.selectedPage,
                             onTabSelected = onNavigationTabSelected,
                             sidebarShortcutItems = listOf(
-                                NavigationItem(stringResource(R.string.home_playlists_title), MiuixIcons.Symbol.Item.toImageVector()),
-                                NavigationItem(albumsTitle, MiuixIcons.Symbol.Album2.toImageVector()),
-                                NavigationItem(artistsTitle, MiuixIcons.Symbol.AccountsSync.toImageVector()),
-                                NavigationItem(foldersTitle, MiuixIcons.Symbol.FolderFill.toImageVector()),
+                                    NavigationItem(stringResource(R.string.cloud_home_my_playlists_title), MiuixIcons.Symbol.Item.toImageVector()),
                             ),
                             selectedSidebarShortcut = sidebarSelection,
                             selectedSidebarPrimaryTab = sidebarShortcutPrimaryPage(sidebarSelection?.let { sidebarRoutes[it] }),
                             onSidebarShortcutSelected = { index ->
                                 val target = sidebarRoutes[index]
-                                val librarySection = libraryRoutes.indexOf(target)
-                                if (settings.librarySplitView && librarySection >= 0) {
-                                    onNavigationTabSelected(LIBRARY_TAB_INDEX)
-                                    libraryPagerSelection.snapToPage(librarySection)
-                                } else {
-                                    Snapshot.withMutableSnapshot {
-                                        if (showEqualizer || currentRoute != target) {
-                                            sidebarEntryRoute = target
-                                        }
-                                        showEqualizer = false
-                                        returnToPlayerFromEqualizer = false
-                                        currentRoute = target
-                                    }
+                                Snapshot.withMutableSnapshot {
+                                    if (showEqualizer || currentRoute != target) sidebarEntryRoute = target
+                                    showEqualizer = false
+                                    returnToPlayerFromEqualizer = false
+                                    currentRoute = target
                                 }
                             },
                             navigationHideMotion = pageNavigationHideMotion,
@@ -2049,8 +1500,7 @@ fun MeloxApp(
                             blurEnabled = settings.blurEnabled,
                             backdropRefreshKey = currentRoute,
                             backdropPagingSignal = {
-                                pagerState.currentPage + pagerState.currentPageOffsetFraction +
-                                    if (settings.librarySplitView) libraryPagerState.currentPageOffsetFraction else 0f
+                                pagerState.currentPage + pagerState.currentPageOffsetFraction
                             },
                             miniPlayer = { chrome ->
                                 MiniPlayerHost(
@@ -2377,69 +1827,6 @@ fun MeloxApp(
 
                                                     }
 
-                                                    AppRoute.SCAN_SETTINGS ->
-                                                        ScanMusicScreen(
-                                                            settings = settings,
-                                                            scanStatus = uiState.scanStatus,
-                                                            bottomContentPadding =
-                                                                routeBottomPadding,
-                                                            onBack = navigateBack,
-                                                            onSongListPullToRefreshChange =
-                                                                viewModel::setSongListPullToRefresh,
-                                                            onRefreshOnStartChange =
-                                                                viewModel::setRefreshLibraryOnStart,
-                                                            onSkipShortAudioChange =
-                                                                viewModel::setSkipShortAudio,
-                                                            onAddCustomFolder =
-                                                                viewModel::addCustomFolderUri,
-                                                            onRemoveCustomFolder =
-                                                                viewModel::removeCustomFolderUri,
-                                                            onOpenBlockedFolders = {
-                                                                currentRoute = AppRoute.BLOCKED_FOLDERS
-                                                            },
-                                                            onOpenHiddenSongs = {
-                                                                currentRoute = AppRoute.HIDDEN_SONGS
-                                                            },
-                                                            onStartScan = startManualScan,
-                                                            onClearMusicLibrary =
-                                                                viewModel::clearMusicLibrary,
-                                                        )
-
-                                                    AppRoute.BLOCKED_FOLDERS ->
-                                                        BlockedFoldersScreen(
-                                                            paths = hiddenFolderPaths,
-                                                            displayPaths = hiddenFolderAddresses,
-                                                            bottomContentPadding = routeBottomPadding,
-                                                            onBack = navigateBack,
-                                                            onUnblock = viewModel::removeBlockedFolderPath,
-                                                        )
-
-                                                    AppRoute.HIDDEN_SONGS ->
-                                                        HiddenSongsScreen(
-                                                            tracks = hiddenTracks,
-                                                            settings = settings,
-                                                            bottomContentPadding = routeBottomPadding,
-                                                            selectionExitRequest = detailSelectionExitRequest,
-                                                            onSelectionModeChange = { active ->
-                                                                if (currentRoute == AppRoute.HIDDEN_SONGS) {
-                                                                    detailSelectionActive = active
-                                                                }
-                                                            },
-                                                            onBack = navigateBack,
-                                                            onRestore = viewModel::restoreTracks,
-                                                            onRestoreAll = {
-                                                                viewModel.restoreTracks(hiddenTrackUris)
-                                                            },
-                                                            onAddToQueue = viewModel::insertIntoQueue,
-                                                            onAddToPlaylist = { track ->
-                                                                openPlaylistPicker(listOf(track))
-                                                            },
-                                                            onGoToAlbum = openTrackAlbum,
-                                                            artistGroups = uiState.artists,
-                                                            onGoToArtist = openTrackArtist,
-                                                            onExternalEditReturned = viewModel::refreshTrackAfterExternalEdit,
-                                                        )
-
                                                     AppRoute.LISTENING_STATISTICS -> {
                                                         ListeningStatisticsScreen(
                                                             tracks = uiState.tracks,
@@ -2452,14 +1839,6 @@ fun MeloxApp(
                                                             onPlay = onSongListTrackClick,
                                                         )
                                                     }
-
-                                                    AppRoute.MUSIC_STATISTICS ->
-                                                        MusicStatisticsScreen(
-                                                            tracks = uiState.tracks,
-                                                            bottomContentPadding =
-                                                                routeBottomPadding,
-                                                            onBack = navigateBack,
-                                                        )
 
                                                     AppRoute.EQUALIZER -> EqualizerScreen(
                                                         gains = settings.equalizerGains,
@@ -2543,282 +1922,8 @@ fun MeloxApp(
                                                         onBack = navigateBack,
                                                     )
 
-                                                    AppRoute.ALBUM_DETAIL -> {
-                                                        val album = remember(
-                                                            uiState.albums,
-                                                            route.contentKey,
-                                                        ) {
-                                                            uiState.albums.firstOrNull {
-                                                                it.key == route.contentKey
-                                                            }
-                                                        }
-                                                        rememberLibraryDetailForExit(route.contentKey, album)?.let {
-                                                            AlbumDetailScreen(
-                                                                album = it,
-                                                                artistGroups = uiState.artists,
-                                                                currentTrackId = currentTrackId,
-                                                                bottomContentPadding =
-                                                                    routeBottomPadding,
-                                                                onBack = navigateBack,
-                                                                selectionExitRequest =
-                                                                    detailSelectionExitRequest,
-                                                                onSelectionModeChange = { active ->
-                                                                    if (
-                                                                        currentRoute ==
-                                                                        AppRoute.ALBUM_DETAIL &&
-                                                                        selectedAlbumKey ==
-                                                                        route.contentKey
-                                                                    ) {
-                                                                        detailSelectionActive = active
-                                                                    }
-                                                                },
-                                                                onTrackClick =
-                                                                    onSongListTrackClick,
-                                                                onAddToQueue = viewModel::insertIntoQueue,
-                                                                onAddToPlaylist = { track ->
-                                                                    openPlaylistPicker(listOf(track))
-                                                                },
-                                                                onAddAllToPlaylist =
-                                                                    openPlaylistPickerForSelection,
-                                                                onGoToAlbum = openTrackAlbum,
-                                                                onGoToArtist = openTrackArtist,
-                                                                onExternalEditReturned =
-                                                                    viewModel::refreshTrackAfterExternalEdit,
-                                                                showMusicTagEditor = settings.showMusicTagEditor,
-                                                                showLyricoEditor = settings.showLyricoEditor,
-                                                                showLunaBeatEditor = settings.showLunaBeatEditor,
-                                                                showSaltAudioEditor = settings.showSaltAudioEditor,
-                                                                showSaltAudioAnalyzer = settings.showSaltAudioAnalyzer,
-                                                            )
-                                                        }
-                                                    }
-
-                                                    AppRoute.ARTIST_DETAIL -> {
-                                                        val artist = remember(
-                                                            uiState.artists,
-                                                            route.contentKey,
-                                                        ) {
-                                                            uiState.artists.firstOrNull {
-                                                                it.key == route.contentKey
-                                                            }
-                                                        }
-                                                        rememberLibraryDetailForExit(route.contentKey, artist)?.let {
-                                                            ArtistDetailScreen(
-                                                                artist = it,
-                                                                artistGroups = uiState.artists,
-                                                                currentTrackId = currentTrackId,
-                                                                bottomContentPadding =
-                                                                    routeBottomPadding,
-                                                                albumGridStyle =
-                                                                    albumSortConfig.gridStyle,
-                                                                onBack = navigateBack,
-                                                                selectionExitRequest =
-                                                                    detailSelectionExitRequest,
-                                                                onSelectionModeChange = { active ->
-                                                                    if (
-                                                                        currentRoute ==
-                                                                        AppRoute.ARTIST_DETAIL &&
-                                                                        selectedArtistKey ==
-                                                                        route.contentKey
-                                                                    ) {
-                                                                        detailSelectionActive = active
-                                                                    }
-                                                                },
-                                                                onAlbumClick = openAlbumFromArtist,
-                                                                onTrackClick =
-                                                                    onSongListTrackClick,
-                                                                onAddToQueue = viewModel::insertIntoQueue,
-                                                                onAddToPlaylist = { track ->
-                                                                    openPlaylistPicker(listOf(track))
-                                                                },
-                                                                onAddAllToPlaylist =
-                                                                    openPlaylistPickerForSelection,
-                                                                onGoToAlbum = openTrackAlbum,
-                                                                onGoToArtist = openTrackArtist,
-                                                                onExternalEditReturned =
-                                                                    viewModel::refreshTrackAfterExternalEdit,
-                                                                showMusicTagEditor = settings.showMusicTagEditor,
-                                                                showLyricoEditor = settings.showLyricoEditor,
-                                                                showLunaBeatEditor = settings.showLunaBeatEditor,
-                                                                showSaltAudioEditor = settings.showSaltAudioEditor,
-                                                                showSaltAudioAnalyzer = settings.showSaltAudioAnalyzer,
-                                                            )
-                                                        }
-                                                    }
-
-                                                    AppRoute.FOLDER_DETAIL -> {
-                                                        val folder = remember(
-                                                            uiState.folders,
-                                                            route.contentKey,
-                                                        ) {
-                                                            uiState.folders.firstOrNull {
-                                                                it.key == route.contentKey
-                                                            }
-                                                        }
-                                                        rememberLibraryDetailForExit(route.contentKey, folder)?.let {
-                                                            FolderDetailScreen(
-                                                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
-                                                                miniPlayerTop = miniPlayerTop,
-                                                                playerContentBounds = playerContentBounds,
-                                                                onShufflePlay = viewModel::shuffleTracks,
-                                                                folder = it,
-                                                                sortConfig = settings.folderTrackSortConfigs[it.key]
-                                                                    ?: MusicSortConfig(),
-                                                                onSortConfigChange = { config ->
-                                                                    viewModel.setFolderTrackSortConfig(it.key, config)
-                                                                },
-                                                                artistGroups = uiState.artists,
-                                                                currentTrackId = currentTrackId,
-                                                                bottomContentPadding =
-                                                                    routeBottomPadding,
-                                                                onBack = navigateBack,
-                                                                selectionExitRequest =
-                                                                    detailSelectionExitRequest,
-                                                                onSelectionModeChange = { active ->
-                                                                    if (
-                                                                        currentRoute ==
-                                                                        AppRoute.FOLDER_DETAIL &&
-                                                                        selectedFolderKey ==
-                                                                        route.contentKey
-                                                                    ) {
-                                                                        detailSelectionActive = active
-                                                                    }
-                                                                },
-                                                                onTrackClick =
-                                                                    onSongListTrackClick,
-                                                                onAddToQueue = viewModel::insertIntoQueue,
-                                                                onAddToPlaylist = { track ->
-                                                                    openPlaylistPicker(listOf(track))
-                                                                },
-                                                                onAddTracksToPlaylist =
-                                                                    openPlaylistPickerForSelection,
-                                                                onGoToAlbum = openTrackAlbum,
-                                                                onGoToArtist = openTrackArtist,
-                                                                onExternalEditReturned =
-                                                                    viewModel::refreshTrackAfterExternalEdit,
-                                                                showMusicTagEditor = settings.showMusicTagEditor,
-                                                                showLyricoEditor = settings.showLyricoEditor,
-                                                                showLunaBeatEditor = settings.showLunaBeatEditor,
-                                                                showSaltAudioEditor = settings.showSaltAudioEditor,
-                                                                showSaltAudioAnalyzer = settings.showSaltAudioAnalyzer,
-                                                            )
-                                                        }
-                                                    }
-
-                                                    AppRoute.INTERNAL_STORAGE -> {
-                                                        val key = internalStoragePath
-                                                        val directory = internalStorageHierarchy.directories[key]
-                                                            ?: internalStorageHierarchy.directories.getValue(
-                                                                internalStorageHierarchy.closestDirectoryKey(key),
-                                                            )
-                                                        val songSortConfig = settings.folderTrackSortConfigs[directory.key]
-                                                            ?: MusicSortConfig()
-                                                        val children = remember(internalStorageHierarchy, directory.key) {
-                                                            internalStorageHierarchy.childDirectories(directory.key)
-                                                        }
-                                                        val trail = internalStorageDirectoryTrail(directory.key)
-                                                        val storageTitle = stringResource(R.string.folder_internal_storage)
-                                                        val breadcrumbs = remember(trail, internalStorageHierarchy, storageTitle) {
-                                                            trail.map { ancestor ->
-                                                                val node = internalStorageHierarchy.directories.getValue(ancestor)
-                                                                BreadcrumbItem(
-                                                                    path = if (ancestor == INTERNAL_STORAGE_ROOT) INTERNAL_STORAGE_ROOT else node.path.substringAfterLast('/'),
-                                                                    text = if (ancestor == INTERNAL_STORAGE_ROOT) storageTitle else node.name,
-                                                                )
-                                                            }
-                                                        }
-                                                        val folder = remember(directory, storageTitle) {
-                                                            directory.asFolderGroup(
-                                                                if (directory.key == INTERNAL_STORAGE_ROOT) storageTitle else directory.name,
-                                                            )
-                                                        }
-                                                        folder.let {
-                                                            FolderDetailScreen(
-                                                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
-                                                                miniPlayerTop = miniPlayerTop,
-                                                                playerContentBounds = playerContentBounds,
-                                                                onShufflePlay = viewModel::shuffleTracks,
-                                                                folder = it,
-                                                                sortConfig = songSortConfig,
-                                                                onSortConfigChange = { config ->
-                                                                    viewModel.setFolderTrackSortConfig(it.key, config)
-                                                                },
-                                                                artistGroups = uiState.artists,
-                                                                currentTrackId = currentTrackId,
-                                                                bottomContentPadding =
-                                                                    routeBottomPadding,
-                                                                childFolders = remember(children) { children.map { it.asFolderGroup() } },
-                                                                scanStatus = uiState.scanStatus,
-                                                                childSongCounts = remember(children) { children.associate { it.key to it.songCount } },
-                                                                breadcrumbItems = breadcrumbs,
-                                                                titleOverride = storageTitle,
-                                                                onDirectoryClick = { internalStoragePath = it },
-                                                                onBreadcrumbClick = { index ->
-                                                                    trail.getOrNull(index)?.let { internalStoragePath = it }
-                                                                },
-                                                                onBlockFolder = viewModel::addBlockedFolderPath,
-                                                                onBack = navigateBack,
-                                                                selectionExitRequest =
-                                                                    detailSelectionExitRequest,
-                                                                onSelectionModeChange = { active ->
-                                                                    if (
-                                                                        currentRoute ==
-                                                                        AppRoute.INTERNAL_STORAGE
-                                                                    ) {
-                                                                        detailSelectionActive = active
-                                                                    }
-                                                                },
-                                                                onTrackClick =
-                                                                    onSongListTrackClick,
-                                                                onAddToQueue = viewModel::insertIntoQueue,
-                                                                onAddToPlaylist = { track ->
-                                                                    openPlaylistPicker(listOf(track))
-                                                                },
-                                                                onAddTracksToPlaylist =
-                                                                    openPlaylistPickerForSelection,
-                                                                onGoToAlbum = openTrackAlbum,
-                                                                onGoToArtist = openTrackArtist,
-                                                                onExternalEditReturned =
-                                                                    viewModel::refreshTrackAfterExternalEdit,
-                                                                showMusicTagEditor = settings.showMusicTagEditor,
-                                                                showLyricoEditor = settings.showLyricoEditor,
-                                                                showLunaBeatEditor = settings.showLunaBeatEditor,
-                                                                showSaltAudioEditor = settings.showSaltAudioEditor,
-                                                                showSaltAudioAnalyzer = settings.showSaltAudioAnalyzer,
-                                                            )
-                                                        }
-                                                    }
-
-                                                    AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS ->
-                                                        libraryContent(outerPadding, libraryRoutes.indexOf(route.route), navigateBack)
                                                     AppRoute.PLAYLISTS ->
-                                                        PlaylistLibraryScreen(
-                                                            onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.PLAYLISTS) },
-                                                            playlists = playlistState.playlists,
-                                                            loaded = playlistState.loaded,
-                                                            onMovePlaylists = viewModel::movePlaylists,
-                                                            landscape = windowWidth > windowHeight,
-                                                            bottomContentPadding =
-                                                                routeBottomPadding,
-                                                            onBack = navigateBack,
-                                                            onCreatePlaylist = {
-                                                                if (playlistState.loaded) {
-                                                                    playlistCreateRequest =
-                                                                        PlaylistCreateRequest(
-                                                                            tracks = emptyList(),
-                                                                            openAfterCreate = true,
-                                                                            detailParentRoute =
-                                                                                AppRoute.PLAYLISTS,
-                                                                        )
-                                                                }
-                                                            },
-                                                            onPlaylistClick = { playlist ->
-                                                                openPlaylist(
-                                                                    playlist.id,
-                                                                    AppRoute.PLAYLISTS,
-                                                                )
-                                                            },
-                                                        )
+                                                        libraryContent(currentOuterPadding, AppRoute.PLAYLISTS, navigateBack)
 
                                                     AppRoute.PLAYLIST_DETAIL -> {
                                                         val cloudId = route.contentKey?.cloudPlaylistIdOrNull()
@@ -2926,6 +2031,10 @@ fun MeloxApp(
                                                         }
                                                     }
 
+                                                    AppRoute.SCAN_SETTINGS, AppRoute.MUSIC_STATISTICS,
+                                                    AppRoute.BLOCKED_FOLDERS, AppRoute.HIDDEN_SONGS,
+                                                    AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL,
+                                                    AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS, AppRoute.INTERNAL_STORAGE,
                                                     AppRoute.ROOT, AppRoute.BACKUP -> content(currentRootPadding)
                                                         }
                                                 }
@@ -2962,8 +2071,8 @@ fun MeloxApp(
                             artworkState = artworkState,
                             onArtworkDisplaySizeChanged = { artworkDisplaySizePx = it },
                             coverShape = settings.coverShape,
-                            tracks = remember(compactPlayback.currentItem, uiState.tracks) {
-                                compactPlayback.currentItem?.cloudTrackOrNull()?.let(::listOf) ?: uiState.tracks
+                            tracks = remember(compactPlayback.currentItem) {
+                                listOfNotNull(compactPlayback.currentItem?.cloudTrackOrNull())
                             },
                             artistGroups = uiState.artists,
                             playbackBackgroundStyle =
@@ -3230,17 +2339,6 @@ private fun playerSheetArtworkIsOffscreen(
         artworkBounds = transition.overlayFullArtworkBounds,
         viewportBounds = transition.fullPlayerBounds,
     )
-
-@SuppressLint("InlinedApi")
-internal fun requiredAudioPermission(sdkInt: Int = Build.VERSION.SDK_INT): String =
-    if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.READ_MEDIA_AUDIO
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
-    }
-
-private fun Context.hasPermission(permission: String): Boolean =
-    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

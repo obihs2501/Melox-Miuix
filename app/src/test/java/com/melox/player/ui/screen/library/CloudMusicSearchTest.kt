@@ -342,6 +342,8 @@ private class FakeCloudMusicRepository : CloudMusicRepository {
     override val likedIds: StateFlow<Set<Long>> = MutableStateFlow(emptySet())
     override val likesRevision = MutableStateFlow<Long?>(null)
     override suspend fun trackDetails(id: Long): CloudTrack? = null
+    override suspend fun songRadio(): List<CloudTrack> = error("unused")
+    override suspend fun recommendedPlaylists(): List<CloudPlaylist> = error("unused")
 
     val searchCalls = mutableListOf<SearchCall>()
 

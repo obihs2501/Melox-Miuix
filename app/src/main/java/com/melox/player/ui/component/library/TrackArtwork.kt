@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -122,6 +123,47 @@ fun TrackArtwork(
         )
     } else {
         TrackArtworkPlaceholder(size, cornerRadius, modifier)
+    }
+}
+
+/**
+ * Shows a NetEase playlist cover through the same bounded download/decode cache as track artwork.
+ * The playlist identity is part of the retained-image key so a recycled card cannot show a
+ * previous playlist's cover while the new request is still pending.
+ */
+@Composable
+internal fun CloudPlaylistArtwork(
+    playlistId: Long,
+    coverUrl: String?,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp,
+) {
+    val safeUrl = remember(coverUrl) {
+        coverUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            parseCloudArtworkUrl(raw)?.toString()
+        }
+    }
+    if (safeUrl == null) return
+    BoxWithConstraints(modifier) {
+        val context = LocalContext.current.applicationContext
+        val size = normalizeArtworkTargetSize(with(LocalDensity.current) { maxWidth.roundToPx() })
+        val key = remember(playlistId, safeUrl, size) {
+            createArtworkCacheKey("playlist:$playlistId|$safeUrl", 0L, 0L, size)
+        }
+        val cached = remember(key) { ArtworkCache.get(key) }
+        val result = cached ?: rememberArtworkLoad(key) {
+            ArtworkCache.getOrLoadSuspend(context, key) { loadCloudArtworkFromUrl(safeUrl, size) }
+        }?.value
+        val bitmap = (result as? ArtworkResult.Loaded)?.bitmap
+        if (bitmap != null) {
+            Image(
+                bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().squircleClip(cornerRadius),
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
+            )
+        }
     }
 }
 
@@ -892,14 +934,19 @@ private suspend fun loadCloudArtworkThumbnail(
     } catch (_: Exception) {
         return ArtworkExtractionResult.Failed
     } ?: return ArtworkExtractionResult.Missing
+    return loadCloudArtworkFromUrl(rawUrl, targetSizePx)
+}
+
+private fun loadCloudArtworkFromUrl(
+    rawUrl: String,
+    targetSizePx: Int,
+): ArtworkExtractionResult {
     if (parseCloudArtworkUrl(rawUrl) == null) return ArtworkExtractionResult.Missing
     return try {
         val bytes = downloadCloudArtwork(rawUrl) ?: return ArtworkExtractionResult.Missing
         val bitmap = decodeCloudArtwork(bytes, targetSizePx)
             ?: return ArtworkExtractionResult.Failed
         ArtworkExtractionResult.Loaded(bitmap)
-    } catch (cancellation: CancellationException) {
-        throw cancellation
     } catch (_: Exception) {
         ArtworkExtractionResult.Failed
     } catch (_: OutOfMemoryError) {

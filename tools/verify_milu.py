@@ -74,6 +74,12 @@ def manifest(path, packaged=False):
     if packaged:
         check(root.get(ANDROID + 'versionName') == '2.0.1-milu.' + os.environ['GITHUB_SHA'][:7],
               'Version mismatch')
+    permissions = {p.get(ANDROID + 'name') for p in root if p.tag.startswith('uses-permission')}
+    check(not permissions.intersection({'android.permission.READ_MEDIA_AUDIO', 'android.permission.READ_EXTERNAL_STORAGE'}),
+          'Unexpected local audio permissions')
+    metadata = {m.get(ANDROID + 'name'): m for m in root.findall('application/meta-data')}
+    check('lyricon_module' in metadata and metadata['lyricon_module'].get(ANDROID + 'value') == 'true'
+          and 'lyricon_module_tags' in metadata, 'Missing Lyricon provider declaration')
     launchers, players = [], []
     for node in root.find('application'):
         if node.tag not in ('activity', 'activity-alias', 'service'):
@@ -85,6 +91,9 @@ def manifest(path, packaged=False):
         for intent in node.findall('intent-filter'):
             actions = {a.get(ANDROID + 'name') for a in intent.findall('action')}
             categories = {c.get(ANDROID + 'name') for c in intent.findall('category')}
+            if actions & {'android.intent.action.VIEW', 'android.intent.action.SEND'}:
+                check(not any(d.get(ANDROID + 'mimeType', '').startswith('audio/') for d in intent.findall('data')),
+                      'Unexpected external audio intent')
             if 'android.intent.action.MAIN' in actions and 'android.intent.category.LAUNCHER' in categories:
                 launchers.append((node.tag, name))
             media |= bool(actions & {'androidx.media3.session.MediaSessionService',

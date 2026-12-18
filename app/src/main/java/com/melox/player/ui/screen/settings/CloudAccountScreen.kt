@@ -97,7 +97,7 @@ internal fun CloudAccountScreen(
     OverlayDialog(
         show = target != null,
         title = stringResource(if (logout) R.string.cloud_logout_question else R.string.cloud_switch_question, target?.nickname.orEmpty()),
-        summary = stringResource(R.string.cloud_keep_local),
+        summary = stringResource(R.string.cloud_only_account_switch_summary),
         enableWindowDim = true,
         onDismissRequest = { target = null },
     ) {

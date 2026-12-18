@@ -70,7 +70,10 @@ internal val AppRoute.isCloudLogin: Boolean
 
 // Normalize legacy saved state before it can enter the visible stack.
 internal fun AppRoute.restoredRoute(): AppRoute = when (this) {
-    AppRoute.BACKUP -> AppRoute.ROOT
+    AppRoute.BACKUP, AppRoute.SCAN_SETTINGS, AppRoute.MUSIC_STATISTICS,
+    AppRoute.BLOCKED_FOLDERS, AppRoute.HIDDEN_SONGS, AppRoute.INTERNAL_STORAGE,
+    AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS,
+    AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL -> AppRoute.ROOT
     AppRoute.INTERFACE_STYLE -> AppRoute.THEME_SETTINGS
     else -> this
 }

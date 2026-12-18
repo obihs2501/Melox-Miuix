@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_library_title">网易云歌单</string>
+    <string name="cloud_library_refresh">刷新</string>
+    <string name="cloud_library_refreshing">刷新中…</string>
+    <string name="cloud_library_login_expired">网易云登录已过期</string>
+    <string name="cloud_library_open_account">前往账号</string>
+    <string name="cloud_library_guest">登录网易云音乐后查看你的歌单</string>
+    <string name="cloud_library_sign_in">去登录</string>
+    <string name="cloud_library_empty">暂无歌单</string>
+    <string name="cloud_library_load_failed">歌单加载失败</string>
+    <string name="cloud_library_retry">重试</string>
+</resources>

@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
@@ -33,22 +32,20 @@ internal class CloudLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
 @UnstableApi
 internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
     private val app = context.applicationContext as MeloxApplication
-    private val local = DefaultDataSource.Factory(app)
     private val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(12_000).setReadTimeoutMs(20_000)
     private val preferences = CloudPlaybackPreferences(app)
 
     override fun createDataSource(): DataSource = object : DataSource {
-        private val disk = local.createDataSource()
         private val network = http.createDataSource()
         private var original: Uri? = null
         private var songId: Long? = null
 
         override fun addTransferListener(transferListener: TransferListener) {
-            disk.addTransferListener(transferListener)
+            // Do not expose signed request URIs to external transfer listeners.
         }
 
         override fun open(dataSpec: DataSpec): Long {
-            val id = dataSpec.uri.toString().cloudSongId() ?: return disk.open(dataSpec)
+            val id = dataSpec.uri.toString().cloudSongId() ?: throw IOException("Unsupported media source")
             original = dataSpec.uri
             songId = id
             val resolved = try {
@@ -73,14 +70,14 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
             } catch (_: Exception) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
         }
 
-        override fun getUri(): Uri? = original ?: disk.uri
+        override fun getUri(): Uri? = original
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            val id = songId ?: return disk.read(buffer, offset, length)
+            val id = songId ?: throw IOException("Stream is closed")
             return try { network.read(buffer, offset, length) }
             catch (_: IOException) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
         }
         override fun close() {
-            val id = songId ?: return disk.close()
+            val id = songId ?: return
             try { network.close() }
             catch (_: IOException) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
             finally { songId = null; original = null }

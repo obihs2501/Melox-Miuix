@@ -4,13 +4,10 @@
 
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
-    <uses-permission
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
+    <!-- Only Android 9 needs this to save the login QR image. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -21,14 +18,6 @@
 
     <queries>
         <package android:name="com.miui.misound" />
-        <package android:name="com.xjcheng.musictageditor" />
-        <package android:name="com.lonx.lyrico" />
-        <package android:name="com.example.LyricBox" />
-        <package android:name="com.xuncorp.saltaudioanalyzer" />
-        <intent>
-            <action android:name="com.lonx.lyrico.action.EDIT_TAG" />
-            <data android:mimeType="audio/*" />
-        </intent>
     </queries>
 
     <application
@@ -55,22 +44,11 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:mimeType="audio/*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-
-                <data android:mimeType="audio/*" />
-            </intent-filter>
         </activity>
+        <meta-data android:name="lyricon_module" android:value="true" />
+        <meta-data android:name="lyricon_module_author" android:value="Milu Online" />
+        <meta-data android:name="lyricon_module_description" android:value="NetEase Cloud Music lyrics, word timing, translation and romanization" />
+        <meta-data android:name="lyricon_module_tags" android:resource="@array/lyricon_module_tags" />
         <!-- Media3's documented exported endpoint; MediaSession limits untrusted controllers. -->
         <service
             android:name=".playback.PlaybackService"

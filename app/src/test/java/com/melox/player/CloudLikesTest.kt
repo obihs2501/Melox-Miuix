@@ -80,6 +80,8 @@ class CloudLikesTest {
         }
         override suspend fun trackDetails(id: Long): CloudTrack? = null
         override suspend fun recommendations(): Recommendations = error("unused")
+        override suspend fun songRadio(): List<CloudTrack> = error("unused")
+        override suspend fun recommendedPlaylists(): List<CloudPlaylist> = error("unused")
         override suspend fun search(query: String, offset: Int, limit: Int): CloudPage<CloudTrack> = error("unused")
         override suspend fun playlists(offset: Int, limit: Int): CloudPage<CloudPlaylist> = error("unused")
         override suspend fun playlist(id: Long, offset: Int, limit: Int): CloudPage<CloudTrack> = error("unused")

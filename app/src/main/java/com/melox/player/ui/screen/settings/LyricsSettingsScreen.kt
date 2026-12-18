@@ -25,9 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,10 +51,10 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import com.melox.player.ui.component.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import com.melox.player.ui.component.overScrollVertical
-import com.melox.player.ui.component.library.ExternalAudioAction
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
+@Suppress("UNUSED_PARAMETER")
 internal fun LyricsSettingsScreen(
     settings: AppSettings,
     bottomContentPadding: Dp,
@@ -76,12 +74,6 @@ internal fun LyricsSettingsScreen(
     onShowSaltAudioEditorChange: (Boolean) -> Unit,
     onShowSaltAudioAnalyzerChange: (Boolean) -> Unit,
 ) {
-    var sourcePriority by remember(settings.lyricsSourcePriority) {
-        mutableStateOf(settings.lyricsSourcePriority)
-    }
-    var formatPriority by remember(settings.lyricsFormatPriority) {
-        mutableStateOf(settings.lyricsFormatPriority)
-    }
     var showMiniPlayerLyrics by remember(settings.showMiniPlayerLyrics) {
         mutableStateOf(settings.showMiniPlayerLyrics)
     }
@@ -98,21 +90,6 @@ internal fun LyricsSettingsScreen(
         canDrawOverlays = Settings.canDrawOverlays(context)
         if (canDrawOverlays) onShowDesktopLyricsChange(true)
     }
-    var showMusicTagEditor by remember(settings.showMusicTagEditor) {
-        mutableStateOf(settings.showMusicTagEditor)
-    }
-    var showLyricoEditor by remember(settings.showLyricoEditor) {
-        mutableStateOf(settings.showLyricoEditor)
-    }
-    var showLunaBeatEditor by remember(settings.showLunaBeatEditor) {
-        mutableStateOf(settings.showLunaBeatEditor)
-    }
-    var showSaltAudioEditor by remember(settings.showSaltAudioEditor) {
-        mutableStateOf(settings.showSaltAudioEditor)
-    }
-    var showSaltAudioAnalyzer by remember(settings.showSaltAudioAnalyzer) {
-        mutableStateOf(settings.showSaltAudioAnalyzer)
-    }
     LyricsSettingsPage(
         titleRes = R.string.settings_lyrics_title,
         bottomContentPadding = bottomContentPadding,
@@ -120,59 +97,6 @@ internal fun LyricsSettingsScreen(
         scrollBehavior = scrollBehavior,
         onBack = onBack,
     ) {
-        item(key = "lyrics_priorities_title") {
-            SmallTitle(text = stringResource(R.string.lyrics_priority_section))
-        }
-        item(key = "lyrics_priorities") {
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            ) {
-                OverlayDropdownPreference(
-                    items = listOf(
-                        stringResource(R.string.lyrics_source_embedded),
-                        stringResource(R.string.lyrics_source_external),
-                    ),
-                    selectedIndex = when (sourcePriority) {
-                        LyricsSourcePriority.EMBEDDED -> 0
-                        LyricsSourcePriority.SIDECAR -> 1
-                    },
-                    title = stringResource(R.string.lyrics_source_priority),
-                    onSelectedIndexChange = { index ->
-                        val priority = if (index == 0) {
-                            LyricsSourcePriority.EMBEDDED
-                        } else {
-                            LyricsSourcePriority.SIDECAR
-                        }
-                        if (priority != sourcePriority) {
-                            sourcePriority = priority
-                            onLyricsSourcePriorityChange(priority)
-                        }
-                    },
-                )
-                OverlayDropdownPreference(
-                    items = listOf(
-                        stringResource(R.string.lyrics_format_lrc),
-                        stringResource(R.string.lyrics_format_ttml),
-                    ),
-                    selectedIndex = when (formatPriority) {
-                        LyricsFormatPriority.LRC -> 0
-                        LyricsFormatPriority.TTML -> 1
-                    },
-                    title = stringResource(R.string.lyrics_format_priority),
-                    onSelectedIndexChange = { index ->
-                        val priority = if (index == 0) {
-                            LyricsFormatPriority.LRC
-                        } else {
-                            LyricsFormatPriority.TTML
-                        }
-                        if (priority != formatPriority) {
-                            formatPriority = priority
-                            onLyricsFormatPriorityChange(priority)
-                        }
-                    },
-                )
-            }
-        }
         item(key = "lyrics_display_title") {
             SmallTitle(
                 text = stringResource(R.string.lyrics_display_section),
@@ -231,71 +155,8 @@ internal fun LyricsSettingsScreen(
                 }
             }
         }
-        item(key = "lyrics_editor_menu_title") {
-            SmallTitle(
-                text = stringResource(R.string.song_menu_management),
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        }
-        item(key = "lyrics_editor_menu") {
-            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                SwitchPreference(
-                    title = stringResource(R.string.lyrics_editor_music_tag),
-                    startAction = { SongMenuOptionIcon(ExternalAudioAction.MusicTagEditor) },
-                    checked = showMusicTagEditor,
-                    onCheckedChange = {
-                        showMusicTagEditor = it
-                        onShowMusicTagEditorChange(it)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.lyrics_editor_lyrico),
-                    startAction = { SongMenuOptionIcon(ExternalAudioAction.Lyrico) },
-                    checked = showLyricoEditor,
-                    onCheckedChange = {
-                        showLyricoEditor = it
-                        onShowLyricoEditorChange(it)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.lyrics_editor_luna_beat),
-                    startAction = { SongMenuOptionIcon(ExternalAudioAction.LunaBeat) },
-                    checked = showLunaBeatEditor,
-                    onCheckedChange = {
-                        showLunaBeatEditor = it
-                        onShowLunaBeatEditorChange(it)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.lyrics_editor_salt_audio_editor),
-                    startAction = { SongMenuOptionIcon(ExternalAudioAction.SaltAudioEditor) },
-                    checked = showSaltAudioEditor,
-                    onCheckedChange = {
-                        showSaltAudioEditor = it
-                        onShowSaltAudioEditorChange(it)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.lyrics_editor_salt_audio_analyzer),
-                    startAction = { SongMenuOptionIcon(ExternalAudioAction.SaltAudioAnalyzer) },
-                    checked = showSaltAudioAnalyzer,
-                    onCheckedChange = {
-                        showSaltAudioAnalyzer = it
-                        onShowSaltAudioAnalyzerChange(it)
-                    },
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun SongMenuOptionIcon(action: ExternalAudioAction) {
-    Icon(
-        painter = painterResource(action.iconRes),
-        contentDescription = null,
-        tint = Color.Unspecified,
-    )
+    }
 }
 
 @Composable

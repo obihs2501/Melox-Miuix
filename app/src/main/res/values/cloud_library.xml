@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_library_title">NetEase Cloud playlists</string>
+    <string name="cloud_library_refresh">Refresh</string>
+    <string name="cloud_library_refreshing">Refreshing…</string>
+    <string name="cloud_library_login_expired">Your NetEase Cloud login has expired</string>
+    <string name="cloud_library_open_account">Open account</string>
+    <string name="cloud_library_guest">Sign in to NetEase Cloud Music to view your playlists</string>
+    <string name="cloud_library_sign_in">Sign in</string>
+    <string name="cloud_library_empty">No playlists yet</string>
+    <string name="cloud_library_load_failed">Could not load playlists</string>
+    <string name="cloud_library_retry">Retry</string>
+</resources>

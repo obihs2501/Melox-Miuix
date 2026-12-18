@@ -31,7 +31,6 @@ import com.melox.player.ui.isMiuixWideLayout
 import com.melox.player.ui.navigation.navigationTransitionCornerRadius
 import com.melox.player.ui.navigation.ordinaryBackHandlerEnabled
 import com.melox.player.ui.navigation.predictiveBackHandlerEnabled
-import com.melox.player.ui.requiredAudioPermission
 import com.melox.player.ui.resolveBottomBarStyle
 import com.melox.player.ui.rootPagerUserScrollEnabled
 import com.melox.player.ui.shouldShowNavigation
@@ -57,7 +56,10 @@ class NavigationAndThemeTest {
         assertEquals(4, ROOT_TAB_COUNT)
         assertEquals(AppRoute.ROOT, AppRoute.BACKUP.restoredRoute())
         assertEquals(AppRoute.THEME_SETTINGS, AppRoute.INTERFACE_STYLE.restoredRoute())
-        for (route in AppRoute.entries - setOf(AppRoute.BACKUP, AppRoute.INTERFACE_STYLE)) {
+        for (route in AppRoute.entries - setOf(AppRoute.BACKUP, AppRoute.INTERFACE_STYLE,
+            AppRoute.SCAN_SETTINGS, AppRoute.MUSIC_STATISTICS, AppRoute.BLOCKED_FOLDERS, AppRoute.HIDDEN_SONGS,
+            AppRoute.INTERNAL_STORAGE, AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS,
+            AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL)) {
             assertEquals(route, route.restoredRoute())
         }
     }
@@ -438,15 +440,12 @@ class NavigationAndThemeTest {
     }
 
     @Test
-    fun audioPermissionChangesAtAndroid13() {
-        assertEquals(
-            Manifest.permission.READ_EXTERNAL_STORAGE,
-            requiredAudioPermission(sdkInt = 32),
-        )
-        assertEquals(
-            Manifest.permission.READ_MEDIA_AUDIO,
-            requiredAudioPermission(sdkInt = 33),
-        )
+    fun oldDeviceLibraryRoutesRestoreToCloudRoot() {
+        listOf(AppRoute.SCAN_SETTINGS, AppRoute.HIDDEN_SONGS, AppRoute.BLOCKED_FOLDERS,
+            AppRoute.INTERNAL_STORAGE, AppRoute.FOLDERS, AppRoute.ALBUMS, AppRoute.ARTISTS,
+            AppRoute.FOLDER_DETAIL, AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL,
+            AppRoute.MUSIC_STATISTICS).forEach { assertEquals(AppRoute.ROOT, it.restoredRoute()) }
+        assertEquals(AppRoute.PLAYLIST_DETAIL, AppRoute.PLAYLIST_DETAIL.restoredRoute())
     }
 
     @Test

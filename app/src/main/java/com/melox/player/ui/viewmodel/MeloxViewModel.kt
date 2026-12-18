@@ -77,9 +77,7 @@ import com.melox.player.ui.locale.currentAppLanguage
 import com.melox.player.ui.locale.setAppLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -166,8 +164,6 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val mutableSleepTimerSelectionSeconds = MutableStateFlow(initialSettings.sleepTimerSeconds)
     val sleepTimerSelectionSeconds: StateFlow<Int> = mutableSleepTimerSelectionSeconds
-    private var scanJob: Job? = null
-    private val hasInitialAudioPermission = hasAudioPermission()
     private val loadedSettings = settingsRepository.settings
         .map { settings -> LoadedSettings(value = settings, loaded = true) }
         .stateIn(
@@ -219,9 +215,7 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         .map { it.tracks }.distinctUntilChanged()
         .mapLatest { tracks -> withContext(Dispatchers.Default) { buildInternalStorageHierarchy(tracks) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, buildInternalStorageHierarchy(emptyList()))
-    private val scanStatus = MutableStateFlow<ScanStatus>(
-        if (hasInitialAudioPermission) ScanStatus.Scanning else ScanStatus.PermissionRequired,
-    )
+    private val scanStatus = MutableStateFlow<ScanStatus>(ScanStatus.Idle)
     private val scanGeneration = MutableStateFlow(0L)
     private val mutableScanCompletionEvents = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     val scanCompletionEvents: SharedFlow<Int> = mutableScanCompletionEvents.asSharedFlow()
@@ -449,13 +443,7 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
                     playlistReadableContentUris.value = playlistRepository.readableContentUris(candidates)
                 }
         }
-        // Startup scanning never triggers a permission dialog; the Activity owns that UI flow.
-        if (hasInitialAudioPermission) {
-            startMusicScan(
-                restoreCachedTracks = true,
-                refreshAfterRestore = initialSettings.refreshLibraryOnStart,
-            )
-        }
+        // Local audio scanning and cached library loading are disabled for the cloud-only player.
     }
 
     fun setThemeMode(themeMode: ThemeMode) {
@@ -763,14 +751,12 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         val uriString = uri.toString()
         viewModelScope.launch {
             settingsRepository.addCustomFolderUri(uriString)
-            librarySaveQueue.clear()
         }
     }
 
     fun removeCustomFolderUri(uriString: String) {
         viewModelScope.launch {
             settingsRepository.removeCustomFolderUri(uriString)
-            librarySaveQueue.clear()
         }
     }
 
@@ -1269,18 +1255,6 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         if (restored.playbackPauseFade != previous.playbackPauseFade) {
             playbackController.setPlaybackPauseFade(restored.playbackPauseFade)
         }
-        if (restored.customFolderUris != previous.customFolderUris || restored.skipShortAudio != previous.skipShortAudio) {
-            viewModelScope.launch {
-                val previousScan = scanJob
-                if (previousScan != null) {
-                    previousScan.cancelAndJoin()
-                }
-                librarySaveQueue.clear()
-                if (hasAudioPermission()) {
-                    startMusicScan(restoreCachedTracks = false, refreshAfterRestore = true, settingsOverride = restored)
-                }
-            }
-        }
     }
 
     private fun showBackupToast(@StringRes message: Int, count: Int? = null) {
@@ -1315,11 +1289,17 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun playableCloudTracks(tracks: List<MusicTrack>): List<MusicTrack> {
+        val cloudTracks = tracks.filter { it.contentUri.cloudSongId() != null }
+        if (cloudTracks.isEmpty()) return emptyList()
+        return visibleMusicTracks(cloudTracks, hiddenFolderPaths.value, hiddenTrackUris.value)
+    }
+
     fun playTracks(
         tracks: List<MusicTrack>,
         startIndex: Int,
     ) {
-        val visible = visibleMusicTracks(tracks, hiddenFolderPaths.value, hiddenTrackUris.value)
+        val visible = playableCloudTracks(tracks)
         if (visible.isEmpty()) return
         val retainedUris = visible.mapTo(HashSet(), MusicTrack::contentUri)
         val sourceIndices = tracks.indices.filter { tracks[it].contentUri in retainedUris }
@@ -1328,7 +1308,7 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun shuffleTracks(tracks: List<MusicTrack>) {
-        val visible = visibleMusicTracks(tracks, hiddenFolderPaths.value, hiddenTrackUris.value)
+        val visible = playableCloudTracks(tracks)
         if (visible.isEmpty()) return
         playbackController.playQueue(
             tracks = visible,
@@ -1368,17 +1348,10 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         selectedTrack: MusicTrack,
         loadedRecommendations: List<MusicTrack>,
     ) {
+        if (selectedTrack.contentUri.cloudSongId() == null) return
         if (visibleMusicTracks(listOf(selectedTrack), hiddenFolderPaths.value, hiddenTrackUris.value).isEmpty()) return
-        if (selectedTrack.contentUri.cloudSongId() != null) {
-            val index = loadedRecommendations.indexOfFirst { it.contentUri == selectedTrack.contentUri }
-            if (index >= 0) playTracks(loadedRecommendations, index) else playTracks(listOf(selectedTrack), 0)
-            return
-        }
-        playbackController.playHomeRecommendation(
-            selectedTrack = selectedTrack,
-            loadedRecommendations = loadedRecommendations,
-            allTracks = library.value.tracks,
-        )
+        val index = loadedRecommendations.indexOfFirst { it.contentUri == selectedTrack.contentUri }
+        if (index >= 0) playTracks(loadedRecommendations, index) else playTracks(listOf(selectedTrack), 0)
     }
 
     fun applyStartupPlayback(allowAutoPlay: Boolean) {
@@ -1386,7 +1359,7 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playExternalAudio(uri: Uri) {
-        playbackController.playExternal(uri)
+        // Local external audio import is disabled in the cloud-only player.
     }
 
     fun togglePlayPause() = playbackController.togglePlayPause()
@@ -1486,10 +1459,11 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         position: QueueInsertion,
         onAdded: () -> Unit,
     ) {
-        val visibleTracks = visibleMusicTracks(tracks, hiddenFolderPaths.value, hiddenTrackUris.value)
+        val visibleTracks = playableCloudTracks(tracks)
+        if (visibleTracks.isEmpty()) return
         playbackController.insertTracks(visibleTracks, position) {
             mutableQueueActionMessages.tryEmit(
-                if (tracks.size == 1 && position == QueueInsertion.AFTER_CURRENT) {
+                if (visibleTracks.size == 1 && position == QueueInsertion.AFTER_CURRENT) {
                     R.string.music_play_next_confirmation
                 } else {
                     R.string.music_add_to_queue_confirmation
@@ -1509,112 +1483,17 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
     fun clearQueue() = playbackController.clear()
 
     fun clearMusicLibrary() {
-        if (scanJob?.isActive == true) return
-        libraryUpdates.clear()
-        playbackController.clear()
-        allLibraryTracks.value = emptyList()
-        scanStatus.value = ScanStatus.Idle
-        scanGeneration.value += 1L
-        librarySaveQueue.clear()
+        // Local library cache and playback state are preserved in the cloud-only player.
     }
 
     fun scanMusic() {
-        if (!hasAudioPermission()) {
-            markPermissionRequired()
-            return
-        }
-        startMusicScan(
-            restoreCachedTracks = false,
-            refreshAfterRestore = true,
-            notifyUser = true,
-        )
-    }
-
-    private fun startMusicScan(
-        restoreCachedTracks: Boolean,
-        refreshAfterRestore: Boolean,
-        notifyUser: Boolean = false,
-        settingsOverride: AppSettings? = null,
-    ) {
-        // The UI invokes commands on the main thread, so this debounces repeated scan taps.
-        if (scanJob?.isActive == true) return
-
-        // Publish loading before launch so an empty initial list can never render as confirmed empty.
-        scanStatus.value = ScanStatus.Scanning
-        scanJob = viewModelScope.launch {
-            val scanRevision = libraryUpdates.revision
-            val settings = settingsOverride ?: loadedSettings.value.value
-            val cachedTracks = if (restoreCachedTracks) {
-                try {
-                    musicRepository.loadCachedMusic()
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    null
-                }
-            } else {
-                null
-            }
-            if (cachedTracks != null) {
-                allLibraryTracks.value = libraryUpdates.reconcile(cachedTracks, scanRevision)
-                if (!refreshAfterRestore) {
-                    scanStatus.value = ScanStatus.Success(allLibraryTracks.value.size)
-                    scanGeneration.value += 1L
-                    return@launch
-                }
-            }
-            if (restoreCachedTracks && !refreshAfterRestore) {
-                scanStatus.value = ScanStatus.Idle
-                return@launch
-            }
-
-            val previousTracks = allLibraryTracks.value
-            try {
-                val scannedTracks = musicRepository.scanMusic(
-                    previousTracks = previousTracks,
-                    refreshAudioProperties = false,
-                    customFolderUris = settings.customFolderUris,
-                    skipShortAudio = settings.skipShortAudio,
-                    onInitialTracks = { initialTracks ->
-                        withContext(Dispatchers.Main.immediate) {
-                            allLibraryTracks.value = libraryUpdates.reconcile(initialTracks, scanRevision)
-                        }
-                    },
-                )
-                val retainedTracks = libraryUpdates.reconcile(scannedTracks, scanRevision)
-                val libraryChanged = retainedTracks != previousTracks
-                allLibraryTracks.value = retainedTracks
-                if (libraryChanged) {
-                    librarySaveQueue.enqueue(retainedTracks)
-                }
-                scanStatus.value = ScanStatus.Success(retainedTracks.size)
-                scanGeneration.value += 1L
-                if (shouldEmitScanCompletion(libraryChanged, notifyUser)) {
-                    val visibleCount = withContext(Dispatchers.Default) {
-                        visibleMusicTracks(retainedTracks, hiddenFolderPaths.value, hiddenTrackUris.value).size
-                    }
-                    mutableScanCompletionEvents.emit(visibleCount)
-                }
-                if (shouldEmitScanNoChanges(libraryChanged, notifyUser)) {
-                    mutableScanNoChangesEvents.emit(Unit)
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (exception: Exception) {
-                // A failed refresh keeps the last successful list visible.
-                allLibraryTracks.value = libraryUpdates.reconcile(previousTracks, scanRevision)
-                if (libraryUpdates.revision > scanRevision) {
-                    librarySaveQueue.enqueue(allLibraryTracks.value)
-                }
-                scanStatus.value = ScanStatus.Error(
-                    exception.message.orEmpty(),
-                )
-            }
-        }
+        // Local audio scanning is disabled in the cloud-only player.
+        scanStatus.value = ScanStatus.Idle
     }
 
     fun markPermissionRequired() {
-        scanStatus.value = ScanStatus.PermissionRequired
+        // No storage permission is needed in the cloud-only player.
+        scanStatus.value = ScanStatus.Idle
     }
 
     private fun hasAudioPermission(): Boolean {
