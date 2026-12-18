@@ -61,6 +61,7 @@ class AccountAudioTest {
         }
         val previous = auth.createQr()
         val active = auth.createQr()
+        assertEquals("http://music.163.com/login?codekey=test", active.url)
         assertEquals(QrStatus.Expired, auth.pollQr(previous))
         assertEquals(QrStatus.WaitingForScan, auth.pollQr(active))
         code = 802
@@ -69,6 +70,26 @@ class AccountAudioTest {
         assertEquals(QrStatus.Success, auth.pollQr(active))
         assertEquals(3L, auth.state.value.active?.id)
         assertEquals(QrStatus.Expired, auth.pollQr(active))
+    }
+
+    @Test fun qrProfileRetryDoesNotPollConsumedChallenge() = runBlocking {
+        var polls = 0
+        var profiles = 0
+        val auth = Auth(Sessions(Memory())) { path, _, _ ->
+            when {
+                path.endsWith("unikey") -> Reply(JSONObject().put("code", 200).put("unikey", "test"))
+                path.endsWith("client/login") -> Reply(JSONObject().put("code", if (++polls == 1) 803 else 800), "MUSIC_U=fixture")
+                ++profiles == 1 -> throw CloudException(CloudError.NetworkError)
+                else -> profile(7)
+            }
+        }
+        val challenge = auth.createQr()
+        try { auth.pollQr(challenge); fail() }
+        catch (e: CloudException) { assertEquals(CloudError.NetworkError, e.error) }
+        assertNull(auth.state.value.active)
+        assertEquals(QrStatus.Success, auth.pollQr(challenge))
+        assertEquals(1, polls)
+        assertEquals(7L, auth.state.value.active?.id)
     }
 
     @Test fun failedPersistenceLeavesActiveAccountUnchanged() = runBlocking {

@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.flow.first
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -86,7 +86,7 @@ internal fun CloudQrScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     // Ephemeral login challenge: kept only in memory, never in saved instance state.
     var challenge by remember { mutableStateOf<QrChallenge?>(null) }
@@ -94,7 +94,7 @@ internal fun CloudQrScreen(
     var error by remember { mutableStateOf<CloudError?>(null) }
     var loading by remember { mutableStateOf(true) }
     var timedOut by remember { mutableStateOf(false) }
-    var elapsedMs by remember { mutableLongStateOf(0L) }
+    var issuedAt by remember { mutableLongStateOf(0L) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
 
@@ -104,9 +104,10 @@ internal fun CloudQrScreen(
         status = null
         error = null
         timedOut = false
-        elapsedMs = 0L
+        issuedAt = 0L
         try {
             val created = auth.createQr()
+            issuedAt = SystemClock.elapsedRealtime()
             challenge = created
             status = QrStatus.WaitingForScan
         } catch (e: CancellationException) {
@@ -114,69 +115,54 @@ internal fun CloudQrScreen(
         } catch (e: CloudException) {
             error = e.error
         } catch (_: Exception) {
-            error = null
+            error = CloudError.InvalidResponse
         }
         loading = false
     }
 
     val activeChallenge = challenge
-    LaunchedEffect(activeChallenge, lifecycleState, refreshKey) {
-        if (activeChallenge == null || lifecycleState != Lifecycle.State.RESUMED) return@LaunchedEffect
-        if (error != null || timedOut || status == QrStatus.Expired || status == QrStatus.Success) {
-            return@LaunchedEffect
-        }
-        var currentStatus = status ?: QrStatus.WaitingForScan
-        val startedAt = SystemClock.elapsedRealtime() - elapsedMs
+    // Pausing to scan must not cancel an in-flight confirmation or restart the clock.
+    LaunchedEffect(activeChallenge, lifecycle) {
+        if (activeChallenge == null) return@LaunchedEffect
+        var networkFailures = 0
         while (isActive) {
-            if (SystemClock.elapsedRealtime() - startedAt >= QR_TIMEOUT_MS) {
+            lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
+            if (SystemClock.elapsedRealtime() - issuedAt >= QR_TIMEOUT_MS) {
                 timedOut = true
                 status = QrStatus.Expired
                 challenge = null
                 break
             }
             try {
-                when (auth.pollQr(activeChallenge)) {
-                    QrStatus.WaitingForScan -> {
-                        currentStatus = QrStatus.WaitingForScan
-                        status = currentStatus
-                    }
-                    QrStatus.WaitingForConfirmation -> {
-                        currentStatus = QrStatus.WaitingForConfirmation
-                        status = currentStatus
-                    }
-                    QrStatus.Expired -> {
-                        status = QrStatus.Expired
-                        challenge = null
-                        break
-                    }
-                    QrStatus.Success -> {
-                        status = QrStatus.Success
-                        challenge = null
-                        break
-                    }
+                val next = auth.pollQr(activeChallenge)
+                networkFailures = 0
+                status = next
+                if (next == QrStatus.Expired || next == QrStatus.Success) {
+                    challenge = null
+                    break
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CloudException) {
-                error = e.error
-                status = null
-                challenge = null
-                break
+                if (e.error != CloudError.NetworkError || ++networkFailures >= 3) {
+                    error = e.error
+                    challenge = null
+                    break
+                }
             } catch (_: Exception) {
-                error = null
-                status = null
+                error = CloudError.InvalidResponse
                 challenge = null
                 break
             }
-            elapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtMost(QR_TIMEOUT_MS)
             delay(QR_POLL_INTERVAL_MS)
         }
     }
 
-    LaunchedEffect(status) {
+    val close by rememberUpdatedState(onBack)
+    LaunchedEffect(status, lifecycle) {
         if (status == QrStatus.Success) {
-            challenge = null
-            onBack()
+            lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
+            close()
         }
     }
 

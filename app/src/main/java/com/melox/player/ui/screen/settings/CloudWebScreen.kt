@@ -93,6 +93,14 @@ internal fun CloudWebScreen(auth: CloudAuthRepository, back: WebBackState, botto
                             isSaveEnabled = false
                             isSaveFromParentEnabled = false
                             settings.apply {
+                                // The mobile site redirects away from the desktop login dialog.
+                                val chrome = Regex("Chrome/[0-9.]+ ").find(userAgentString)?.value ?: "Chrome/130.0.0.0 "
+                                userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
+                                    "(KHTML, like Gecko) ${chrome}Safari/537.36"
+                                useWideViewPort = true
+                                loadWithOverviewMode = true
+                                builtInZoomControls = true
+                                displayZoomControls = false
                                 javaScriptEnabled = true
                                 domStorageEnabled = true
                                 allowFileAccess = false
@@ -111,9 +119,22 @@ internal fun CloudWebScreen(auth: CloudAuthRepository, back: WebBackState, botto
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                     val origin = request.url
-                                    return origin.scheme != "https" || origin.host !in setOf(
-                                        "music.163.com", "m.music.163.com", "reg.163.com", "dl.reg.163.com",
-                                    )
+                                    val blocked = origin.scheme != "https" || origin.userInfo != null ||
+                                        origin.port !in setOf(-1, 443) || origin.host !in setOf(
+                                            "music.163.com", "m.music.163.com", "y.music.163.com",
+                                            "reg.163.com", "dl.reg.163.com",
+                                        )
+                                    if (blocked && request.isForMainFrame && view.contentHeight == 0) failed = true
+                                    return blocked
+                                }
+                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest,
+                                    errorResponse: android.webkit.WebResourceResponse) {
+                                    if (request.isForMainFrame) failed = true
+                                }
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    view.postDelayed({
+                                        if (web === view && view.progress == 100 && view.contentHeight == 0) failed = true
+                                    }, 1500)
                                 }
                                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                                     history = view.canGoBack()

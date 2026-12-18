@@ -12,6 +12,7 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
     private var pending: QrChallenge? = null
     private var qrCookie = ""
     private var qrRevision = -1L
+    private var qrConfirmed = false
 
     private fun validatePhone(phone: String) {
         if (!Regex("1[3-9][0-9]{9}").matches(phone)) throw CloudException(CloudError.InvalidInput)
@@ -46,27 +47,33 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
         val key = reply.body.checked().optString("unikey")
         if (!key.matches(Regex("[a-zA-Z0-9_-]+"))) throw CloudException(CloudError.InvalidResponse)
         qrCookie = reply.cookie
+        qrConfirmed = false
         qrRevision = revision
-        QrChallenge(key, "https://music.163.com/login?codekey=$key").also { pending = it }
+        // Match the official scanner's literal QR payload. Never open it as a URL.
+        // Creation, polling and profile validation all use the HTTPS transport.
+        QrChallenge(key, "http://music.163.com/login?codekey=$key").also { pending = it }
     }
 
     override suspend fun pollQr(challenge: QrChallenge) = authLock.withLock {
         if (pending !== challenge || state.value.revision != qrRevision) return@withLock QrStatus.Expired
-        val reply = transport.post("/api/login/qrcode/client/login", mapOf("key" to challenge.key, "type" to "1"), qrCookie)
-        sessions.checkRevision(qrRevision)
-        qrCookie = reply.cookie
-        when (reply.body.optInt("code")) {
-            800 -> QrStatus.Expired.also { pending = null; qrCookie = "" }
-            801 -> QrStatus.WaitingForScan
-            802 -> QrStatus.WaitingForConfirmation
-            803 -> {
-                accept(qrCookie, qrRevision)
-                pending = null
-                qrCookie = ""
-                QrStatus.Success
+        if (!qrConfirmed) {
+            val reply = transport.post("/api/login/qrcode/client/login", mapOf("key" to challenge.key, "type" to "1"), qrCookie)
+            sessions.checkRevision(qrRevision)
+            qrCookie = reply.cookie
+            when (reply.body.optInt("code")) {
+                800 -> return@withLock QrStatus.Expired.also { pending = null; qrCookie = "" }
+                801 -> return@withLock QrStatus.WaitingForScan
+                802 -> return@withLock QrStatus.WaitingForConfirmation
+                803 -> qrConfirmed = true
+                else -> throw CloudException(CloudError.InvalidResponse)
             }
-            else -> throw CloudException(CloudError.InvalidResponse)
         }
+        // A confirmed challenge is single-use. Retry only profile validation after a network failure.
+        accept(qrCookie, qrRevision)
+        pending = null
+        qrCookie = ""
+        qrConfirmed = false
+        QrStatus.Success
     }
 
     override suspend fun authorizeWeb(cookie: String) = accept(cookie, state.value.revision)
