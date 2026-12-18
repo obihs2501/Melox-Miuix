@@ -126,10 +126,12 @@ class MusicTest {
                     )
             }
             val auth = FakeAuth(CloudAccountState())
-            val music: CloudMusicRepository = Music(api, auth, scope)
+            val hints = ArtworkHints()
+            val music: CloudMusicRepository = Music(api, auth, scope, hints)
 
             val result = music.recommendations()
-
+            assertEquals("https://p1.music.126.net/a.jpg", Lyrics(api, auth, hints).artwork(1L))
+            assertNull(hints[2L])
             assertEquals(RecommendationType.NewChineseSongs, result.type)
             assertEquals(listOf(1L, 2L), result.tracks.map { it.id })
             val first = result.tracks.first()
@@ -183,7 +185,7 @@ class MusicTest {
     }
 
     @Test
-    fun searchCapsPageSizeAndEnrichesMissingArtwork() = runBlocking {
+    fun searchCapsPageSizeAndReturnsBeforeArtworkLookup() = runBlocking {
         val scope = testScope()
         try {
             val api = RecordingApi { path, params, revision ->
@@ -238,7 +240,11 @@ class MusicTest {
             assertEquals("测试专辑", track.album)
             assertEquals(700L, track.albumId)
             assertEquals(249_000L, track.durationMs)
-            assertEquals("https://p1.music.126.net/7.jpg", track.artwork)
+            assertNull(track.artwork)
+            assertEquals(listOf("/api/search/get/web"), api.paths())
+            val lyrics = Lyrics(api, FakeAuth(CloudAccountState()))
+            assertEquals("https://p1.music.126.net/7.jpg", lyrics.artwork(track.id))
+            assertEquals(listOf(7L), page.items.map { it.id })
             assertEquals(listOf("/api/search/get/web", "/api/v3/song/detail"), api.paths())
         } finally {
             scope.cancel()

@@ -158,7 +158,7 @@ internal fun rememberCloudPlaylists(): CloudPlaylistsState {
     val authState by cloud.auth.state.collectAsStateWithLifecycle()
     val accountKey = authState.active?.let { it.id to authState.revision }
     val scope = rememberCoroutineScope()
-    val state = remember(cloud) { CloudPlaylistsState(cloud.music, scope) }
+    val state = remember(cloud, accountKey) { CloudPlaylistsState(cloud.music, scope) }
     LaunchedEffect(accountKey) {
         if (accountKey == null) state.onSignedOut() else state.refresh()
     }

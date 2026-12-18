@@ -34,6 +34,7 @@ internal class Music(
     private val api: NeteaseApi,
     private val auth: CloudAuthRepository,
     scope: CoroutineScope,
+    private val artwork: ArtworkHints = ArtworkHints(),
 ) : CloudMusicRepository {
     private val _likedIds = MutableStateFlow<Set<Long>>(emptySet())
     override val likedIds: StateFlow<Set<Long>> = _likedIds.asStateFlow()
@@ -148,8 +149,8 @@ internal class Music(
             null
         } ?: mobileSearch(keyword, offset, pageSize, revision)
 
-        val tracks = ensureArtwork(page.items, revision)
-        return CloudPage(tracks, page.nextOffset)
+        // Artwork is resolved separately for visible rows, never on the search critical path.
+        return page
     }
 
     override suspend fun playlists(offset: Int, limit: Int): CloudPage<CloudPlaylist> {
@@ -420,54 +421,6 @@ internal class Music(
         return CloudPage(tracks, next)
     }
 
-    private suspend fun ensureArtwork(tracks: List<CloudTrack>, revision: Long): List<CloudTrack> {
-        val missingIds = tracks.asSequence()
-            .filter { it.artwork.isNullOrBlank() }
-            .map(CloudTrack::id)
-            .filter { it > 0L }
-            .distinct()
-            .toList()
-        if (missingIds.isEmpty()) return tracks
-        val artworkById = try {
-            fetchArtwork(missingIds, revision)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            return tracks
-        }
-        if (artworkById.isEmpty()) return tracks
-        return tracks.map { track ->
-            if (!track.artwork.isNullOrBlank()) {
-                track
-            } else {
-                artworkById[track.id]?.let { artwork -> track.copy(artwork = artwork) } ?: track
-            }
-        }
-    }
-
-    private suspend fun fetchArtwork(ids: List<Long>, revision: Long): Map<Long, String> {
-        val artwork = LinkedHashMap<Long, String>()
-        for (chunk in ids.chunked(SONG_DETAIL_PAGE_SIZE)) {
-            val descriptors = JSONArray().apply {
-                chunk.forEach { put(JSONObject().put("id", it)) }
-            }
-            val response = api.call(
-                "/api/v3/song/detail",
-                linkedMapOf("c" to descriptors.toString()),
-                revision,
-            )
-            val songs = response.optJSONArray("songs") ?: continue
-            for (index in 0 until songs.length()) {
-                val song = songs.optJSONObject(index) ?: continue
-                val id = song.optLong("id", -1L)
-                if (id <= 0L) continue
-                val album = song.optJSONObject("al") ?: song.optJSONObject("album")
-                artworkFromAlbum(album)?.let { artwork[id] = it }
-            }
-        }
-        return artwork
-    }
-
     private suspend fun songDetails(ids: List<Long>, revision: Long): List<CloudTrack> {
         if (ids.isEmpty()) return emptyList()
         if (ids.size > SONG_DETAIL_PAGE_SIZE) {
@@ -525,7 +478,7 @@ internal class Music(
             artists = artists.ifEmpty { listOf("未知歌手") },
             album = album?.optCleanString("name").orEmpty(),
             durationMs = duration,
-            artwork = artworkFromAlbum(album),
+            artwork = artworkFromAlbum(album)?.also { artwork.remember(id, it) },
             albumId = album?.optLong("id", -1L)?.takeIf { it > 0L },
             artistIds = artistIds,
         )

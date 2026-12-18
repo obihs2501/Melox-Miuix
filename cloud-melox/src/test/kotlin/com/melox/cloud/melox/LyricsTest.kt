@@ -218,6 +218,21 @@ class LyricsTest {
     }
 
     @Test
+    fun unidentifiedCoversAreRejectedAndCannotPoisonLaterLookups() = runBlocking {
+        var calls = 0
+        val api = NeteaseApi { _, _, _ ->
+            val song = JSONObject().put("al", JSONObject().put("picUrl", "https://p1.music.126.net/cover.jpg"))
+            if (++calls > 1) song.put("id", 42L)
+            JSONObject().put("code", 200).put("songs", JSONArray().put(song))
+        }
+        val lyrics = Lyrics(api, FakeAuth())
+        assertNull(lyrics.artwork(42L))
+        assertEquals("https://p1.music.126.net/cover.jpg", lyrics.artwork(42L))
+        assertEquals("https://p1.music.126.net/cover.jpg", lyrics.artwork(42L))
+        assertEquals(2, calls)
+    }
+
+    @Test
     fun artworkFallsBackToBlurPicUrlAndAlbumKey() = runBlocking {
         val api = NeteaseApi { _, params, _ ->
             val c = params["c"].orEmpty()

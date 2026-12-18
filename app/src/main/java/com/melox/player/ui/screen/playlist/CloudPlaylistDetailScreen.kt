@@ -42,7 +42,7 @@ fun CloudPlaylistDetailScreen(
     val authState by cloud.auth.state.collectAsStateWithLifecycle()
     val accountKey = authState.active?.let { it.id to authState.revision }
     val scope = rememberCoroutineScope()
-    val state = remember(playlist.id, cloud.music) {
+    val state = remember(playlist.id, cloud.music, accountKey) {
         CloudPlaylistDetailState(playlist.id, cloud.music, scope)
     }
     LaunchedEffect(accountKey) {

@@ -85,7 +85,7 @@ internal fun rememberCloudHomeRecommendations(): CloudHomeRecommendationControll
     val accountKey = remember(authState.active?.id, authState.revision) {
         CloudHomeAccountKey(authState.active?.id, authState.revision)
     }
-    val controller = remember(cloud) { CloudHomeRecommendationController(cloud.music) }
+    val controller = remember(cloud, accountKey) { CloudHomeRecommendationController(cloud.music) }
     val retryToken = controller.retryToken
     LaunchedEffect(accountKey, retryToken) {
         controller.load(accountKey)

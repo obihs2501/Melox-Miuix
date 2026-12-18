@@ -174,7 +174,7 @@ internal fun LibraryOverviewScreen(
                     }
                     else -> {
                         items(
-                            items = cloudPlaylistsState.playlists.take(columns * 2).chunked(columns),
+                            items = cloudPlaylistsState.playlists.chunked(columns),
                             key = { row -> "cloud_playlist_row_${row.first().id}" },
                             contentType = { "cloud_playlist_row" },
                         ) { row ->

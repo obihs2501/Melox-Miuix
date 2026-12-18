@@ -69,10 +69,11 @@ fun createCloudServices(context: Context, backup: CloudAudioResolver? = null): C
     val sessions = Sessions(PrivateStore(context.applicationContext))
     val transport = WebTransport()
     val api = AccountApi(sessions, transport)
+    val artwork = ArtworkHints()
     return object : CloudServices {
         override val auth: CloudAuthRepository = Auth(sessions, transport)
-        override val music: CloudMusicRepository = Music(api, auth, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+        override val music: CloudMusicRepository = Music(api, auth, CoroutineScope(SupervisorJob() + Dispatchers.IO), artwork)
         override val audio: CloudAudioResolver = Audio(api, sessions, backup)
-        override val lyrics: CloudLyricProvider = Lyrics(api, auth)
+        override val lyrics: CloudLyricProvider = Lyrics(api, auth, artwork)
     }
 }

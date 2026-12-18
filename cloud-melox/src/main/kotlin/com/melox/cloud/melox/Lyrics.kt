@@ -11,13 +11,23 @@ import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * NetEase lyric and artwork lookup. Deliberately stateless: nothing is cached
- * across calls, so results for one track can never leak into another track.
- */
+/** Public cover hints are process-local and never become queue attributes. */
+internal class ArtworkHints {
+    private val covers = LinkedHashMap<Long, String>()
+
+    @Synchronized fun remember(id: Long, url: String) {
+        if (id <= 0 || !url.startsWith("https://") || url.length > 2048 || '?' in url) return
+        covers[id] = url
+        if (covers.size > 512) covers.remove(covers.keys.first())
+    }
+
+    @Synchronized operator fun get(id: Long): String? = covers[id]
+}
+
 internal class Lyrics(
     private val api: NeteaseApi,
     private val auth: CloudAuthRepository,
+    private val artworkHints: ArtworkHints = ArtworkHints(),
 ) : CloudLyricProvider {
 
     override suspend fun lyrics(trackId: Long): CloudLyrics {
@@ -41,6 +51,7 @@ internal class Lyrics(
     }
 
     override suspend fun artwork(trackId: Long): String? {
+        artworkHints[trackId]?.let { return it }
         val descriptors = JSONArray().put(JSONObject().put("id", trackId)).toString()
         val response = api.call(
             path = SONG_DETAIL_PATH,
@@ -48,7 +59,7 @@ internal class Lyrics(
             revision = auth.state.value.revision,
         )
         ensureOk(response)
-        return parseArtwork(response, trackId)
+        return parseArtwork(response, trackId)?.also { artworkHints.remember(trackId, it) }
     }
 
     private fun parseLyricsResponse(response: JSONObject): CloudLyrics {
@@ -346,14 +357,11 @@ internal class Lyrics(
 
     private fun parseArtwork(response: JSONObject, trackId: Long): String? {
         val songs = response.optJSONArray("songs") ?: return null
-        var idlessFallback: JSONObject? = null
         for (index in 0 until songs.length()) {
             val song = songs.optJSONObject(index) ?: continue
-            val id = song.optLong("id", -1L)
-            if (id == trackId) return artworkFromSong(song)
-            if (id <= 0L && idlessFallback == null) idlessFallback = song
+            if (song.optLong("id", -1L) == trackId) return artworkFromSong(song)
         }
-        return idlessFallback?.let(::artworkFromSong)
+        return null
     }
 
     private fun artworkFromSong(song: JSONObject): String? {
