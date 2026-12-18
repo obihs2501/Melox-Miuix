@@ -93,7 +93,7 @@ def manifest(path, packaged=False):
             categories = {c.get(ANDROID + 'name') for c in intent.findall('category')}
             if actions & {'android.intent.action.VIEW', 'android.intent.action.SEND'}:
                 check(not any(d.get(ANDROID + 'mimeType', '').startswith('audio/') for d in intent.findall('data')),
-                      'Unexpected external audio intent')
+                      f'Unexpected external audio intent on {node.tag} {name}: {sorted(actions)}')
             if 'android.intent.action.MAIN' in actions and 'android.intent.category.LAUNCHER' in categories:
                 launchers.append((node.tag, name))
             media |= bool(actions & {'androidx.media3.session.MediaSessionService',

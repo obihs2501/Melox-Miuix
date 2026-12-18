@@ -33,8 +33,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Melox"
         tools:targetApi="33">
+        <!-- Only our launcher declaration may contribute intents to MainActivity. -->
         <activity
             android:name=".MainActivity"
+            tools:node="replace"
             android:configChanges="fontScale|locale|layoutDirection|orientation|screenSize|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
