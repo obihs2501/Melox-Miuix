@@ -1,0 +1,583 @@
+package com.melox.cloud.melox
+
+import com.melox.cloud.api.CloudAccountState
+import com.melox.cloud.api.CloudAuthRepository
+import com.melox.cloud.api.CloudError
+import com.melox.cloud.api.CloudException
+import com.melox.cloud.api.CloudMusicRepository
+import com.melox.cloud.api.CloudPage
+import com.melox.cloud.api.CloudPlaylist
+import com.melox.cloud.api.CloudTrack
+import com.melox.cloud.api.RecommendationType
+import com.melox.cloud.api.Recommendations
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/**
+ * UI-less NetEase Cloud Music repository.
+ *
+ * The supplied [NeteaseApi] owns transport details (including authentication and session
+ * revision validation). This class only builds official `/api/...` requests, parses the
+ * public payloads, and keeps account-scoped liked state race-safe.
+ */
+internal class Music(
+    private val api: NeteaseApi,
+    private val auth: CloudAuthRepository,
+    scope: CoroutineScope,
+) : CloudMusicRepository {
+    private val _likedIds = MutableStateFlow<Set<Long>>(emptySet())
+    override val likedIds: StateFlow<Set<Long>> = _likedIds.asStateFlow()
+
+    private val likesStateMutex = Mutex()
+    private val likesOpMutex = Mutex()
+    private var hasObservedAuth = false
+    private var observedKey: AccountKey? = null
+    private var loadedKey: AccountKey? = null
+
+    init {
+        scope.launch {
+            auth.state.collectLatest { state ->
+                val key = state.active?.let { AccountKey(it.id, state.revision) }
+                val shouldLoad = likesStateMutex.withLock {
+                    when {
+                        !hasObservedAuth -> {
+                            hasObservedAuth = true
+                            observedKey = key
+                            // An explicit refreshLikes() may have won the race with this collector.
+                            if (key != null && loadedKey == key) {
+                                false
+                            } else {
+                                loadedKey = null
+                                _likedIds.value = emptySet()
+                                key != null
+                            }
+                        }
+                        key != observedKey -> {
+                            observedKey = key
+                            loadedKey = null
+                            _likedIds.value = emptySet()
+                            key != null
+                        }
+                        else -> false
+                    }
+                }
+                if (shouldLoad && key != null) {
+                    try {
+                        loadLikes(key, force = false)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Background account linkage must never crash the host scope.
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun recommendations(): Recommendations {
+        val state = auth.state.value
+        val revision = state.revision
+        if (state.active != null) {
+            val response = api.call(
+                "/api/v3/discovery/recommend/songs",
+                linkedMapOf(
+                    "offset" to "0",
+                    "total" to "true",
+                    "limit" to DAILY_RECOMMEND_LIMIT.toString(),
+                ),
+                revision,
+            )
+            val data = response.optJSONObject("data")
+            val values = data?.optJSONArray("dailySongs")
+                ?: response.optJSONArray("recommend")
+                ?: JSONArray()
+            return Recommendations(
+                RecommendationType.Daily,
+                parseTracks(values).distinctBy(CloudTrack::id),
+            )
+        }
+
+        val response = api.call(
+            "/api/v1/discovery/new/songs",
+            linkedMapOf(
+                "areaId" to "7",
+                "total" to "true",
+            ),
+            revision,
+        )
+        val values = response.optJSONArray("data") ?: JSONArray()
+        return Recommendations(
+            RecommendationType.NewChineseSongs,
+            parseTracks(values).distinctBy(CloudTrack::id).take(GUEST_NEW_SONG_LIMIT),
+        )
+    }
+
+    override suspend fun search(query: String, offset: Int, limit: Int): CloudPage<CloudTrack> {
+        if (offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val keyword = query.trim()
+        if (keyword.isEmpty()) return CloudPage(emptyList(), null)
+
+        val revision = auth.state.value.revision
+        // The public web search route caps a page at 20 even when a larger limit is sent.
+        val pageSize = minOf(limit, SEARCH_PAGE_CAP)
+        val page = try {
+            webSearch(keyword, offset, pageSize, revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            if (error.error == CloudError.StaleSession) throw error
+            null
+        } catch (_: JSONException) {
+            null
+        } ?: mobileSearch(keyword, offset, pageSize, revision)
+
+        val tracks = ensureArtwork(page.items, revision)
+        return CloudPage(tracks, page.nextOffset)
+    }
+
+    override suspend fun playlists(offset: Int, limit: Int): CloudPage<CloudPlaylist> {
+        if (offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val state = auth.state.value
+        val account = state.active ?: throw CloudException(CloudError.LoginExpired)
+        val response = api.call(
+            "/api/user/playlist",
+            linkedMapOf(
+                "uid" to account.id.toString(),
+                "limit" to limit.toString(),
+                "offset" to offset.toString(),
+                "includeVideo" to "true",
+            ),
+            state.revision,
+        )
+        val rows = response.optJSONArray("playlist") ?: throw CloudException(CloudError.InvalidResponse)
+        val items = buildList {
+            val seen = mutableSetOf<Long>()
+            for (index in 0 until rows.length()) {
+                val value = rows.optJSONObject(index) ?: continue
+                val id = value.optLong("id", -1L)
+                if (id <= 0L || !seen.add(id)) continue
+                val cover = sequenceOf("coverImgUrl", "picUrl", "coverUrl")
+                    .mapNotNull { value.optCleanString(it) }
+                    .firstOrNull()
+                    ?.let(::secureUrl)
+                val liked = value.optInt("specialType", -1) == 5
+                add(
+                    CloudPlaylist(
+                        id = id,
+                        title = value.optCleanString("name") ?: "未命名歌单",
+                        cover = cover,
+                        count = value.optInt("trackCount", 0).coerceAtLeast(0),
+                        liked = liked,
+                    ),
+                )
+            }
+        }
+        val hasMore = when {
+            response.has("more") -> response.optBoolean("more", false)
+            response.has("hasMore") -> response.optBoolean("hasMore", false)
+            else -> rows.length() >= limit
+        } && items.isNotEmpty()
+        val next = if (hasMore) nextOffset(offset, rows.length().coerceAtLeast(1)) else null
+        return CloudPage(items, next)
+    }
+
+    override suspend fun playlist(id: Long, offset: Int, limit: Int): CloudPage<CloudTrack> {
+        if (id <= 0L || offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val revision = auth.state.value.revision
+        val response = api.call(
+            "/api/v6/playlist/detail",
+            linkedMapOf(
+                "id" to id.toString(),
+                "n" to "1000",
+                "s" to "8",
+            ),
+            revision,
+        )
+        val playlist = response.optJSONObject("playlist")
+            ?: throw CloudException(CloudError.InvalidResponse)
+        val embeddedRows = playlist.optJSONArray("tracks")
+        val embedded = LinkedHashMap<Long, CloudTrack>()
+        if (embeddedRows != null) {
+            for (index in 0 until embeddedRows.length()) {
+                parseTrack(embeddedRows.optJSONObject(index))?.let { embedded[it.id] = it }
+            }
+        }
+        val trackIds = playlist.optJSONArray("trackIds")
+        val desiredIds = buildList {
+            if (trackIds != null) {
+                for (index in 0 until trackIds.length()) {
+                    trackIdOf(trackIds.opt(index))?.let(::add)
+                }
+            }
+            if (isEmpty() && embeddedRows != null) {
+                for (index in 0 until embeddedRows.length()) {
+                    val value = embeddedRows.optJSONObject(index) ?: continue
+                    val trackId = value.optLong("id", -1L)
+                    if (trackId > 0L) add(trackId)
+                }
+            }
+        }
+        if (offset >= desiredIds.size) return CloudPage(emptyList(), null)
+
+        val end = minOf(desiredIds.size.toLong(), offset.toLong() + limit.toLong()).toInt()
+        val pageIds = desiredIds.subList(offset, end)
+        val missing = pageIds.asSequence().filterNot(embedded::containsKey).distinct().toList()
+        val fetched = if (missing.isEmpty()) emptyList() else songDetails(missing, revision)
+        val byId = LinkedHashMap(embedded)
+        fetched.forEach { byId[it.id] = it }
+        val tracks = pageIds.mapNotNull(byId::get)
+        val next = if (end < desiredIds.size) end else null
+        return CloudPage(tracks, next)
+    }
+
+    override suspend fun refreshLikes() {
+        val state = auth.state.value
+        val key = state.active?.let { AccountKey(it.id, state.revision) }
+        if (key == null) {
+            likesStateMutex.withLock {
+                if (currentKey() == null) {
+                    _likedIds.value = emptySet()
+                    loadedKey = null
+                }
+            }
+            return
+        }
+        loadLikes(key, force = true)
+    }
+
+    override suspend fun setLiked(trackId: Long, liked: Boolean, revision: Long) {
+        if (trackId <= 0L) throw CloudException(CloudError.InvalidInput)
+        val before = auth.state.value
+        val account = before.active ?: throw CloudException(CloudError.LoginExpired)
+        if (before.revision != revision) throw CloudException(CloudError.StaleSession)
+
+        likesOpMutex.withLock {
+            val current = auth.state.value
+            val active = current.active ?: throw CloudException(CloudError.LoginExpired)
+            if (active.id != account.id || current.revision != revision) {
+                throw CloudException(CloudError.StaleSession)
+            }
+            api.call(
+                "/api/song/like",
+                linkedMapOf(
+                    "trackId" to trackId.toString(),
+                    "like" to if (liked) "true" else "false",
+                    "time" to "3",
+                    "checkToken" to "",
+                ),
+                revision,
+            )
+            val after = auth.state.value
+            val afterActive = after.active ?: throw CloudException(CloudError.LoginExpired)
+            if (afterActive.id != active.id || after.revision != revision) {
+                throw CloudException(CloudError.StaleSession)
+            }
+            likesStateMutex.withLock {
+                val now = auth.state.value
+                val nowActive = now.active ?: throw CloudException(CloudError.LoginExpired)
+                if (nowActive.id != active.id || now.revision != revision) {
+                    throw CloudException(CloudError.StaleSession)
+                }
+                _likedIds.value = if (liked) {
+                    _likedIds.value + trackId
+                } else {
+                    _likedIds.value - trackId
+                }
+            }
+        }
+    }
+
+    private suspend fun loadLikes(key: AccountKey, force: Boolean) {
+        likesOpMutex.withLock {
+            if (currentKey() != key) throw CloudException(CloudError.StaleSession)
+            if (!force) {
+                val alreadyLoaded = likesStateMutex.withLock { loadedKey == key }
+                if (alreadyLoaded) return
+            }
+            val ids = fetchLikedIds(key)
+            likesStateMutex.withLock {
+                if (currentKey() != key) throw CloudException(CloudError.StaleSession)
+                _likedIds.value = ids
+                loadedKey = key
+            }
+        }
+    }
+
+    private suspend fun fetchLikedIds(key: AccountKey): Set<Long> {
+        val ids = LinkedHashSet<Long>()
+        var checkPoint: String? = null
+        var page = 0
+        while (true) {
+            val params = linkedMapOf("uid" to key.accountId.toString())
+            checkPoint?.let { params["checkPoint"] = it }
+            val response = api.call("/api/song/like/get", params, key.revision)
+            val values = response.optJSONArray("ids")
+                ?: response.optJSONObject("data")?.optJSONArray("ids")
+                ?: throw CloudException(CloudError.InvalidResponse)
+            for (index in 0 until values.length()) {
+                val id = when (val raw = values.opt(index)) {
+                    is Number -> raw.toLong()
+                    is String -> raw.toLongOrNull()
+                    else -> null
+                }
+                if (id != null && id > 0L) ids.add(id)
+            }
+            page++
+            val hasMore = response.optInt("hasMore", -1) == 1 || response.optBoolean("hasMore", false)
+            val next = response.optString("checkPoint").takeIf(String::isNotBlank)
+            if (!hasMore || next == null || next == checkPoint || page >= LIKED_IDS_MAX_PAGES) break
+            checkPoint = next
+        }
+        return ids
+    }
+
+    private suspend fun webSearch(
+        keyword: String,
+        offset: Int,
+        pageSize: Int,
+        revision: Long,
+    ): CloudPage<CloudTrack> {
+        val response = api.call(
+            "/api/search/get/web",
+            linkedMapOf(
+                "s" to keyword,
+                "type" to "1",
+                "limit" to pageSize.toString(),
+                "offset" to offset.toString(),
+            ),
+            revision,
+        )
+        if (response.optInt("code", 200) != 200) throw CloudException(CloudError.InvalidResponse)
+        val result = response.optJSONObject("result") ?: throw CloudException(CloudError.InvalidResponse)
+        val total = result.optLong("songCount", -1L).takeIf { it >= 0L }
+        val rows = result.optJSONArray("songs")
+        if (rows == null && total != 0L) throw CloudException(CloudError.InvalidResponse)
+        val tracks = parseTracks(rows).distinctBy(CloudTrack::id)
+        if (tracks.isEmpty() && (rows?.length() ?: 0) > 0) {
+            throw CloudException(CloudError.InvalidResponse)
+        }
+        val end = offset.toLong() + pageSize
+        val hasMore = tracks.isNotEmpty() && (
+            total?.let { end < it } ?: (tracks.size >= pageSize)
+            )
+        val next = if (hasMore) nextOffset(offset, pageSize) else null
+        return CloudPage(tracks, next)
+    }
+
+    private suspend fun mobileSearch(
+        keyword: String,
+        offset: Int,
+        pageSize: Int,
+        revision: Long,
+    ): CloudPage<CloudTrack> {
+        val response = api.call(
+            "/api/search/song/list/page",
+            linkedMapOf(
+                "keyword" to keyword,
+                "needCorrect" to "1",
+                "channel" to "typing",
+                "limit" to pageSize.toString(),
+                "offset" to offset.toString(),
+                "scene" to "normal",
+                "total" to if (offset == 0) "true" else "false",
+            ),
+            revision,
+        )
+        if (response.optInt("code", 200) != 200) throw CloudException(CloudError.InvalidResponse)
+        val data = response.optJSONObject("data") ?: throw CloudException(CloudError.InvalidResponse)
+        val resources = data.optJSONArray("resources") ?: JSONArray()
+        val tracks = buildList {
+            for (index in 0 until resources.length()) {
+                val simple = resources.optJSONObject(index)
+                    ?.optJSONObject("baseInfo")
+                    ?.optJSONObject("simpleSongData") ?: continue
+                parseTrack(simple)?.let(::add)
+            }
+        }.distinctBy(CloudTrack::id)
+        val total = data.optLong("totalCount", -1L).takeIf { it >= 0L }
+        val hasMoreByCount = total?.let { offset.toLong() + pageSize < it }
+            ?: (resources.length() >= pageSize)
+        val hasMore = resources.length() > 0 && data.optBoolean("hasMore", hasMoreByCount)
+        val next = if (hasMore) nextOffset(offset, pageSize) else null
+        return CloudPage(tracks, next)
+    }
+
+    private suspend fun ensureArtwork(tracks: List<CloudTrack>, revision: Long): List<CloudTrack> {
+        val missingIds = tracks.asSequence()
+            .filter { it.artwork.isNullOrBlank() }
+            .map(CloudTrack::id)
+            .filter { it > 0L }
+            .distinct()
+            .toList()
+        if (missingIds.isEmpty()) return tracks
+        val artworkById = try {
+            fetchArtwork(missingIds, revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return tracks
+        }
+        if (artworkById.isEmpty()) return tracks
+        return tracks.map { track ->
+            if (!track.artwork.isNullOrBlank()) {
+                track
+            } else {
+                artworkById[track.id]?.let { artwork -> track.copy(artwork = artwork) } ?: track
+            }
+        }
+    }
+
+    private suspend fun fetchArtwork(ids: List<Long>, revision: Long): Map<Long, String> {
+        val artwork = LinkedHashMap<Long, String>()
+        for (chunk in ids.chunked(SONG_DETAIL_PAGE_SIZE)) {
+            val descriptors = JSONArray().apply {
+                chunk.forEach { put(JSONObject().put("id", it)) }
+            }
+            val response = api.call(
+                "/api/v3/song/detail",
+                linkedMapOf("c" to descriptors.toString()),
+                revision,
+            )
+            val songs = response.optJSONArray("songs") ?: continue
+            for (index in 0 until songs.length()) {
+                val song = songs.optJSONObject(index) ?: continue
+                val id = song.optLong("id", -1L)
+                if (id <= 0L) continue
+                val album = song.optJSONObject("al") ?: song.optJSONObject("album")
+                artworkFromAlbum(album)?.let { artwork[id] = it }
+            }
+        }
+        return artwork
+    }
+
+    private suspend fun songDetails(ids: List<Long>, revision: Long): List<CloudTrack> {
+        if (ids.isEmpty()) return emptyList()
+        if (ids.size > SONG_DETAIL_PAGE_SIZE) {
+            return ids.chunked(SONG_DETAIL_PAGE_SIZE).flatMap { songDetails(it, revision) }
+        }
+        val descriptors = JSONArray().apply {
+            ids.forEach { put(JSONObject().put("id", it)) }
+        }
+        val response = api.call(
+            "/api/v3/song/detail",
+            linkedMapOf("c" to descriptors.toString()),
+            revision,
+        )
+        val songs = response.optJSONArray("songs") ?: JSONArray()
+        if (isTruncatedSongDetailResponse(requested = ids.size, returned = songs.length())) {
+            val midpoint = ids.size / 2
+            return songDetails(ids.take(midpoint), revision) +
+                songDetails(ids.drop(midpoint), revision)
+        }
+        return buildList {
+            for (index in 0 until songs.length()) {
+                parseTrack(songs.optJSONObject(index))?.let(::add)
+            }
+        }
+    }
+
+    private fun parseTracks(values: JSONArray?): List<CloudTrack> {
+        if (values == null) return emptyList()
+        return buildList {
+            for (index in 0 until values.length()) {
+                parseTrack(values.optJSONObject(index))?.let(::add)
+            }
+        }
+    }
+
+    private fun parseTrack(value: JSONObject?): CloudTrack? {
+        value ?: return null
+        val id = value.optLong("id", -1L)
+        if (id <= 0L) return null
+
+        val artistsJson = value.optJSONArray("ar") ?: value.optJSONArray("artists") ?: JSONArray()
+        val artists = mutableListOf<String>()
+        val artistIds = mutableListOf<Long>()
+        for (index in 0 until artistsJson.length()) {
+            val artist = artistsJson.optJSONObject(index) ?: continue
+            artist.optCleanString("name")?.let(artists::add)
+            artist.optLong("id", -1L).takeIf { it > 0L }?.let(artistIds::add)
+        }
+
+        val album = value.optJSONObject("al") ?: value.optJSONObject("album")
+        val duration = value.optLong("dt", value.optLong("duration", 0L)).coerceAtLeast(0L)
+        return CloudTrack(
+            id = id,
+            title = value.optCleanString("name") ?: "未知歌曲",
+            artists = artists.ifEmpty { listOf("未知歌手") },
+            album = album?.optCleanString("name").orEmpty(),
+            durationMs = duration,
+            artwork = artworkFromAlbum(album),
+            albumId = album?.optLong("id", -1L)?.takeIf { it > 0L },
+            artistIds = artistIds,
+        )
+    }
+
+    private fun artworkFromAlbum(album: JSONObject?): String? {
+        album ?: return null
+        return sequenceOf("picUrl", "blurPicUrl")
+            .mapNotNull { album.optCleanString(it) }
+            .firstOrNull()
+            ?.let(::secureUrl)
+    }
+
+    private fun currentKey(): AccountKey? {
+        val state: CloudAccountState = auth.state.value
+        return state.active?.let { AccountKey(it.id, state.revision) }
+    }
+
+    private fun trackIdOf(value: Any?): Long? = when (value) {
+        is JSONObject -> value.optLong("id", -1L).takeIf { it > 0L }
+        is Number -> value.toLong().takeIf { it > 0L }
+        is String -> value.toLongOrNull()?.takeIf { it > 0L }
+        else -> null
+    }
+
+    private data class AccountKey(val accountId: Long, val revision: Long)
+
+    private companion object {
+        const val SEARCH_PAGE_CAP = 20
+        const val GUEST_NEW_SONG_LIMIT = 30
+        const val DAILY_RECOMMEND_LIMIT = 100
+        const val SONG_DETAIL_PAGE_SIZE = 100
+        const val SONG_DETAIL_RESPONSE_CAP = 100
+        const val LIKED_IDS_MAX_PAGES = 200
+
+        fun isTruncatedSongDetailResponse(
+            requested: Int,
+            returned: Int,
+            cap: Int = SONG_DETAIL_RESPONSE_CAP,
+        ): Boolean = requested > 1 && returned >= cap && returned < requested
+
+        fun nextOffset(offset: Int, step: Int): Int? {
+            val next = offset.toLong() + step.toLong()
+            return if (next >= 0L && next <= Int.MAX_VALUE) next.toInt() else null
+        }
+    }
+}
+
+private fun JSONObject.optCleanString(key: String): String? =
+    if (!has(key) || isNull(key)) {
+        null
+    } else {
+        optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
+    }
+
+private fun secureUrl(url: String): String {
+    val value = url.trim()
+    return if (value.startsWith("http://", ignoreCase = true)) {
+        "https://${value.substringAfter("://")}"
+    } else {
+        value
+    }
+}

@@ -228,6 +228,8 @@ configurations.configureEach {
 }
 
 dependencies {
+    implementation(project(":cloud-api"))
+    implementation(project(":cloud-melox")) // Only MeloxApplication constructs the provider.
     implementation(files("libs/media3-decoder-ffmpeg-1.12.0-rc01-ffmpeg9.1-arm64-v8a.aar"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.appcompat)

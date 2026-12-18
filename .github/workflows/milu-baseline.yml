@@ -55,8 +55,14 @@ jobs:
               print('Selected', coordinate)
           PY
           python3 -I tools/verify_milu.py merged --dependencies "$RUNNER_TEMP/exoplayer.txt" | tee -a "$RUNNER_TEMP/fingerprint.txt"
+      - name: Verify headless dependency trees
+        run: |
+          for module in cloud-api cloud-melox; do
+            ./gradlew ":$module:dependencies" --configuration debugRuntimeClasspath --console=plain --max-workers=2 > "$RUNNER_TEMP/$module.txt"
+            python3 -I tools/verify_milu.py headless --dependencies "$RUNNER_TEMP/$module.txt" | tee -a "$RUNNER_TEMP/fingerprint.txt"
+          done
       - name: Run JVM tests and build arm64 debug
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --max-workers=2 --stacktrace
+        run: ./gradlew :cloud-api:testDebugUnitTest :cloud-melox:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug --max-workers=2 --stacktrace
       - name: Check packaged manifest, ABI and signing certificate
         run: |
           apk="app/build/outputs/milu/$APK_NAME.apk"

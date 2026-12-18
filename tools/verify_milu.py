@@ -122,10 +122,20 @@ def apk(file, printed_manifest):
         check(fields.get(field) == expected, f'BuildConfig mismatch: {field}')
     print(branch, sha, fields['BUILD_TIME'], fields['BUILD_TYPE'], fields['VERSION_NAME'], 'arm64-v8a')
     print('APK SHA-256', hashlib.sha256(file.read_bytes()).hexdigest(), file.name)
-    results = [ET.parse(path).getroot() for path in (BUILD / 'test-results/testDebugUnitTest').glob('TEST-*.xml')]
-    check(results, 'Missing unit test reports')
-    print('JUnit', {key: sum(int(suite.get(key, '0')) for suite in results)
-                    for key in ('tests', 'skipped', 'failures', 'errors')})
+    for module in ('app', 'cloud-melox'):
+        folder = Path(module) / 'build/test-results/testDebugUnitTest'
+        results = [ET.parse(path).getroot() for path in folder.glob('TEST-*.xml')]
+        check(results, f'Missing unit test reports for {module}')
+        print('JUnit', module, {key: sum(int(suite.get(key, '0')) for suite in results)
+                               for key in ('tests', 'skipped', 'failures', 'errors')})
+
+
+def headless(dependencies):
+    report = dependencies.read_text(encoding='utf-8')
+    check('debugRuntimeClasspath' in report and 'FAILED' not in report, 'Incomplete dependency report')
+    check(not re.search(r'androidx\.(compose|activity|fragment|appcompat)|top\.yukonga\.miuix', report),
+          f'UI dependency in {dependencies.stem}')
+    print('No UI dependencies:', dependencies.stem)
 
 
 if __name__ == '__main__':
@@ -133,6 +143,7 @@ if __name__ == '__main__':
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('source').add_argument('--tree', default='HEAD')
     commands.add_parser('merged').add_argument('--dependencies', type=Path, required=True)
+    commands.add_parser('headless').add_argument('--dependencies', type=Path, required=True)
     packaged = commands.add_parser('apk')
     packaged.add_argument('--file', type=Path, required=True)
     packaged.add_argument('--manifest', type=Path, required=True)
@@ -141,5 +152,7 @@ if __name__ == '__main__':
         source(args.tree)
     elif args.command == 'merged':
         merged(args.dependencies)
+    elif args.command == 'headless':
+        headless(args.dependencies)
     else:
         apk(args.file, args.manifest)

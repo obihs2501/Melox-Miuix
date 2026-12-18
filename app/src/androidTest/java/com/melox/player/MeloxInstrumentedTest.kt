@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MeloxInstrumentedTest {
     @Test
-    fun packageIsOfflineAndUsesExpectedApplicationId() {
+    fun packageHasCloudAccessAndUsesExpectedApplicationId() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val packageInfo = context.packageManager.getPackageInfo(
             context.packageName,
@@ -29,10 +29,8 @@ class MeloxInstrumentedTest {
         )
 
         assertEquals(BuildConfig.APPLICATION_ID, context.packageName)
-        assertFalse(
-            packageInfo.requestedPermissions
-                .orEmpty()
-                .contains(Manifest.permission.INTERNET),
+        org.junit.Assert.assertTrue(
+            packageInfo.requestedPermissions.orEmpty().contains(Manifest.permission.INTERNET),
         )
         assertFalse(
             packageInfo.requestedPermissions

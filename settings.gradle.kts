@@ -53,4 +53,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Melox"
-include(":app")
+include(":app", ":cloud-api", ":cloud-melox")

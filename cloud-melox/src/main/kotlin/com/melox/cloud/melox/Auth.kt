@@ -1,0 +1,109 @@
+package com.melox.cloud.melox
+
+import com.melox.cloud.api.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal class Auth(private val sessions: Sessions, private val transport: Transport) : CloudAuthRepository {
+    override val state = sessions.state
+    private val authLock = Mutex()
+    private var smsCookie = ""
+    private var lastSent: Long? = null
+    private var pending: QrChallenge? = null
+    private var qrCookie = ""
+    private var qrRevision = -1L
+
+    private fun validatePhone(phone: String) {
+        if (!Regex("1[3-9][0-9]{9}").matches(phone)) throw CloudException(CloudError.InvalidInput)
+    }
+
+    override suspend fun sendCode(phone: String) = authLock.withLock {
+        validatePhone(phone)
+        if (lastSent?.let { System.nanoTime() - it < 60_000_000_000L } == true) throw CloudException(CloudError.RateLimited)
+        val revision = state.value.revision
+        val reply = transport.post("/api/sms/captcha/sent", mapOf("cellphone" to phone, "ctcode" to "86"), "")
+        sessions.checkRevision(revision)
+        reply.body.checked()
+        smsCookie = reply.cookie
+        lastSent = System.nanoTime()
+    }
+
+    override suspend fun login(phone: String, code: String) = authLock.withLock {
+        validatePhone(phone)
+        if (!Regex("[0-9]{4,6}").matches(code)) throw CloudException(CloudError.InvalidInput)
+        val revision = state.value.revision
+        val reply = transport.post("/api/w/login/cellphone", mapOf("phone" to phone, "countrycode" to "86",
+            "captcha" to code, "remember" to "true", "type" to "1"), smsCookie)
+        reply.body.checked()
+        accept(reply.cookie, revision)
+        smsCookie = ""
+    }
+
+    override suspend fun createQr() = authLock.withLock {
+        val revision = state.value.revision
+        val reply = transport.post("/api/login/qrcode/unikey", mapOf("type" to "1"), "")
+        sessions.checkRevision(revision)
+        val key = reply.body.checked().optString("unikey")
+        if (!key.matches(Regex("[a-zA-Z0-9_-]+"))) throw CloudException(CloudError.InvalidResponse)
+        qrCookie = reply.cookie
+        qrRevision = revision
+        QrChallenge(key, "https://music.163.com/login?codekey=$key").also { pending = it }
+    }
+
+    override suspend fun pollQr(challenge: QrChallenge) = authLock.withLock {
+        if (pending !== challenge || state.value.revision != qrRevision) return@withLock QrStatus.Expired
+        val reply = transport.post("/api/login/qrcode/client/login", mapOf("key" to challenge.key, "type" to "1"), qrCookie)
+        sessions.checkRevision(qrRevision)
+        qrCookie = reply.cookie
+        when (reply.body.optInt("code")) {
+            800 -> QrStatus.Expired.also { pending = null; qrCookie = "" }
+            801 -> QrStatus.WaitingForScan
+            802 -> QrStatus.WaitingForConfirmation
+            803 -> {
+                accept(qrCookie, qrRevision)
+                pending = null
+                qrCookie = ""
+                QrStatus.Success
+            }
+            else -> throw CloudException(CloudError.InvalidResponse)
+        }
+    }
+
+    override suspend fun authorizeWeb(cookie: String) = accept(cookie, state.value.revision)
+
+    private suspend fun accept(candidate: String, revision: Long) {
+        val cookie = candidate.normalized()
+        if ("MUSIC_U" !in sessionFields(cookie)) throw CloudException(CloudError.VerificationFailed)
+        val account = profile(cookie)
+        sessions.update(revision) { old -> listOf(Session(account, cookie)) + old.filterNot { it.account.id == account.id } }
+    }
+
+    private suspend fun profile(cookie: String): CloudAccount {
+        val response = transport.post("/api/w/nuser/account/get", emptyMap(), cookie).body.checked()
+        val user = response.optJSONObject("profile") ?: throw CloudException(CloudError.LoginExpired)
+        val id = user.optLong("userId")
+        if (id <= 0) throw CloudException(CloudError.InvalidResponse)
+        return CloudAccount(id, user.optString("nickname"), user.optString("avatarUrl").takeIf { it.startsWith("https://") })
+    }
+
+    override suspend fun switchAccount(accountId: Long) {
+        val snapshot = state.value
+        if (snapshot.active?.id == accountId) return
+        sessions.update(snapshot.revision) { old ->
+            val target = old.firstOrNull { it.account.id == accountId } ?: throw CloudException(CloudError.InvalidInput)
+            listOf(target) + old.filterNot { it === target }
+        }
+    }
+
+    override suspend fun logout() {
+        val revision = state.value.revision
+        sessions.update(revision) { it.drop(1) }
+        authLock.withLock {
+            if (state.value.revision == revision + 1) {
+                pending = null
+                qrCookie = ""
+                smsCookie = ""
+            }
+        }
+    }
+}
