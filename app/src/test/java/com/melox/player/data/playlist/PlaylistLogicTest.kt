@@ -1,5 +1,8 @@
 package com.melox.player.data.playlist
 
+import com.melox.cloud.api.CloudTrack
+import com.melox.player.cloud.toMusicTrack
+
 import com.melox.player.model.LocalPlaylist
 import com.melox.player.model.MusicTrack
 import com.melox.player.model.PlaylistTrackEntry
@@ -432,7 +435,7 @@ class PlaylistLogicTest {
 
     @Test
     fun cloudTrackSurvivesSnapshotRoundTripAndRestoresAsAvailable() {
-        val cloudSnapshot = track(-42L, "Saved cloud song", "melox://song/42")
+        val cloudSnapshot = CloudTrack(42L, "Saved cloud song", listOf("Artist"), "Album", 42_000L).toMusicTrack()
         val playlist = playlist(entries = listOf(entry("cloud", cloudSnapshot)))
         val bytes = ByteArrayOutputStream().also { output ->
             PlaylistSnapshotCodec.write(output, listOf(playlist))
