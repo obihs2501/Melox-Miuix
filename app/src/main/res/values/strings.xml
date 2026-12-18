@@ -564,7 +564,7 @@
     <string name="about_credit_inefy_title">觅律 · Inefy-03/Melox</string>
     <string name="about_credit_inefy_summary">Upstream base @ fae1eb2</string>
     <string name="about_credit_melox_third_title">弥乐 · MeloX-Third/MeloX-Android</string>
-    <string name="about_credit_melox_third_summary">Business reference only at this stage</string>
+    <string name="about_credit_melox_third_summary">Source for NetEase Cloud Music account, search, playback and lyrics integration</string>
     <string name="sponsor_code_description">Sponsorship code</string>
     <string name="playlist_move_earlier">Move earlier</string>
     <string name="playlist_move_later">Move later</string>

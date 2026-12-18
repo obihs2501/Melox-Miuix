@@ -265,8 +265,9 @@ internal fun rememberCloudSearchState(
     }
     val authState by cloud.auth.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val holder = remember(cloud) { CloudSearchStateHolder(cloud.music, scope) }
+    val holder = remember(cloud, authState.revision) { CloudSearchStateHolder(cloud.music, scope) }
     LaunchedEffect(query, authState.revision, authState.active?.id) {
+        kotlinx.coroutines.delay(300)
         holder.search(query, authState.revision)
     }
     DisposableEffect(holder) {

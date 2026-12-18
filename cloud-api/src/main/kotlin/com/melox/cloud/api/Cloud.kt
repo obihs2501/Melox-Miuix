@@ -40,6 +40,8 @@ data class Recommendations(val type: RecommendationType, val tracks: List<CloudT
 
 interface CloudMusicRepository {
     val likedIds: StateFlow<Set<Long>>
+    val likesRevision: StateFlow<Long?>
+    suspend fun trackDetails(id: Long): CloudTrack?
     suspend fun recommendations(): Recommendations
     suspend fun search(query: String, offset: Int = 0, limit: Int = 30): CloudPage<CloudTrack>
     suspend fun playlists(offset: Int = 0, limit: Int = 30): CloudPage<CloudPlaylist>

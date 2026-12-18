@@ -209,6 +209,7 @@ import com.melox.player.ui.screen.playback.rememberImmersiveArtworkBackdrops
 import com.melox.player.ui.screen.playlist.PlaylistDetailScreen
 import com.melox.player.ui.screen.playlist.CloudPlaylistDetailScreen
 import com.melox.player.data.playlist.cloudPlaylistIdOrNull
+import com.melox.player.cloud.cloudTrackOrNull
 import com.melox.player.ui.screen.playlist.PlaylistLibraryScreen
 import com.melox.player.ui.screen.settings.SettingsScreen
 import com.melox.player.ui.screen.settings.ScanMusicScreen
@@ -2961,7 +2962,9 @@ fun MeloxApp(
                             artworkState = artworkState,
                             onArtworkDisplaySizeChanged = { artworkDisplaySizePx = it },
                             coverShape = settings.coverShape,
-                            tracks = uiState.tracks,
+                            tracks = remember(compactPlayback.currentItem, uiState.tracks) {
+                                compactPlayback.currentItem?.cloudTrackOrNull()?.let(::listOf) ?: uiState.tracks
+                            },
                             artistGroups = uiState.artists,
                             playbackBackgroundStyle =
                                 settings.playbackBackgroundStyle,

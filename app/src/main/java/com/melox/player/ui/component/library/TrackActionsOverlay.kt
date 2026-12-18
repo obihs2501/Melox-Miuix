@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.melox.player.R
+import com.melox.player.cloud.cloudSongId
 import com.melox.player.data.library.ArtistGroup
 import com.melox.player.data.library.artistGroupKey
 import com.melox.player.data.library.displayArtistName
@@ -85,6 +86,10 @@ fun TrackActionsOverlay(
     showSaltAudioAnalyzer: Boolean,
 ) {
     val context = LocalContext.current
+    if (track?.contentUri?.cloudSongId() != null) {
+        com.melox.player.ui.screen.playlist.CloudTrackActionsOverlay(track, onDismiss, onAddToQueue, onAddToPlaylist)
+        return
+    }
     val mutations = LocalTrackMutationActions.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnExternalEditReturned by rememberUpdatedState(onExternalEditReturned)

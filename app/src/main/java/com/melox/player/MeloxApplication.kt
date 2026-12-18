@@ -21,6 +21,15 @@ class MeloxApplication : Application() {
         com.melox.cloud.melox.createCloudServices(this)
     }
     internal val cloudLoginRequest = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+    internal val cloudLikes by lazy {
+        com.melox.player.cloud.CloudLikes(
+            cloud.auth.state, cloud.music, kotlinx.coroutines.MainScope(),
+            onFailure = { _, signIn ->
+                val message = if (signIn) R.string.cloud_like_sign_in else R.string.cloud_like_failed
+                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
     internal val listeningStatistics by lazy { ListeningStatisticsStore(this) }
     internal val playlistRepository by lazy { PlaylistRepository(this) }
     internal val lyricsRepository by lazy { LyricsRepository(this) }

@@ -153,6 +153,8 @@ class CloudHomeRecommendationsTest {
 
 private class FakeCloudMusicRepository : CloudMusicRepository {
     override val likedIds: StateFlow<Set<Long>> = MutableStateFlow(emptySet())
+    override val likesRevision = MutableStateFlow<Long?>(null)
+    override suspend fun trackDetails(id: Long): CloudTrack? = null
 
     var recommendationCalls = 0
 

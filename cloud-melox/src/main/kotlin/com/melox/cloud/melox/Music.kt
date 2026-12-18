@@ -37,6 +37,13 @@ internal class Music(
 ) : CloudMusicRepository {
     private val _likedIds = MutableStateFlow<Set<Long>>(emptySet())
     override val likedIds: StateFlow<Set<Long>> = _likedIds.asStateFlow()
+    private val _likesRevision = MutableStateFlow<Long?>(null)
+    override val likesRevision = _likesRevision.asStateFlow()
+
+    override suspend fun trackDetails(id: Long): CloudTrack? {
+        if (id <= 0) return null
+        return songDetails(listOf(id), auth.state.value.revision).firstOrNull { it.id == id }
+    }
 
     private val likesStateMutex = Mutex()
     private val likesOpMutex = Mutex()
@@ -308,6 +315,7 @@ internal class Music(
             likesStateMutex.withLock {
                 if (currentKey() != key) throw CloudException(CloudError.StaleSession)
                 _likedIds.value = ids
+                _likesRevision.value = key.revision
                 loadedKey = key
             }
         }

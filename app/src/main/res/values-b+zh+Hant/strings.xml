@@ -544,7 +544,7 @@
     <string name="about_credit_inefy_title">覓律 · Inefy-03/Melox</string>
     <string name="about_credit_inefy_summary">上游基礎版本 @ fae1eb2</string>
     <string name="about_credit_melox_third_title">彌樂 · MeloX-Third/MeloX-Android</string>
-    <string name="about_credit_melox_third_summary">本階段僅業務參考</string>
+    <string name="about_credit_melox_third_summary">網易雲音樂帳號、搜尋、播放解析及歌詞功能來源</string>
     <string name="sponsor_code_description">贊助碼</string>
     <string name="playlist_move_earlier">向前移動</string>
     <string name="playlist_move_later">向後移動</string>

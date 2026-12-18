@@ -15,6 +15,11 @@ internal fun CloudTrack.toMusicTrack(): MusicTrack {
     )
 }
 
+internal fun com.melox.player.model.PlaybackQueueItem.cloudTrackOrNull(): MusicTrack? {
+    val id = contentUri.cloudSongId() ?: return null
+    return CloudTrack(id, title, listOfNotNull(artist), album.orEmpty(), durationMs).toMusicTrack()
+}
+
 internal enum class FailureAction { Skip, Stop, Retry, SignIn }
 
 internal class CloudFailureCounter {

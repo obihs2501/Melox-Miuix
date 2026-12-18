@@ -169,6 +169,8 @@ class PlaybackService : MediaSessionService() {
     private var autoPlayOnStart = false
     private var showNotificationPlaybackModeButton = true
     private var showNotificationCloseButton = true
+    private val cloudLikes by lazy { (application as MeloxApplication).cloudLikes }
+    private val cloudLikeCommand = SessionCommand(ACTION_CLOUD_LIKE, Bundle.EMPTY)
     private val cyclePlaybackModeCommand = SessionCommand(ACTION_CYCLE_PLAYBACK_MODE, Bundle.EMPTY)
     private val closeApplicationCommand = SessionCommand(ACTION_CLOSE_APPLICATION_COMMAND, Bundle.EMPTY)
     private val pauseFadeCommand = SessionCommand(ACTION_SET_PAUSE_FADE, Bundle.EMPTY)
@@ -258,7 +260,7 @@ class PlaybackService : MediaSessionService() {
                 (!snapshotRestorePending && player.mediaItemCount == 0)
             ) playbackAudioFocus.onUserPause()
             sleepTimer.onPlayerEvents(player)
-            if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) {
+            if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                 refreshMediaButtonPreferences(player.currentPlaybackMode())
             }
             if (events.contains(Player.EVENT_TIMELINE_CHANGED) ||
@@ -367,6 +369,7 @@ class PlaybackService : MediaSessionService() {
                     }).buildUpon().apply {
                         if (controller.isTrusted) {
                             add(cyclePlaybackModeCommand)
+                            add(cloudLikeCommand)
                             add(closeApplicationCommand)
                             add(SessionCommand(ACTION_REMOVE_QUEUE_CONTENT_URIS, Bundle.EMPTY))
                             add(pauseFadeCommand)
@@ -408,6 +411,16 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
                 Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
+            ACTION_CLOUD_LIKE -> {
+                val id = session.player.currentMediaItem?.toPlaybackQueueItem()?.contentUri?.cloudSongId()
+                if (id != null && controller.isTrusted && !isClosing) {
+                    cloudLikes.toggle(id)
+                    Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                } else {
+                    Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE))
+                }
             }
 
             ACTION_CYCLE_PLAYBACK_MODE -> {
@@ -623,6 +636,15 @@ class PlaybackService : MediaSessionService() {
             .setCallback(mediaSessionCallback)
             .setMediaButtonPreferences(mediaButtonPreferences(player.currentPlaybackMode()))
             .build()
+        serviceScope.launch {
+            cloudLikes.changes.collect {
+                activePlayer?.let { current ->
+                    if (current.currentMediaItem?.toPlaybackQueueItem()?.contentUri?.cloudSongId() != null) {
+                        refreshMediaButtonPreferences(current.currentPlaybackMode())
+                    }
+                }
+            }
+        }
         trackTransitions.configure(startupSettings.trackTransition)
         serviceScope.launch {
             settingsRepository.settings.map { it.trackTransition }.distinctUntilChanged()
@@ -939,6 +961,8 @@ class PlaybackService : MediaSessionService() {
         }
         activePlayer = incoming
         setSessionPlaybackPlayer(incoming)
+        refreshMediaButtonPreferences(incoming.currentPlaybackMode())
+        if (incoming.isPlaying) failureCounter.reset()
         setFloatOutputActive(deckFloatOutputs[incoming] == true)
         updateAudioEffectSession(incoming.audioSessionId)
         desktopLyrics.updatePlayer(incoming)
@@ -979,6 +1003,7 @@ class PlaybackService : MediaSessionService() {
         listeningTransition = false
         activePlayer = nextPlayer
         setSessionPlaybackPlayer(nextPlayer)
+        refreshMediaButtonPreferences(nextPlayer.currentPlaybackMode())
         desktopLyrics.updatePlayer(nextPlayer)
         highPrecisionOutput = enabled
         setFloatOutputActive(false)
@@ -1399,7 +1424,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun mediaButtonPreferences(mode: PlaybackMode): List<CommandButton> = buildList {
-        if (showNotificationPlaybackModeButton) {
+        val cloudId = activePlayer?.currentMediaItem?.toPlaybackQueueItem()?.contentUri?.cloudSongId()
+        if (cloudId != null || showNotificationPlaybackModeButton) {
             add(
                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                     .setSessionCommand(cyclePlaybackModeCommand)
@@ -1409,7 +1435,16 @@ class PlaybackService : MediaSessionService() {
                     .build(),
             )
         }
-        if (showNotificationCloseButton) {
+        if (cloudId != null) {
+            val liked = cloudLikes.liked(cloudId)
+            add(
+                CommandButton.Builder(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+                    .setSessionCommand(cloudLikeCommand)
+                    .setDisplayName(getString(if (liked) R.string.cloud_unlike else R.string.cloud_like))
+                    .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                    .build(),
+            )
+        } else if (showNotificationCloseButton) {
             add(
                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                     .setSessionCommand(closeApplicationCommand)
@@ -1422,6 +1457,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private companion object {
+        const val ACTION_CLOUD_LIKE = "com.melox.player.action.CLOUD_LIKE"
         const val ACTION_CYCLE_PLAYBACK_MODE =
             "com.melox.player.action.CYCLE_PLAYBACK_MODE"
         const val SNAPSHOT_DEBOUNCE_MS = 350L
