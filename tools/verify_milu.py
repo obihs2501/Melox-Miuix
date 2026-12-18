@@ -65,12 +65,16 @@ def source(tree):
     print(f'Source OK: {tree}, {len(files)} paths, four tabs, glass 33+18, protected trees intact')
 
 
-def manifest(path, packaged=False):
+def manifest(path, packaged=False, release=False):
     xml = path.read_text(encoding='utf-8')
     check(not FORBIDDEN.search(xml), 'Forbidden manifest entry')
     root = ET.fromstring(xml)
     package = root.get('package')
-    check(package == PACKAGE + '.online.dev', f'Unexpected debug package: {package}')
+    expected = PACKAGE if release else PACKAGE + '.online.dev'
+    check(package == expected, f'Unexpected package: {package}')
+    if release:
+        check(root.find('application').get(ANDROID + 'debuggable', 'false') == 'false', 'Debuggable release')
+        check(root.get(ANDROID + 'versionCode') == '11', 'Release version code mismatch')
     if packaged:
         check(root.get(ANDROID + 'versionName') == '2.0.1-milu.' + os.environ['GITHUB_SHA'][:7],
               'Version mismatch')
@@ -127,18 +131,21 @@ def merged(dependencies):
     manifest(paths[0])
 
 
-def apk(file, printed_manifest):
+def apk(file, printed_manifest, release=False):
     sha = os.environ['GITHUB_SHA']
     branch = os.environ['GITHUB_REF_NAME']
-    check(file.name == f'MiluOnline-{branch.split("/")[-1]}-{sha[:7]}-debug.apk', 'APK name mismatch')
-    manifest(printed_manifest, packaged=True)
+    variant = 'release' if release else 'debug'
+    expected = (f'MiluOnline-{sha[:7]}-arm64-v8a-release.apk' if release else
+                f'MiluOnline-{branch.split("/")[-1]}-{sha[:7]}-debug.apk')
+    check(file.name == expected, 'APK name mismatch')
+    manifest(printed_manifest, packaged=True, release=release)
     with zipfile.ZipFile(file) as archive:
         abis = {p.split('/')[1] for p in archive.namelist() if p.startswith('lib/') and p.endswith('.so')}
         check(abis == {'arm64-v8a'}, f'Unexpected ABIs: {abis}')
-    configs = list((BUILD / 'generated').rglob('com/melox/player/BuildConfig.java'))
-    check(len(configs) == 1, f'Expected one generated debug BuildConfig, found {configs}')
+    configs = [p for p in (BUILD / 'generated').rglob('com/melox/player/BuildConfig.java') if variant in p.parts]
+    check(len(configs) == 1, f'Expected one generated {variant} BuildConfig, found {configs}')
     fields = dict(re.findall(r'String (\w+) = "([^"]+)";', configs[0].read_text(encoding='utf-8')))
-    for field, expected in [('GIT_SHA', sha), ('GIT_BRANCH', branch), ('BUILD_TYPE', 'debug')]:
+    for field, expected in [('GIT_SHA', sha), ('GIT_BRANCH', branch), ('BUILD_TYPE', variant)]:
         check(fields.get(field) == expected, f'BuildConfig mismatch: {field}')
     print(branch, sha, fields['BUILD_TIME'], fields['BUILD_TYPE'], fields['VERSION_NAME'], 'arm64-v8a')
     print('APK SHA-256', hashlib.sha256(file.read_bytes()).hexdigest(), file.name)
@@ -165,6 +172,7 @@ if __name__ == '__main__':
     commands.add_parser('merged').add_argument('--dependencies', type=Path, required=True)
     commands.add_parser('headless').add_argument('--dependencies', type=Path, required=True)
     packaged = commands.add_parser('apk')
+    packaged.add_argument('--release', action='store_true')
     packaged.add_argument('--file', type=Path, required=True)
     packaged.add_argument('--manifest', type=Path, required=True)
     args = parser.parse_args()
@@ -175,4 +183,4 @@ if __name__ == '__main__':
     elif args.command == 'headless':
         headless(args.dependencies)
     else:
-        apk(args.file, args.manifest)
+        apk(args.file, args.manifest, args.release)

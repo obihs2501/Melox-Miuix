@@ -80,3 +80,60 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Build signed arm64 release
+        if: startsWith(github.event.head_commit.message, '[milu-release] ')
+        env:
+          STORE_DATA: ${{ secrets.MELOX_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.MELOX_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MELOX_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MELOX_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test ! -e local.properties
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/milu-sign.XXXXXXXX")
+          trap 'rm -f local.properties "$signing_dir/key.store"; rmdir "$signing_dir"' EXIT
+          python3 -I - "$signing_dir/key.store" <<'PY'
+          import base64, os, sys
+          from pathlib import Path
+          store = Path(sys.argv[1])
+          store.write_bytes(base64.b64decode(''.join(os.environ['STORE_DATA'].split()), validate=True))
+          values = {'melox.keystore.path': str(store), 'melox.store.password': os.environ['STORE_PASSWORD'],
+                    'melox.key.alias': os.environ['KEY_ALIAS'], 'melox.key.password': os.environ['KEY_PASSWORD']}
+          if not store.stat().st_size or not all(values.values()):
+              raise SystemExit('Incomplete release signing configuration')
+          def escape(value):
+              data = value.encode('utf-16-be').hex()
+              return ''.join('\\u' + data[i:i+4] for i in range(0, len(data), 4))
+          with open('local.properties', 'x', encoding='ascii') as output:
+              for key, value in values.items():
+                  print(key + '=' + escape(value), file=output)
+          PY
+          unset STORE_DATA STORE_PASSWORD KEY_ALIAS KEY_PASSWORD
+          ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache --max-workers=2
+      - name: Verify release identity, signing and ABI
+        if: startsWith(github.event.head_commit.message, '[milu-release] ')
+        run: |
+          set -euo pipefail
+          name="MiluOnline-${GITHUB_SHA:0:7}-arm64-v8a-release"
+          echo "RELEASE_NAME=$name" >> "$GITHUB_ENV"
+          mkdir -p app/build/outputs/milu-release
+          apk="app/build/outputs/milu-release/$name.apk"
+          cp "app/build/outputs/apk/release/Melox_2.0.1-milu.${GITHUB_SHA:0:7}.apk" "$apk"
+          apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/release-manifest.xml"
+          python3 -I tools/verify_milu.py apk --release --file "$apk" --manifest "$RUNNER_TEMP/release-manifest.xml" | tee "$RUNNER_TEMP/release.txt"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"
+          if grep -qi 'CN=Android Debug' "$RUNNER_TEMP/cert.txt"; then exit 1; fi
+          grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt" >> "$RUNNER_TEMP/release.txt"
+          cp "$RUNNER_TEMP/release.txt" app/build/outputs/milu-release/fingerprint.txt
+          cat "$RUNNER_TEMP/release.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.event.head_commit.message, '[milu-release] ')
+        with:
+          name: ${{ env.RELEASE_NAME }}
+          path: |
+            app/build/outputs/milu-release/${{ env.RELEASE_NAME }}.apk
+            app/build/outputs/milu-release/fingerprint.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
