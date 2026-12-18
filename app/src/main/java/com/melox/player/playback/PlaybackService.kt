@@ -32,6 +32,11 @@ import androidx.media3.session.SessionResult
 import com.melox.player.MainActivity
 import com.melox.player.MeloxApplication
 import com.melox.player.R
+import com.melox.player.cloud.CloudDataSourceFactory
+import com.melox.player.cloud.CloudFailureCounter
+import com.melox.player.cloud.CloudPlaybackFailure
+import com.melox.player.cloud.FailureAction
+import com.melox.player.cloud.cloudSongId
 import com.melox.player.data.library.AudioPropertiesReader
 import com.melox.player.data.playback.ListeningRecorder
 import com.melox.player.data.playback.PlaybackSnapshotStore
@@ -731,6 +736,42 @@ class PlaybackService : MediaSessionService() {
         return mediaItems.filterNot { it.toPlaybackQueueItem().contentUri in hiddenTrackUris }
     }
 
+    private val failureCounter = CloudFailureCounter()
+    private val cloudDataSources by lazy { CloudDataSourceFactory(this) }
+
+    private fun handleCloudFailure(owner: ExoPlayer, error: androidx.media3.common.PlaybackException) {
+        if (owner !== activePlayer || isClosing) return
+        val failure = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<CloudPlaybackFailure>().firstOrNull() ?: return
+        val item = owner.currentMediaItem ?: return
+        if (item.toPlaybackQueueItem().contentUri.cloudSongId() != failure.id) return
+        val requested = owner.playWhenReady
+        val index = owner.currentMediaItemIndex
+        // Media3 enters IDLE after onPlayerError. Never skip for a stale error or a paused restore.
+        Handler(owner.applicationLooper).post {
+            if (isClosing || owner !== activePlayer || owner.playerError !== error ||
+                owner.currentMediaItemIndex != index || owner.currentMediaItem != item) return@post
+            val next = owner.nextMediaItemIndex
+            val resume = requested && owner.playWhenReady
+            if (!resume) return@post
+            val action = failureCounter.record(failure.reason, next != C.INDEX_UNSET && next != index)
+            if (action == FailureAction.Skip) {
+                owner.seekToDefaultPosition(next)
+                owner.prepare()
+                owner.play()
+            } else owner.pause()
+            val text = when (action) {
+                FailureAction.SignIn -> {
+                    (application as MeloxApplication).cloudLoginRequest.value = failure.id
+                    R.string.cloud_playback_expired
+                }
+                FailureAction.Retry -> R.string.cloud_playback_retry
+                FailureAction.Skip -> R.string.cloud_playback_skip
+                FailureAction.Stop -> R.string.cloud_playback_stop
+            }
+            android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun createPlayer(highPrecision: Boolean): ExoPlayer {
         val gain = createReplayGain()
         lateinit var deck: ExoPlayer
@@ -746,7 +787,10 @@ class PlaybackService : MediaSessionService() {
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         deck = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this, PlaybackExtractorsFactory()))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(cloudDataSources, PlaybackExtractorsFactory())
+                    .setLoadErrorHandlingPolicy(com.melox.player.cloud.CloudLoadErrorPolicy()),
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -763,6 +807,14 @@ class PlaybackService : MediaSessionService() {
                 addListener(playerListener)
                 val owner = this
                 addListener(object : Player.Listener {
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        handleCloudFailure(owner, error)
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (owner === activePlayer && isPlaying) failureCounter.reset()
+                    }
+
                     override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                         if (owner === activePlayer && reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                             trackTransitions.reset()

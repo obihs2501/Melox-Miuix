@@ -24,8 +24,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.melox.cloud.api.CloudPlaylist
 import com.melox.player.R
 import com.melox.player.ui.component.library.responsiveGridColumnCount
+import com.melox.player.ui.screen.playlist.CloudPlaylistCard
+import com.melox.player.ui.screen.playlist.CloudPlaylistsFooter
+import com.melox.player.ui.screen.playlist.CloudPlaylistsLoadingCard
+import com.melox.player.ui.screen.playlist.CloudPlaylistsMessageCard
+import com.melox.player.ui.screen.playlist.rememberCloudPlaylists
 import com.melox.player.data.library.AlbumGroup
 import com.melox.player.data.library.AlbumGridStyle
 import com.melox.player.data.library.ArtistGroup
@@ -65,7 +71,9 @@ internal fun LibraryOverviewScreen(
     onFolderClick: (FolderGroup) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    onCloudPlaylistClick: (CloudPlaylist) -> Unit = {},
 ) {
+    val cloudPlaylistsState = rememberCloudPlaylists()
     val window = adaptiveWindowSize()
     val landscape = window.width > window.height
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -130,6 +138,77 @@ internal fun LibraryOverviewScreen(
                         { onFolderClick(folder) },
                     ) {
                         Image(painterResource(R.drawable.ic_file), null, Modifier.size(24.dp))
+                    }
+                }
+            }
+            if (cloudPlaylistsState.signedIn) {
+                item(key = "cloud_playlists_title", contentType = "section_title") {
+                    HomeSectionTitle(
+                        R.string.cloud_playlists_title,
+                        topPadding = HomeSectionSpacing - LibraryPreviewBottomPadding,
+                        endPadding = 28.dp,
+                    )
+                }
+                when {
+                    cloudPlaylistsState.playlists.isEmpty() &&
+                        (cloudPlaylistsState.loading || !cloudPlaylistsState.loaded) -> {
+                        item(key = "cloud_playlists_loading", contentType = "empty") {
+                            CloudPlaylistsLoadingCard()
+                        }
+                    }
+                    cloudPlaylistsState.playlists.isEmpty() && cloudPlaylistsState.failed -> {
+                        item(key = "cloud_playlists_error", contentType = "empty") {
+                            CloudPlaylistsMessageCard(
+                                message = stringResource(R.string.cloud_playlists_load_failed),
+                                actionLabel = stringResource(R.string.cloud_playlists_retry),
+                                onAction = cloudPlaylistsState::retry,
+                            )
+                        }
+                    }
+                    cloudPlaylistsState.playlists.isEmpty() -> {
+                        item(key = "cloud_playlists_empty", contentType = "empty") {
+                            CloudPlaylistsMessageCard(
+                                message = stringResource(R.string.cloud_playlists_empty),
+                            )
+                        }
+                    }
+                    else -> {
+                        items(
+                            items = cloudPlaylistsState.playlists.take(columns * 2).chunked(columns),
+                            key = { row -> "cloud_playlist_row_${row.first().id}" },
+                            contentType = { "cloud_playlist_row" },
+                        ) { row ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = AlbumGridHorizontalPadding)
+                                    .padding(bottom = LibraryPreviewBottomPadding),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                row.forEach { playlist ->
+                                    CloudPlaylistCard(
+                                        playlist = playlist,
+                                        onClick = { onCloudPlaylistClick(playlist) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                        if (
+                            cloudPlaylistsState.hasMore ||
+                                cloudPlaylistsState.loadingMore ||
+                                cloudPlaylistsState.loadMoreFailed
+                            ) {
+                            item(key = "cloud_playlists_footer", contentType = "footer") {
+                                CloudPlaylistsFooter(
+                                    loadingMore = cloudPlaylistsState.loadingMore,
+                                    loadMoreFailed = cloudPlaylistsState.loadMoreFailed,
+                                    hasMore = cloudPlaylistsState.hasMore,
+                                    onLoadMore = cloudPlaylistsState::loadMore,
+                                )
+                            }
+                        }
                     }
                 }
             }

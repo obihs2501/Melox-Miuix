@@ -1,0 +1,7 @@
+<resources>
+    <string name="cloud_playback_retry">网络不可用，已保留播放进度。恢复后点播放重试。</string>
+    <string name="cloud_playback_skip">歌曲暂不可播放，正在切换下一首</string>
+    <string name="cloud_playback_stop">歌曲无法播放，已停止自动切歌</string>
+    <string name="cloud_playback_expired">网易云登录已过期</string>
+    <string name="cloud_playback_login">前往云账号</string>
+</resources>

@@ -404,6 +404,68 @@ class PlaylistLogicTest {
         assertSame(renamed, ordered[1])
     }
 
+    @Test
+    fun cloudTracksAreRestoredAndAvailableWithoutLocalLibraryRows() {
+        val cloudSnapshot = track(-17L, "Cloud song", "melox://song/17")
+        val localSnapshot = track(18L, "Local song", "content://music/18")
+        val playlist = playlist(
+            entries = listOf(
+                entry("cloud", cloudSnapshot),
+                entry("local", localSnapshot),
+            ),
+        )
+
+        val resolved = resolvePlaylistTracks(
+            playlist = playlist,
+            libraryTracks = emptyList(),
+            readableContentUris = emptySet(),
+        )
+
+        assertTrue(resolved[0].available)
+        assertEquals(cloudSnapshot, resolved[0].track)
+        assertFalse(resolved[1].available)
+        assertEquals(
+            listOf(cloudSnapshot.id),
+            requireNotNull(resolvePlaylistPlaybackSelection(resolved, "cloud")).first.map(MusicTrack::id),
+        )
+    }
+
+    @Test
+    fun cloudTrackSurvivesSnapshotRoundTripAndRestoresAsAvailable() {
+        val cloudSnapshot = track(-42L, "Saved cloud song", "melox://song/42")
+        val playlist = playlist(entries = listOf(entry("cloud", cloudSnapshot)))
+        val bytes = ByteArrayOutputStream().also { output ->
+            PlaylistSnapshotCodec.write(output, listOf(playlist))
+        }.toByteArray()
+        val restored = PlaylistSnapshotCodec.read(ByteArrayInputStream(bytes)).single()
+
+        val resolved = resolvePlaylistTracks(
+            playlist = restored,
+            libraryTracks = emptyList(),
+            readableContentUris = emptySet(),
+        )
+
+        assertEquals(cloudSnapshot, restored.entries.single().trackSnapshot)
+        assertTrue(resolved.single().available)
+        assertEquals(cloudSnapshot, resolved.single().track)
+    }
+
+    @Test
+    fun addingCloudTracksDeduplicatesBySongIdentity() {
+        val original = track(-17L, "Cloud song", "melox://song/17")
+        val updatedMetadata = track(-17L, "Cloud song renamed", "melox://song/17")
+        val playlist = playlist(entries = listOf(entry("existing", original)))
+
+        val updated = addTracksToPlaylist(
+            playlist = playlist,
+            tracks = listOf(updatedMetadata),
+            nowEpochMillis = 200L,
+            newEntryId = { error("No entry should be created") },
+        )
+
+        assertSame(playlist, updated)
+    }
+
     private suspend fun artworkIds(playlist: LocalPlaylist): List<Long> = loadPlaylistArtwork(
         playlist = playlist,
         loadArtwork = { it.id },

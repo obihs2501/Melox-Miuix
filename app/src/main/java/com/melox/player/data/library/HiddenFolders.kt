@@ -1,5 +1,6 @@
 package com.melox.player.data.library
 
+import com.melox.player.cloud.cloudSongId
 import com.melox.player.model.MusicTrack
 import java.util.Locale
 
@@ -28,6 +29,7 @@ internal fun visibleMusicTracks(
     val prefixes = normalizedHiddenFolderPaths(hiddenPaths)
     val hiddenByFolder = HashMap<Pair<String?, String>, Boolean>()
     return tracks.filterNot { track ->
+        if (track.contentUri.cloudSongId() != null) return@filterNot track.contentUri in hiddenTrackUris
         track.contentUri in hiddenTrackUris || hiddenByFolder.getOrPut(musicFolderIdentity(track)) {
             isMusicFolderHidden(fullMusicFolderPath(track), prefixes) ||
                 isMusicFolderHidden(track.folderPath, prefixes)

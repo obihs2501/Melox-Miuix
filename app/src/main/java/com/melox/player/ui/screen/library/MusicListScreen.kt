@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import com.melox.player.ui.component.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.melox.player.R
+import com.melox.player.cloud.cloudSongId
 import com.melox.player.data.library.ArtistGroup
 import com.melox.player.data.library.MusicSortConfig
 import com.melox.player.data.library.MusicSortField
@@ -54,6 +56,8 @@ import com.melox.player.ui.component.library.MusicTrackRow
 import com.melox.player.ui.component.library.TrackActionsOverlay
 import com.melox.player.ui.component.library.toggleTrackSelection
 import com.melox.player.ui.component.library.offsetSectionIndices
+import com.melox.player.ui.screen.playlist.CloudTrackActionsOverlay
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.melox.player.ui.component.Icon
@@ -106,8 +110,39 @@ fun MusicListScreen(
     leadingContent: LazyListScope.() -> Unit = {},
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
+    cloudSearchEnabled: Boolean = false,
+    onSearchQueryChange: ((String) -> Unit)? = null,
 ) {
-    val showingSearchResults = LocalGlassSearchQuery.current != null
+    val searchDraft = LocalGlassSearchQuery.current
+    val showingSearchResults = searchDraft != null
+    val cloudSearchActive = cloudSearchEnabled && showingSearchResults
+    val cloudSearchQuery = if (cloudSearchActive) searchDraft.orEmpty().trim() else ""
+    val cloudSearchState = rememberCloudSearchState(
+        enabled = cloudSearchActive && cloudSearchQuery.isNotEmpty(),
+        query = cloudSearchQuery,
+    )
+    val cloudTracks = cloudSearchState
+        ?.takeIf { it.query == cloudSearchQuery }
+        ?.tracks
+        .orEmpty()
+    val localSearchTracks = if (cloudSearchActive) {
+        if (query.trim() == cloudSearchQuery) displayedTracks else emptyList()
+    } else {
+        displayedTracks
+    }
+    val searchListTracks = if (cloudSearchActive && cloudSearchQuery.isNotEmpty()) {
+        remember(localSearchTracks, cloudTracks) {
+            mergeCloudSearchTracks(localSearchTracks, cloudTracks)
+        }
+    } else {
+        displayedTracks
+    }
+    LaunchedEffect(cloudSearchActive, cloudSearchQuery) {
+        if (cloudSearchActive && cloudSearchQuery.isNotEmpty()) {
+            delay(500)
+            CloudSearchHistory.record(cloudSearchQuery)
+        }
+    }
     val selectionAllowed = !showingSearchResults
     val selectingTracks = selectionAllowed && selectionMode
     val density = LocalDensity.current
@@ -140,8 +175,8 @@ fun MusicListScreen(
     } ?: 0.dp
     PreserveSortScrollPosition(
         sortKey = sortConfig,
-        query = query,
-        itemCount = displayedTracks.size + leadingItemCount,
+        query = if (cloudSearchActive) cloudSearchQuery else query,
+        itemCount = searchListTracks.size + leadingItemCount,
         scrollState = listState,
     ) {
         listState.requestScrollToItem(
@@ -176,6 +211,47 @@ fun MusicListScreen(
     val locationBackdrop = if (showLocateAction && (locateActionVisible || locationContentComposed)) {
         rememberBlurBackdrop(captureCoordinates = { locationCaptureCoordinates })
     } else null
+    val renderTrackRow: @Composable (
+        index: Int,
+        track: MusicTrack,
+        tracksForSelection: List<MusicTrack>,
+        selectionQuery: String,
+    ) -> Unit = { index, track, tracksForSelection, selectionQuery ->
+        MusicTrackRow(
+            track = track,
+            isCurrent = track.id == currentTrackId ||
+                (currentTrackContentUri != null && track.contentUri == currentTrackContentUri),
+            onClick = {
+                if (selectingTracks) {
+                    onSelectionChange?.invoke(
+                        toggleTrackSelection(selectedTrackUris, track.contentUri),
+                    )
+                } else {
+                    if (cloudSearchActive && cloudSearchQuery.isNotEmpty()) {
+                        CloudSearchHistory.record(cloudSearchQuery)
+                    }
+                    resolveMusicPlaybackSelection(
+                        displayedTracks = tracksForSelection,
+                        queueTracks = queueTracks,
+                        query = selectionQuery,
+                        selectedIndex = index,
+                    )?.let { (playbackTracks, playbackIndex) ->
+                        onTrackClick(playbackTracks, playbackIndex)
+                    }
+                }
+            },
+            onMoreClick = { selectedTrack = track },
+            selectionMode = selectingTracks,
+            selected = track.contentUri in selectedTrackUris,
+            onLongClick = onSelectionChange?.takeIf { selectionAllowed }?.let { selectionChange ->
+                {
+                    selectedTrack = null
+                    onSelectionModeChange?.invoke(true)
+                    selectionChange(selectedTrackUris + track.contentUri)
+                }
+            },
+        )
+    }
     val listContent: @Composable () -> Unit = {
         LazyColumn(
             modifier = Modifier
@@ -197,7 +273,93 @@ fun MusicListScreen(
             overscrollEffect = null,
         ) {
             leadingContent()
-            if (displayedTracks.isEmpty() && leadingItemCount == 0 && !showingSearchResults) {
+            if (cloudSearchActive) {
+                if (cloudSearchQuery.isEmpty()) {
+                    val history = CloudSearchHistory.queries
+                    if (history.isNotEmpty()) {
+                        item(key = "cloud_search_history_header", contentType = "section_title") {
+                            CloudSearchHistoryHeader(onClear = { CloudSearchHistory.clear() })
+                        }
+                        items(
+                            items = history,
+                            key = { "cloud_search_history:$it" },
+                            contentType = { "cloud_search_history" },
+                        ) { entry ->
+                            CloudSearchHistoryRow(
+                                query = entry,
+                                onClick = { onSearchQueryChange?.invoke(entry) },
+                            )
+                        }
+                    }
+                } else {
+                    val state = cloudSearchState?.takeIf { it.query == cloudSearchQuery }
+                    val loadingInitial = state == null || state.loading
+                    val initialFailed = state?.failed == true
+                    val completedInitial = state?.loaded == true
+                    val hasMore = state?.hasMore == true
+                    val loadingMore = state?.loadingMore == true
+                    val loadMoreFailed = state?.loadMoreFailed == true
+                    if (searchListTracks.isNotEmpty()) {
+                        itemsIndexed(
+                            items = searchListTracks,
+                            key = { _, track -> cloudSearchTrackKey(track) },
+                            contentType = { _, _ -> "track" },
+                        ) { index, track ->
+                            renderTrackRow(index, track, searchListTracks, cloudSearchQuery)
+                        }
+                        when {
+                            loadingInitial || loadingMore -> item(key = "cloud_search_loading_footer") {
+                                CloudSearchLoadingItem()
+                            }
+
+                            initialFailed || loadMoreFailed -> item(key = "cloud_search_error_footer") {
+                                CloudSearchErrorItem(
+                                    message = stringResource(R.string.cloud_search_load_failed),
+                                    retryLabel = stringResource(R.string.cloud_search_retry),
+                                    onRetry = { state?.retry() },
+                                )
+                            }
+
+                            hasMore -> item(key = "cloud_search_more_footer") {
+                                LaunchedEffect(cloudSearchQuery, searchListTracks.size, hasMore) {
+                                    state?.loadMore()
+                                }
+                                CloudSearchLoadingItem()
+                            }
+                        }
+                    } else {
+                        when {
+                            loadingInitial -> item(key = "cloud_search_loading") {
+                                CloudSearchLoadingItem()
+                            }
+
+                            initialFailed -> item(key = "cloud_search_error") {
+                                CloudSearchErrorItem(
+                                    message = stringResource(R.string.cloud_search_load_failed),
+                                    retryLabel = stringResource(R.string.cloud_search_retry),
+                                    onRetry = { state?.retry() },
+                                )
+                            }
+
+                            completedInitial -> item(key = "cloud_search_empty", contentType = "empty") {
+                                Box(
+                                    modifier = Modifier.fillParentMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MusicLibraryEmptyMessage(
+                                        icon = filledMusic1,
+                                        text = stringResource(R.string.cloud_search_empty),
+                                    )
+                                }
+                            }
+
+                            else -> item(key = "cloud_search_loading") {
+                                CloudSearchLoadingItem()
+                            }
+                        }
+                    }
+                }
+            } else if (displayedTracks.isEmpty() && leadingItemCount == 0 && !showingSearchResults) {
                 item(key = "empty_music", contentType = "empty") {
                     val emptyModifier = Modifier.fillParentMaxSize()
                     if (emptyContent != null) {
@@ -216,36 +378,7 @@ fun MusicListScreen(
                     key = { _, track -> track.id },
                     contentType = { _, _ -> "track" },
                 ) { index, track ->
-                    MusicTrackRow(
-                        track = track,
-                        isCurrent = track.id == currentTrackId,
-                        onClick = {
-                            if (selectingTracks) {
-                                onSelectionChange?.invoke(
-                                    toggleTrackSelection(selectedTrackUris, track.contentUri),
-                                )
-                            } else {
-                                resolveMusicPlaybackSelection(
-                                    displayedTracks = displayedTracks,
-                                    queueTracks = queueTracks,
-                                    query = query,
-                                    selectedIndex = index,
-                                )?.let { (playbackTracks, playbackIndex) ->
-                                    onTrackClick(playbackTracks, playbackIndex)
-                                }
-                            }
-                        },
-                        onMoreClick = { selectedTrack = track },
-                        selectionMode = selectingTracks,
-                        selected = track.contentUri in selectedTrackUris,
-                        onLongClick = onSelectionChange?.takeIf { selectionAllowed }?.let { selectionChange ->
-                            {
-                                selectedTrack = null
-                                onSelectionModeChange?.invoke(true)
-                                selectionChange(selectedTrackUris + track.contentUri)
-                            }
-                        },
-                    )
+                    renderTrackRow(index, track, displayedTracks, query)
                 }
             }
         }
@@ -310,21 +443,30 @@ fun MusicListScreen(
         }
     }
 
-    TrackActionsOverlay(
-        track = selectedTrack,
-        onDismiss = { selectedTrack = null },
-        onAddToQueue = onAddToQueue,
-        onAddToPlaylist = onAddToPlaylist,
-        onGoToAlbum = onGoToAlbum,
-        artistGroups = artistGroups,
-        onGoToArtist = onGoToArtist,
-        onExternalEditReturned = onExternalEditReturned,
-        showMusicTagEditor = showMusicTagEditor,
-        showLyricoEditor = showLyricoEditor,
-        showLunaBeatEditor = showLunaBeatEditor,
-        showSaltAudioEditor = showSaltAudioEditor,
-        showSaltAudioAnalyzer = showSaltAudioAnalyzer,
-    )
+    if (selectedTrack?.contentUri?.cloudSongId() != null) {
+        CloudTrackActionsOverlay(
+            track = selectedTrack,
+            onDismiss = { selectedTrack = null },
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+        )
+    } else {
+        TrackActionsOverlay(
+            track = selectedTrack,
+            onDismiss = { selectedTrack = null },
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+            onGoToAlbum = onGoToAlbum,
+            artistGroups = artistGroups,
+            onGoToArtist = onGoToArtist,
+            onExternalEditReturned = onExternalEditReturned,
+            showMusicTagEditor = showMusicTagEditor,
+            showLyricoEditor = showLyricoEditor,
+            showLunaBeatEditor = showLunaBeatEditor,
+            showSaltAudioEditor = showSaltAudioEditor,
+            showSaltAudioAnalyzer = showSaltAudioAnalyzer,
+        )
+    }
 }
 
 // Only a real pull may open the native indicator; startup scans stay silent.
@@ -340,13 +482,24 @@ internal fun resolveMusicPlaybackSelection(
     selectedIndex: Int,
 ): Pair<List<MusicTrack>, Int>? {
     val selectedTrack = displayedTracks.getOrNull(selectedIndex) ?: return null
-    val playbackTracks = if (query.isNotBlank() && queueTracks.isNotEmpty()) {
+    val preferredQueue = if (query.isNotBlank() && queueTracks.isNotEmpty()) {
         queueTracks
     } else {
         displayedTracks
     }
-    val playbackIndex = playbackTracks.indexOfFirst { it.id == selectedTrack.id }
-    return playbackIndex.takeIf { it >= 0 }?.let { playbackTracks to it }
+    val preferredIndex = preferredQueue.indexOfSelectedTrack(selectedTrack)
+    if (preferredIndex >= 0) return preferredQueue to preferredIndex
+    if (preferredQueue !== displayedTracks) {
+        val displayedIndex = displayedTracks.indexOfSelectedTrack(selectedTrack)
+        if (displayedIndex >= 0) return displayedTracks to displayedIndex
+    }
+    return null
+}
+
+private fun List<MusicTrack>.indexOfSelectedTrack(selectedTrack: MusicTrack): Int {
+    val byUri = indexOfFirst { it.contentUri == selectedTrack.contentUri }
+    if (byUri >= 0) return byUri
+    return indexOfFirst { it.id == selectedTrack.id }
 }
 
 @Composable

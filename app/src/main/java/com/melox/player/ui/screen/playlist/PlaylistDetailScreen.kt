@@ -18,6 +18,7 @@ import com.melox.player.ui.component.adjustPadding
 import com.melox.player.ui.component.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import com.melox.player.ui.component.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.melox.player.R
+import com.melox.player.cloud.cloudSongId
 import com.melox.player.data.library.ArtistGroup
 import com.melox.player.data.library.musicSectionKey
 import com.melox.player.data.library.SongSearchFields
@@ -95,6 +98,9 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop as glassLayerBackdrop
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.melox.player.ui.component.Icon
 import com.melox.player.ui.component.IconButton
 import com.melox.player.ui.component.PageScaffold
@@ -140,6 +146,14 @@ fun PlaylistDetailScreen(
     currentTrackContentUri: String? = null,
     miniPlayerTop: Float? = null,
     playerContentBounds: Rect = Rect.Zero,
+    readOnly: Boolean = false,
+    loading: Boolean = false,
+    loadError: Boolean = false,
+    onRetry: (() -> Unit)? = null,
+    hasMore: Boolean = false,
+    loadingMore: Boolean = false,
+    loadMoreError: Boolean = false,
+    onLoadMore: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -192,7 +206,7 @@ fun PlaylistDetailScreen(
     var reorderScrollTopPadding by remember { mutableStateOf(0.dp) }
     var reorderScrollBottomPadding by remember { mutableStateOf(0.dp) }
     val reorderEnabled =
-        selectionMode && sortConfig.field == PlaylistSortField.CUSTOM && !searchVisible
+        !readOnly && selectionMode && sortConfig.field == PlaylistSortField.CUSTOM && !searchVisible
     val currentOnMoveEntry by rememberUpdatedState(onMoveEntry)
     val currentCanonicalEntryIds by rememberUpdatedState(
         remember(playlist.entries) { playlist.entries.map { entry -> entry.id } },
@@ -413,13 +427,15 @@ fun PlaylistDetailScreen(
                                     config = sortConfig,
                                     onConfigChange = onSortConfigChange,
                                 )
-                                PlaylistActionsButton(
-                                    onRename = { showRename = true },
-                                    onCustomCover = {
-                                        coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                    },
-                                    onDelete = { showDelete = true },
-                                )
+                                if (!readOnly) {
+                                    PlaylistActionsButton(
+                                        onRename = { showRename = true },
+                                        onCustomCover = {
+                                            coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                        onDelete = { showDelete = true },
+                                    )
+                                }
                             },
                         )
                     },
@@ -443,8 +459,8 @@ fun PlaylistDetailScreen(
         },
     ) { padding ->
         val searchQuery = LocalGlassSearchQuery.current
-        val selectionAllowed = searchQuery == null
-        val locationVisible = selectionAllowed && locateActionVisible
+        val selectionAllowed = searchQuery == null && !readOnly
+        val locationVisible = searchQuery == null && locateActionVisible
         var locationContentComposed by remember { mutableStateOf(false) }
         var locationCaptureCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
         val locationBackdrop = if (locationVisible || locationContentComposed) {
@@ -460,6 +476,30 @@ fun PlaylistDetailScreen(
             val searchListState = rememberLazyListState()
             ResetSearchResultScroll(songs.query, searchListState)
             searchListState
+        }
+        val shouldLoadMore by remember(contentListState) {
+            derivedStateOf {
+                val layoutInfo = contentListState.layoutInfo
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                    ?: return@derivedStateOf false
+                layoutInfo.totalItemsCount > 0 && lastVisible >= layoutInfo.totalItemsCount - 2
+            }
+        }
+        val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+        LaunchedEffect(
+            shouldLoadMore,
+            hasMore,
+            loadingMore,
+            loadMoreError,
+            loading,
+            searchQuery,
+        ) {
+            if (
+                shouldLoadMore && hasMore && !loading && !loadingMore && !loadMoreError &&
+                currentOnLoadMore != null
+            ) {
+                currentOnLoadMore?.invoke()
+            }
         }
         val indexBottomPadding = maxOf(
             padding.calculateBottomPadding(),
@@ -492,7 +532,30 @@ fun PlaylistDetailScreen(
                 ),
                 overscrollEffect = null,
             ) {
-                if (resultTracks.isEmpty() && selectionAllowed) {
+                if (loading && resultTracks.isEmpty() && searchQuery == null) {
+                    item(key = "playlist_detail_loading") {
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
+                        }
+                    }
+                } else if (loadError && resultTracks.isEmpty() && searchQuery == null) {
+                    item(key = "playlist_detail_error") {
+                        Box(
+                            modifier = Modifier
+                                .fillParentMaxSize()
+                                .clickable(enabled = onRetry != null) { onRetry?.invoke() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PlaylistEmptyMessage(
+                                icon = filledMusic1,
+                                text = stringResource(R.string.cloud_playlists_load_failed),
+                            )
+                        }
+                    }
+                } else if (resultTracks.isEmpty() && searchQuery == null) {
                     item(key = "empty_playlist_detail") {
                         Box(
                             modifier = Modifier.fillParentMaxSize(),
@@ -513,7 +576,10 @@ fun PlaylistDetailScreen(
                         val rowContent: @Composable (Modifier) -> Unit = { rowModifier ->
                             MusicTrackRow(
                                 track = item.track,
-                                isCurrent = item.available && item.track.id == currentTrackId,
+                                isCurrent = item.available && (
+                                    item.track.contentUri == currentTrackContentUri ||
+                                        item.track.id == currentTrackId
+                                    ),
                                 onClick = {
                                     if (!isDragging) {
                                         if (selectingTracks) {
@@ -575,9 +641,38 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
+                if (searchQuery == null && (hasMore || loadingMore || loadMoreError)) {
+                    item(key = "playlist_detail_load_more") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                loadingMore -> InfiniteProgressIndicator(
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
+                                loadMoreError || hasMore -> Text(
+                                    text = stringResource(
+                                        if (loadMoreError) {
+                                            R.string.cloud_playlists_retry
+                                        } else {
+                                            R.string.cloud_playlists_load_more
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .clickable { onLoadMore?.invoke() }
+                                        .padding(12.dp),
+                                    color = MiuixTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            if (selectionAllowed && showAlphabetIndex) {
+            if (searchQuery == null && showAlphabetIndex) {
                 AlphabetSideBar(
                     contentPadding = LocalPageAlphabetIndexPadding.current,
                     sectionIndexMap = sectionIndexMap,
@@ -620,21 +715,30 @@ fun PlaylistDetailScreen(
             showRename = false
         },
     )
-    TrackActionsOverlay(
-        track = selectedTrack,
-        onDismiss = { selectedTrack = null },
-        onAddToQueue = onAddToQueue,
-        onAddToPlaylist = onAddToPlaylist,
-        onGoToAlbum = onGoToAlbum,
-        artistGroups = artistGroups,
-        onGoToArtist = onGoToArtist,
-        onExternalEditReturned = onExternalEditReturned,
-        showMusicTagEditor = showMusicTagEditor,
-        showLyricoEditor = showLyricoEditor,
-        showLunaBeatEditor = showLunaBeatEditor,
-        showSaltAudioEditor = showSaltAudioEditor,
-        showSaltAudioAnalyzer = showSaltAudioAnalyzer,
-    )
+    if (selectedTrack?.contentUri?.cloudSongId() != null) {
+        CloudTrackActionsOverlay(
+            track = selectedTrack,
+            onDismiss = { selectedTrack = null },
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+        )
+    } else {
+        TrackActionsOverlay(
+            track = selectedTrack,
+            onDismiss = { selectedTrack = null },
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+            onGoToAlbum = onGoToAlbum,
+            artistGroups = artistGroups,
+            onGoToArtist = onGoToArtist,
+            onExternalEditReturned = onExternalEditReturned,
+            showMusicTagEditor = showMusicTagEditor,
+            showLyricoEditor = showLyricoEditor,
+            showLunaBeatEditor = showLunaBeatEditor,
+            showSaltAudioEditor = showSaltAudioEditor,
+            showSaltAudioAnalyzer = showSaltAudioAnalyzer,
+        )
+    }
     OverlayDialog(
         show = showRemoveSelectedConfirm,
         title = stringResource(R.string.playlist_remove_selected_title),

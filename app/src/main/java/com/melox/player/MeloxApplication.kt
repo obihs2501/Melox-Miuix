@@ -20,6 +20,7 @@ class MeloxApplication : Application() {
     internal val cloud: com.melox.cloud.api.CloudServices by lazy {
         com.melox.cloud.melox.createCloudServices(this)
     }
+    internal val cloudLoginRequest = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
     internal val listeningStatistics by lazy { ListeningStatisticsStore(this) }
     internal val playlistRepository by lazy { PlaylistRepository(this) }
     internal val lyricsRepository by lazy { LyricsRepository(this) }

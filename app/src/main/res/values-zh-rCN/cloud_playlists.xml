@@ -1,0 +1,7 @@
+<resources>
+    <string name="cloud_playlists_title">云歌单</string>
+    <string name="cloud_playlists_empty">暂无云歌单</string>
+    <string name="cloud_playlists_load_failed">云歌单加载失败</string>
+    <string name="cloud_playlists_retry">重试</string>
+    <string name="cloud_playlists_load_more">加载更多</string>
+</resources>

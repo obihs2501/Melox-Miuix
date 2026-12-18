@@ -3,6 +3,7 @@ package com.melox.player.ui.screen.home
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import com.melox.cloud.api.RecommendationType
 import com.melox.player.R
 import com.melox.player.model.LocalPlaylist
 import com.melox.player.model.MusicTrack
@@ -150,7 +151,32 @@ fun HomeScreen(
 ) {
     val artworkSize = if (landscape) 240.dp else HomeRecommendationArtworkSize
     val layoutDirection = LocalLayoutDirection.current
-    val recommendationTracks = recommendations?.tracks.orEmpty()
+    val cloudRecommendationController = rememberCloudHomeRecommendations()
+    val cloudRecommendationState = cloudRecommendationController.state
+    val cloudRecommendations = cloudRecommendationState as? CloudHomeRecommendationState.Loaded
+    val cloudTracks = cloudRecommendations?.tracks.orEmpty()
+    val usingCloudRecommendations = cloudTracks.isNotEmpty()
+    val recommendationTracks = if (usingCloudRecommendations) {
+        cloudTracks
+    } else {
+        recommendations?.tracks.orEmpty()
+    }
+    val artworkTrackIds = if (usingCloudRecommendations) {
+        remember(cloudTracks) { cloudTracks.mapTo(HashSet(), MusicTrack::id) }
+    } else {
+        recommendations?.artworkTrackIds.orEmpty()
+    }
+    val cloudRecommendationLoading = cloudRecommendationState is CloudHomeRecommendationState.Loading
+    val cloudRecommendationFailed = cloudRecommendationState is CloudHomeRecommendationState.Failed
+    val recommendationTitleRes = if (usingCloudRecommendations) {
+        when (cloudRecommendations?.type) {
+            RecommendationType.NewChineseSongs -> R.string.cloud_home_new_chinese_songs
+            RecommendationType.Daily -> R.string.cloud_home_daily_recommendations
+            null -> R.string.home_recommendation_title
+        }
+    } else {
+        R.string.home_recommendation_title
+    }
     val currentOnRecommendationGestureActiveChanged by rememberUpdatedState(
         onRecommendationGestureActiveChanged,
     )
@@ -174,119 +200,115 @@ fun HomeScreen(
             ),
             overscrollEffect = null,
         ) {
-        if (tracks.isEmpty()) {
+        if (recommendationTracks.isNotEmpty()) {
             item(key = "home_recommendation_title") {
-                HomeSectionTitle(R.string.home_recommendation_title)
+                HomeSectionTitle(recommendationTitleRes)
             }
-            item(key = "home_recommendation_empty") {
-                HomeEmptyRecommendationState(
-                    scanStatus = scanStatus,
-                    hasScannedMusic = false,
-                    onOpenScanSettings = onOpenScanSettings,
+            item(key = "home_recommendations") {
+                val pagerState = rememberPagerState(
+                    pageCount = { recommendationTracks.size },
                 )
-            }
-        } else {
-            when {
-                recommendations == null -> {
-                    item(key = "home_recommendation_title") {
-                        HomeSectionTitle(R.string.home_recommendation_title)
-                    }
-                    item(key = "home_recommendation_loading") {
-                        HomeRecommendationLoadingState(artworkSize = artworkSize)
+                DisposableEffect(pagerState) {
+                    onDispose {
+                        currentOnRecommendationGestureActiveChanged(false)
                     }
                 }
-
-                recommendationTracks.isNotEmpty() -> {
-                    item(key = "home_recommendation_title") {
-                        HomeSectionTitle(R.string.home_recommendation_title)
-                    }
-                    item(key = "home_recommendations") {
-                        val pagerState = rememberPagerState(
-                            pageCount = { recommendationTracks.size },
-                        )
-                        DisposableEffect(pagerState) {
-                            onDispose {
-                                currentOnRecommendationGestureActiveChanged(false)
-                            }
-                        }
-                        val edgeScroll = rememberHorizontalEdgeScroll(
-                            scrollState = pagerState,
-                            snap = PagerDefaults.flingBehavior(
-                                state = pagerState,
-                            ),
-                            canHandoff = false,
-                        )
-                        HorizontalPager(
-                            state = pagerState,
-                            pageSize = PageSize.Fixed(artworkSize),
-                            contentPadding = contentPadding.adjustPadding(
-                                start = { it + HomeRecommendationHorizontalContentPadding },
-                                top = { 0.dp },
-                                end = { it + HomeRecommendationHorizontalContentPadding },
-                                bottom = { 0.dp },
-                            ),
-                            flingBehavior = edgeScroll.flingBehavior,
-                            pageSpacing = HomeRecommendationPageSpacing,
-                            beyondViewportPageCount = HomeRecommendationPrefetchCount,
-                            modifier = Modifier
-                                .expandHorizontalScrollViewport(contentPadding)
-                                .fillMaxWidth()
-                                .padding(bottom = HomeRecommendationSectionBottomSpacing)
-                                .height(artworkSize + HomeRecommendationInfoHeight)
-                                .then(edgeScroll.modifier)
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(
-                                            requireUnconsumed = false,
+                val edgeScroll = rememberHorizontalEdgeScroll(
+                    scrollState = pagerState,
+                    snap = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                    ),
+                    canHandoff = false,
+                )
+                HorizontalPager(
+                    state = pagerState,
+                    pageSize = PageSize.Fixed(artworkSize),
+                    contentPadding = contentPadding.adjustPadding(
+                        start = { it + HomeRecommendationHorizontalContentPadding },
+                        top = { 0.dp },
+                        end = { it + HomeRecommendationHorizontalContentPadding },
+                        bottom = { 0.dp },
+                    ),
+                    flingBehavior = edgeScroll.flingBehavior,
+                    pageSpacing = HomeRecommendationPageSpacing,
+                    beyondViewportPageCount = HomeRecommendationPrefetchCount,
+                    modifier = Modifier
+                        .expandHorizontalScrollViewport(contentPadding)
+                        .fillMaxWidth()
+                        .padding(bottom = HomeRecommendationSectionBottomSpacing)
+                        .height(artworkSize + HomeRecommendationInfoHeight)
+                        .then(edgeScroll.modifier)
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial,
+                                )
+                                currentOnRecommendationGestureActiveChanged(true)
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(
                                             pass = PointerEventPass.Initial,
                                         )
-                                        currentOnRecommendationGestureActiveChanged(true)
-                                        try {
-                                            while (true) {
-                                                val event = awaitPointerEvent(
-                                                    pass = PointerEventPass.Initial,
-                                                )
-                                                val change = event.changes.firstOrNull {
-                                                    it.id == down.id
-                                                } ?: break
-                                                if (!change.pressed) break
-                                            }
-                                        } finally {
-                                            currentOnRecommendationGestureActiveChanged(false)
-                                        }
+                                        val change = event.changes.firstOrNull {
+                                            it.id == down.id
+                                        } ?: break
+                                        if (!change.pressed) break
                                     }
-                                },
-                            overscrollEffect = null,
-                            key = { page -> "$page-${recommendationTracks[page].id}" },
-                        ) { page ->
-                            val track = recommendationTracks[page]
-                            HomeRecommendationCard(
-                                track = track,
-                                hasArtwork = track.id in recommendations.artworkTrackIds,
-                                artworkSize = artworkSize,
-                                blurEnabled = blurEnabled,
-                                onClick = {
-                                    onRecommendationClick(track, recommendationTracks)
-                                },
-                            )
-                        }
-                    }
-                }
-
-                else -> {
-                    item(key = "home_recommendation_title") {
-                        HomeSectionTitle(R.string.home_recommendation_title)
-                    }
-                    item(key = "home_recommendation_empty") {
-                        HomeEmptyRecommendationState(
-                            scanStatus = scanStatus,
-                            hasScannedMusic = true,
-                            onOpenScanSettings = onOpenScanSettings,
-                        )
-                    }
+                                } finally {
+                                    currentOnRecommendationGestureActiveChanged(false)
+                                }
+                            }
+                        },
+                    overscrollEffect = null,
+                    key = { page -> "$page-${recommendationTracks[page].contentUri}" },
+                ) { page ->
+                    val track = recommendationTracks[page]
+                    HomeRecommendationCard(
+                        track = track,
+                        hasArtwork = track.id in artworkTrackIds,
+                        artworkSize = artworkSize,
+                        blurEnabled = blurEnabled,
+                        onClick = {
+                            onRecommendationClick(track, recommendationTracks)
+                        },
+                    )
                 }
             }
+            if (cloudRecommendationFailed) {
+                item(key = "home_recommendation_cloud_fallback") {
+                    HomeRecommendationFallbackNotice(
+                        onRetry = cloudRecommendationController::retry,
+                    )
+                }
+            }
+        } else {
+            item(key = "home_recommendation_title") {
+                HomeSectionTitle(recommendationTitleRes)
+            }
+            when {
+                cloudRecommendationLoading -> item(key = "home_recommendation_loading") {
+                    HomeRecommendationLoadingState(artworkSize = artworkSize)
+                }
 
+                recommendations == null -> item(key = "home_recommendation_loading") {
+                    HomeRecommendationLoadingState(artworkSize = artworkSize)
+                }
+
+                cloudRecommendationFailed -> item(key = "home_recommendation_cloud_error") {
+                    HomeRecommendationRetryCard(
+                        onRetry = cloudRecommendationController::retry,
+                    )
+                }
+
+                else -> item(key = "home_recommendation_empty") {
+                    HomeEmptyRecommendationState(
+                        scanStatus = scanStatus,
+                        hasScannedMusic = tracks.isNotEmpty(),
+                        onOpenScanSettings = onOpenScanSettings,
+                    )
+                }
+            }
         }
 
         item(key = "home_playlists_title") {
@@ -423,6 +445,79 @@ private fun HomeEmptyRecommendationState(
                 onClick = onOpenScanSettings,
             )
         }
+    }
+}
+
+@Composable
+private fun HomeRecommendationFallbackNotice(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PageCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = HomeRecommendationSectionBottomSpacing,
+            ),
+        cornerRadius = 20.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.cloud_home_fallback_notice),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        HomeEmptyActionRow(
+            label = stringResource(R.string.cloud_home_retry),
+            onClick = onRetry,
+        )
+    }
+}
+
+@Composable
+private fun HomeRecommendationRetryCard(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PageCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = HomeRecommendationSectionBottomSpacing,
+            ),
+        cornerRadius = 20.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.cloud_home_error_title),
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.cloud_home_error_description),
+                modifier = Modifier.padding(top = 4.dp),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        HomeEmptyActionRow(
+            label = stringResource(R.string.cloud_home_retry),
+            onClick = onRetry,
+        )
     }
 }
 

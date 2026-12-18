@@ -1,0 +1,13 @@
+<resources>
+    <string name="cloud_home_new_chinese_songs">New Chinese songs</string>
+    <string name="cloud_home_daily_recommendations">Daily recommendations</string>
+    <string name="cloud_home_retry">Retry</string>
+    <string name="cloud_home_error_title">Online recommendations unavailable</string>
+    <string name="cloud_home_error_description">Check your connection and try again</string>
+    <string name="cloud_home_fallback_notice">Showing local recommendations</string>
+    <string name="cloud_search_history_title">Recent searches</string>
+    <string name="cloud_search_history_clear">Clear</string>
+    <string name="cloud_search_load_failed">Could not load online results</string>
+    <string name="cloud_search_retry">Retry</string>
+    <string name="cloud_search_empty">No matching songs</string>
+</resources>

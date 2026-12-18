@@ -1,5 +1,7 @@
 package com.melox.player.ui.viewmodel
 
+import com.melox.player.cloud.cloudSongId
+
 import android.Manifest
 import android.app.Application
 import com.melox.player.R
@@ -1367,6 +1369,11 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         loadedRecommendations: List<MusicTrack>,
     ) {
         if (visibleMusicTracks(listOf(selectedTrack), hiddenFolderPaths.value, hiddenTrackUris.value).isEmpty()) return
+        if (selectedTrack.contentUri.cloudSongId() != null) {
+            val index = loadedRecommendations.indexOfFirst { it.contentUri == selectedTrack.contentUri }
+            if (index >= 0) playTracks(loadedRecommendations, index) else playTracks(listOf(selectedTrack), 0)
+            return
+        }
         playbackController.playHomeRecommendation(
             selectedTrack = selectedTrack,
             loadedRecommendations = loadedRecommendations,

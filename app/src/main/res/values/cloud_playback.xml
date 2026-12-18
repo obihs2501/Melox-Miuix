@@ -1,0 +1,7 @@
+<resources>
+    <string name="cloud_playback_retry">Connection lost. Your position is saved. Tap play to retry.</string>
+    <string name="cloud_playback_skip">Track unavailable. Skipping to the next track.</string>
+    <string name="cloud_playback_stop">Playback unavailable. Automatic skipping paused.</string>
+    <string name="cloud_playback_expired">Your NetEase session has expired</string>
+    <string name="cloud_playback_login">Open accounts</string>
+</resources>

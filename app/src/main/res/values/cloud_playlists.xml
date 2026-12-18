@@ -1,0 +1,7 @@
+<resources>
+    <string name="cloud_playlists_title">Cloud playlists</string>
+    <string name="cloud_playlists_empty">No cloud playlists</string>
+    <string name="cloud_playlists_load_failed">Could not load cloud playlists</string>
+    <string name="cloud_playlists_retry">Retry</string>
+    <string name="cloud_playlists_load_more">Load more</string>
+</resources>

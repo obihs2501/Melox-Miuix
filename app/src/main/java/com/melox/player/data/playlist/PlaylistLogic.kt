@@ -1,5 +1,6 @@
 package com.melox.player.data.playlist
 
+import com.melox.player.cloud.cloudSongId
 import com.melox.player.data.library.MusicSortConfig
 import com.melox.player.data.library.MusicSortField
 import com.melox.player.data.library.albumGroupKey
@@ -72,13 +73,21 @@ internal fun resolvePlaylistTracks(
     } else libraryTracks.associateBy(MusicTrack::contentUri)
     return playlist.entries.map { entry ->
         val currentTrack = libraryByContentUri[entry.trackSnapshot.contentUri]
+        val cloudTrack = entry.trackSnapshot.contentUri.cloudSongId() != null
         ResolvedPlaylistTrack(
             entry = entry,
             track = currentTrack ?: entry.trackSnapshot,
-            available = currentTrack != null && currentTrack.contentUri in readableContentUris,
+            available = if (cloudTrack) {
+                true
+            } else {
+                currentTrack != null && currentTrack.contentUri in readableContentUris
+            },
         )
     }
 }
+
+private fun MusicTrack.playlistTrackKey(): String =
+    contentUri.cloudSongId()?.let { "melox://song/$it" } ?: contentUri
 
 internal fun sortPlaylistTracks(
     tracks: List<ResolvedPlaylistTrack>,
@@ -121,10 +130,10 @@ internal fun addTracksToPlaylist(
     nowEpochMillis: Long,
     newEntryId: () -> String,
 ): LocalPlaylist {
-    val existingContentUris = playlist.entries
-        .mapTo(HashSet()) { entry -> entry.trackSnapshot.contentUri }
+    val existingSongs = playlist.entries
+        .mapTo(HashSet()) { entry -> entry.trackSnapshot.playlistTrackKey() }
     val addedEntries = tracks.mapNotNull { track ->
-        if (!existingContentUris.add(track.contentUri)) return@mapNotNull null
+        if (!existingSongs.add(track.playlistTrackKey())) return@mapNotNull null
         PlaylistTrackEntry(
             id = newEntryId(),
             addedAtEpochMillis = nowEpochMillis,

@@ -3,6 +3,7 @@ package com.melox.player.ui
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -206,6 +207,8 @@ import com.melox.player.ui.screen.playback.playerLayout
 import com.melox.player.ui.screen.playback.playerHidesSystemNavigation
 import com.melox.player.ui.screen.playback.rememberImmersiveArtworkBackdrops
 import com.melox.player.ui.screen.playlist.PlaylistDetailScreen
+import com.melox.player.ui.screen.playlist.CloudPlaylistDetailScreen
+import com.melox.player.data.playlist.cloudPlaylistIdOrNull
 import com.melox.player.ui.screen.playlist.PlaylistLibraryScreen
 import com.melox.player.ui.screen.settings.SettingsScreen
 import com.melox.player.ui.screen.settings.ScanMusicScreen
@@ -528,6 +531,7 @@ fun MeloxApp(
         }
     }
     var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+    var cloudPlaylistTitle by rememberSaveable { mutableStateOf("") }
     var playlistParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
     var playlistPickerTracks by remember { mutableStateOf<List<MusicTrack>?>(null) }
     var playlistPickerOnAdded by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -576,6 +580,30 @@ fun MeloxApp(
         listOf(albumsTitle, artistsTitle, foldersTitle)
     }
     val closePlayer = { playerTransition.close() }
+    val loginRequest = (context.applicationContext as com.melox.player.MeloxApplication).cloudLoginRequest
+    val expiredId by loginRequest.collectAsStateWithLifecycle()
+    val currentExpired = expiredId?.let { compactPlayback.currentItem?.contentUri == "melox://song/$it" } == true
+    LaunchedEffect(expiredId, currentExpired) {
+        if (!currentExpired) loginRequest.compareAndSet(expiredId, null)
+    }
+    com.melox.player.ui.component.OverlayDialog(
+        show = currentExpired,
+        title = stringResource(R.string.cloud_playback_expired),
+        enableWindowDim = true,
+        onDismissRequest = { loginRequest.value = null },
+    ) {
+        com.melox.player.ui.component.OverlayDialogActions(
+            dismissText = stringResource(R.string.clear_queue_confirm_cancel),
+            confirmText = stringResource(R.string.cloud_playback_login),
+            onDismiss = { loginRequest.value = null },
+            onConfirm = {
+                loginRequest.value = null
+                showQueue = false
+                closePlayer()
+                currentRoute = AppRoute.CLOUD
+            },
+        )
+    }
     val playerUsesFullPlayerStatusBar by remember(playerTransition) {
         derivedStateOf(structuralEqualityPolicy()) {
             playerSheetUsesFullPlayerStatusBar(playerTransition.progress)
@@ -887,6 +915,10 @@ fun MeloxApp(
             playlistParentRoute = parentRoute
             currentRoute = AppRoute.PLAYLIST_DETAIL
         }
+        fun openCloudPlaylist(playlist: com.melox.cloud.api.CloudPlaylist, parent: AppRoute) {
+            cloudPlaylistTitle = playlist.title
+            openPlaylist(com.melox.player.data.playlist.cloudPlaylistKey(playlist.id), parent)
+        }
         val returnToArtistParentAlbum: (String?) -> Unit = { targetAlbumKey ->
             artistParentAlbumKey?.let { parentAlbumKey ->
                 selectedAlbumKey = targetAlbumKey ?: parentAlbumKey
@@ -1195,6 +1227,7 @@ fun MeloxApp(
                     if (searchQuery != null && !canSearch) return@PlayerPage
                     if (overview) {
                         LibraryOverviewScreen(
+                            onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
                             albums = sortedAlbums(),
                             artists = sortedArtists(),
                             folders = if (
@@ -1525,6 +1558,8 @@ fun MeloxApp(
                             miniPlayerTop = miniPlayerTop,
                             playerContentBounds = playerContentBounds,
                             onTrackClick = onSongListTrackClick,
+                            cloudSearchEnabled = true,
+                            onSearchQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
                             displayedTracks = songs.displayed,
                             queueTracks = songs.queue,
                             sectionIndexMap = musicPresentation.queueSectionIndexMap,
@@ -2757,6 +2792,7 @@ fun MeloxApp(
                                                         libraryContent(outerPadding, libraryRoutes.indexOf(route.route), navigateBack)
                                                     AppRoute.PLAYLISTS ->
                                                         PlaylistLibraryScreen(
+                                                            onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.PLAYLISTS) },
                                                             playlists = playlistState.playlists,
                                                             loaded = playlistState.loaded,
                                                             onMovePlaylists = viewModel::movePlaylists,
@@ -2784,6 +2820,26 @@ fun MeloxApp(
                                                         )
 
                                                     AppRoute.PLAYLIST_DETAIL -> {
+                                                        val cloudId = route.contentKey?.cloudPlaylistIdOrNull()
+                                                        if (cloudId != null) {
+                                                            CloudPlaylistDetailScreen(
+                                                                playlist = com.melox.cloud.api.CloudPlaylist(
+                                                                    cloudId, cloudPlaylistTitle, null, 0, false,
+                                                                ),
+                                                                currentTrackId = currentTrackId,
+                                                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                                                bottomContentPadding = routeBottomPadding,
+                                                                onBack = navigateBack,
+                                                                selectionExitRequest = detailSelectionExitRequest,
+                                                                onSelectionModeChange = {},
+                                                                onTrackClick = onSongListTrackClick,
+                                                                onShufflePlay = viewModel::shuffleTracks,
+                                                                onAddToQueue = viewModel::insertIntoQueue,
+                                                                onAddToPlaylist = { openPlaylistPicker(listOf(it)) },
+                                                                miniPlayerTop = miniPlayerTop,
+                                                                playerContentBounds = playerContentBounds,
+                                                            )
+                                                        }
                                                         val playlist = remember(
                                                             playlistState.playlists,
                                                             route.contentKey,

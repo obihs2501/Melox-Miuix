@@ -1,5 +1,7 @@
 package com.melox.player.data.playback
 
+import com.melox.player.cloud.cloudSongId
+
 import android.content.Context
 import android.util.AtomicFile
 import androidx.core.net.toUri
@@ -249,7 +251,7 @@ internal class PlaybackSnapshotStore(context: Context) {
         }
     }
 
-    private fun canOpen(item: PlaybackQueueItem): Boolean = runCatching {
+    private fun canOpen(item: PlaybackQueueItem): Boolean = item.contentUri.cloudSongId() != null || runCatching {
         applicationContext.contentResolver
             .openFileDescriptor(item.contentUri.toUri(), "r")
             ?.use { true }

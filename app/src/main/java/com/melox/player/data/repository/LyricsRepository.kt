@@ -6,7 +6,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.melox.player.MeloxApplication
+import com.melox.player.cloud.cloudSongId
+import com.melox.player.data.lyrics.LatestCloudSongGuard
 import com.melox.player.data.lyrics.LyricsParser
+import com.melox.player.data.lyrics.loadCloudLyricsDocument
 import com.melox.player.model.LyricsDocument
 import com.melox.player.model.LyricsFormat
 import com.melox.player.model.LyricsFormatPriority
@@ -40,12 +44,20 @@ data class LyricsRequest(
 
 /** Reads timestamped lyrics from local audio metadata and sidecars. */
 class LyricsRepository(context: Context) {
-    private val contentResolver = context.applicationContext.contentResolver
-    private val musicRepository by lazy { MusicRepository(context.applicationContext) }
+    private val applicationContext = context.applicationContext
+    private val contentResolver = applicationContext.contentResolver
+    private val musicRepository by lazy { MusicRepository(applicationContext) }
     private val inFlight = ConcurrentHashMap<LyricsRequest, CompletableDeferred<LyricsDocument?>>()
+    private val cloudLyricsProvider by lazy { (applicationContext as? MeloxApplication)?.cloud?.lyrics }
+    private val cloudSongGuard = LatestCloudSongGuard()
 
     @Suppress("DEPRECATION")
     internal suspend fun loadForPlayback(request: LyricsRequest, refresh: Boolean = false): LyricsDocument? {
+        val cloudSongId = cloudSongGuard.begin(request.contentUri.cloudSongId())
+        if (cloudSongId != null) {
+            val document = readDocument(request)
+            return document.takeIf { cloudSongGuard.isCurrent(cloudSongId) }
+        }
         val uri = Uri.parse(request.contentUri)
         val location = if (uri.scheme == "file") {
             uri.path?.let(::File)?.let { it.name to it.parent }
@@ -81,10 +93,16 @@ class LyricsRepository(context: Context) {
     }
 
     suspend fun load(request: LyricsRequest): LyricsDocument? {
+        val cloudSongId = cloudSongGuard.begin(request.contentUri.cloudSongId())
         val result = CompletableDeferred<LyricsDocument?>()
-        inFlight.putIfAbsent(request, result)?.let { return it.await() }
+        inFlight.putIfAbsent(request, result)?.let { existing ->
+            val document = existing.await()
+            return document.takeIf { cloudSongId == null || cloudSongGuard.isCurrent(cloudSongId) }
+        }
         try {
-            return readDocument(request).also { result.complete(it) }
+            val document = readDocument(request)
+            result.complete(document)
+            return document.takeIf { cloudSongId == null || cloudSongGuard.isCurrent(cloudSongId) }
         } catch (failure: Throwable) {
             result.completeExceptionally(failure)
             throw failure
@@ -93,7 +111,16 @@ class LyricsRepository(context: Context) {
         }
     }
 
-    private fun readDocument(request: LyricsRequest): LyricsDocument? {
+    private suspend fun readDocument(request: LyricsRequest): LyricsDocument? {
+        val cloudSongId = request.contentUri.cloudSongId()
+        if (cloudSongId != null) {
+            val provider = cloudLyricsProvider ?: return null
+            return loadCloudLyricsDocument(
+                songId = cloudSongId,
+                durationMs = request.durationMs,
+                guard = cloudSongGuard,
+            ) { provider.lyrics(it) }
+        }
         var readFailure: Exception? = null
         val failedSources = mutableSetOf<LyricsSource>()
         lyricsSourceOrder(request.sourcePriority).forEach { source ->

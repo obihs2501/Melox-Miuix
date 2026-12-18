@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import com.melox.player.ui.component.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,8 +43,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.melox.cloud.api.CloudPlaylist
 import com.melox.player.R
 import com.melox.player.model.LocalPlaylist
+import com.melox.player.ui.screen.home.HomeSectionTitle
 import com.melox.player.ui.component.TopAppBar
 import com.melox.player.ui.component.PageScaffold
 import com.melox.player.ui.component.TopBarBackdrop
@@ -72,10 +75,12 @@ fun PlaylistLibraryScreen(
     onCreatePlaylist: () -> Unit,
     onPlaylistClick: (LocalPlaylist) -> Unit,
     onMovePlaylists: (List<String>) -> Boolean,
+    onCloudPlaylistClick: (CloudPlaylist) -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val layoutDirection = LocalLayoutDirection.current
     val gridState = rememberLazyGridState()
+    val cloudPlaylistsState = rememberCloudPlaylists()
     var draftPlaylists by remember { mutableStateOf(playlists) }
     var draggedPlaylistId by remember { mutableStateOf<String?>(null) }
     var baselineIds by remember { mutableStateOf<List<String>?>(null) }
@@ -176,6 +181,11 @@ fun PlaylistLibraryScreen(
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
                     overscrollEffect = null,
                 ) {
+                    val cloudHasContent = cloudPlaylistsState.signedIn && (
+                        cloudPlaylistsState.loading ||
+                            cloudPlaylistsState.failed ||
+                            cloudPlaylistsState.playlists.isNotEmpty()
+                        )
                     if (!loaded) {
                         item(
                             key = "playlist_library_loading",
@@ -190,7 +200,7 @@ fun PlaylistLibraryScreen(
                                 InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
                             }
                         }
-                    } else if (playlists.isEmpty()) {
+                    } else if (playlists.isEmpty() && !cloudHasContent) {
                         item(
                             key = "empty_playlist_library",
                             span = { GridItemSpan(maxLineSpan) },
@@ -263,6 +273,86 @@ fun PlaylistLibraryScreen(
                                                 }
                                             }
                                         },
+                                )
+                            }
+                        }
+                    }
+                    if (cloudPlaylistsState.signedIn) {
+                        item(
+                            key = "cloud_playlists_title",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            HomeSectionTitle(
+                                stringRes = R.string.cloud_playlists_title,
+                                topPadding = 8.dp,
+                                endPadding = 28.dp,
+                            )
+                        }
+                        when {
+                            cloudPlaylistsState.playlists.isEmpty() &&
+                                (cloudPlaylistsState.loading || !cloudPlaylistsState.loaded) -> {
+                                item(
+                                    key = "cloud_playlists_loading",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    CloudPlaylistsLoadingCard()
+                                }
+                            }
+                            cloudPlaylistsState.playlists.isEmpty() && cloudPlaylistsState.failed -> {
+                                item(
+                                    key = "cloud_playlists_error",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    CloudPlaylistsMessageCard(
+                                        message = stringResource(R.string.cloud_playlists_load_failed),
+                                        actionLabel = stringResource(R.string.cloud_playlists_retry),
+                                        onAction = cloudPlaylistsState::retry,
+                                    )
+                                }
+                            }
+                            cloudPlaylistsState.playlists.isEmpty() -> {
+                                item(
+                                    key = "cloud_playlists_empty",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    CloudPlaylistsMessageCard(
+                                        message = stringResource(R.string.cloud_playlists_empty),
+                                    )
+                                }
+                            }
+                            else -> {
+                                items(
+                                    items = cloudPlaylistsState.playlists,
+                                    key = { playlist -> "cloud:${playlist.id}" },
+                                ) { playlist ->
+                                    CloudPlaylistCard(
+                                        playlist = playlist,
+                                        onClick = {
+                                            if (draggedPlaylistId == null) {
+                                                onCloudPlaylistClick(playlist)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (
+                            cloudPlaylistsState.playlists.isNotEmpty() &&
+                            (
+                                cloudPlaylistsState.hasMore ||
+                                    cloudPlaylistsState.loadingMore ||
+                                    cloudPlaylistsState.loadMoreFailed
+                                )
+                        ) {
+                            item(
+                                key = "cloud_playlists_footer",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                CloudPlaylistsFooter(
+                                    loadingMore = cloudPlaylistsState.loadingMore,
+                                    loadMoreFailed = cloudPlaylistsState.loadMoreFailed,
+                                    hasMore = cloudPlaylistsState.hasMore,
+                                    onLoadMore = cloudPlaylistsState::loadMore,
                                 )
                             }
                         }

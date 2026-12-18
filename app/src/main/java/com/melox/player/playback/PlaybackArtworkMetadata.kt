@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import com.melox.player.cloud.cloudSongId
+import com.melox.player.ui.component.library.loadArtworkBitmap
 import com.melox.player.data.library.coverPicturePriority
 import com.melox.player.data.library.readEmbeddedArtwork
 import com.melox.player.data.library.renderPlaceholderArtwork
@@ -62,8 +64,14 @@ internal fun needsPlaybackArtwork(
     hasCoverArtwork: Boolean,
 ): Boolean = placeholderDark?.let { it != currentDark } ?: !hasCoverArtwork
 
-internal fun Context.loadPlaybackArtworkData(contentUri: String): ByteArray? =
-    readEmbeddedArtwork(this, contentUri, decode = ::decodePlaybackArtwork)?.toArtworkData()
+internal suspend fun Context.loadPlaybackArtworkData(contentUri: String): ByteArray? {
+    if (contentUri.cloudSongId() != null) {
+        val cached = loadArtworkBitmap(this, contentUri, 0, 0, LOCK_SCREEN_ARTWORK_SIZE_PX, foreground = true)
+        // The JPEG encoder recycles its input. Leave the shared artwork cache intact.
+        return cached?.copy(Bitmap.Config.ARGB_8888, false)?.toArtworkData()
+    }
+    return readEmbeddedArtwork(this, contentUri, decode = ::decodePlaybackArtwork)?.toArtworkData()
+}
 
 internal fun Context.loadPlaybackPlaceholderData(dark: Boolean): ByteArray? {
     val configuration = Configuration(resources.configuration)
