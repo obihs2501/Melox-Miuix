@@ -91,9 +91,20 @@ def manifest(path, packaged=False):
         for intent in node.findall('intent-filter'):
             actions = {a.get(ANDROID + 'name') for a in intent.findall('action')}
             categories = {c.get(ANDROID + 'name') for c in intent.findall('category')}
-            if actions & {'android.intent.action.VIEW', 'android.intent.action.SEND'}:
-                check(not any(d.get(ANDROID + 'mimeType', '').startswith('audio/') for d in intent.findall('data')),
-                      f'Unexpected external audio intent on {node.tag} {name}: {sorted(actions)}')
+            if actions & {'android.intent.action.VIEW', 'android.intent.action.SEND', 'android.intent.action.SEND_MULTIPLE'}:
+                data = intent.findall('data')
+                if any(d.get(ANDROID + 'mimeType', '').startswith('audio/') for d in data):
+                    # Media3's validation activity is only callable by privileged Bluetooth clients.
+                    bluetooth_validation = (
+                        node.tag == 'activity' and name == 'androidx.media3.session.BluetoothValidationActivity'
+                        and node.get(ANDROID + 'permission') == 'android.permission.BLUETOOTH_PRIVILEGED'
+                        and actions == {'android.intent.action.VIEW'} and not categories
+                        and {(k, v) for d in data for k, v in d.attrib.items()} == {
+                            (ANDROID + 'scheme', 'content'), (ANDROID + 'host', 'media'),
+                            (ANDROID + 'pathPrefix', '/internal/audio/media/'), (ANDROID + 'mimeType', 'audio/*'),
+                        }
+                    )
+                    check(bluetooth_validation, f'Unexpected external audio intent on {node.tag} {name}: {sorted(actions)}')
             if 'android.intent.action.MAIN' in actions and 'android.intent.category.LAUNCHER' in categories:
                 launchers.append((node.tag, name))
             media |= bool(actions & {'androidx.media3.session.MediaSessionService',
