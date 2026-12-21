@@ -184,7 +184,7 @@ internal class LxAudioResolver(
                 if (marker || tooShort) {
                     StreamProbe(
                         trial = true,
-                        detail = "len=$length expected=${expectedBytes.toLong()} url=${logSafeUrl(finalUrl)}",
+                        detail = "len=$length expected=${expectedBytes.toLong()} url=${safeUrl(finalUrl)}",
                     )
                 } else {
                     StreamProbe(false)
@@ -255,6 +255,11 @@ internal class LxAudioResolver(
         }
         return null
     }
+
+    private fun safeUrl(url: String): String = runCatching {
+        val parsed = URL(url)
+        "${parsed.protocol}://${parsed.host}${parsed.path.take(80)}"
+    }.getOrDefault(url.take(120))
 
     private fun healthFailed(reason: String, started: Long): LxSourceHealth {
         val elapsed = SystemClock.elapsedRealtime() - started
