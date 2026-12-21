@@ -49,10 +49,10 @@ import com.milu.music.ui.component.TopBarBackdrop
 import com.milu.music.ui.component.adjustPadding
 import com.milu.music.ui.component.library.SelectionActionsAnimatedContent
 import com.milu.music.ui.component.library.SelectionNavigationIconAnimatedContent
+import com.milu.music.ui.component.PageScaffold
 import com.milu.music.ui.component.navigationBackIcon
 import com.milu.music.ui.component.overScrollVertical
 import com.milu.music.ui.component.topBarIconSize
-import com.milu.music.ui.PageScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -112,7 +112,7 @@ internal fun LxSourcesScreen(
     val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior()
 
-    val backIcon = remember { navigationBackIcon() }
+    val backIcon = navigationBackIcon()
     val selectAllIcon = remember { MiuixIcons.Symbol.SelectAll.toImageVector() }
     val multiSelectIcon = remember { MiuixIcons.Symbol.MultiSelect.toImageVector() }
     val resetIcon = remember { MiuixIcons.Symbol.Reset.toImageVector() }
