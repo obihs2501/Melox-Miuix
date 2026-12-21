@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import com.melox.player.ui.component.adjustPadding
 import com.melox.player.ui.component.LocalGlassSearchQuery
 import com.melox.player.ui.component.PageScaffold
@@ -14,6 +19,21 @@ import com.melox.player.ui.component.TopAppBar
 import com.melox.player.ui.component.TopBarBackdrop
 import com.melox.player.ui.component.refreshFixedWallpaperSample
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+
+// Compose forwards a descendant scrollable's leftover post-scroll to ancestor scrollables,
+// including the root tab Pager. Consume horizontal leftovers at the root page boundary so
+// horizontal rows and pagers inside a page bounce at their own edge instead of dragging
+// the root pager toward a neighboring tab.
+private object RootPageHorizontalEdgeGuard : NestedScrollConnection {
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset = if (available.x == 0f) Offset.Zero else Offset(available.x, 0f)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (available.x == 0f) Velocity.Zero else Velocity(available.x, 0f)
+}
 
 @Composable
 internal fun PlayerPage(
@@ -70,6 +90,7 @@ internal fun PlayerPage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (isRootPage) Modifier.nestedScroll(RootPageHorizontalEdgeGuard) else Modifier)
                 .then(if (showingSearch) Modifier else Modifier.refreshFixedWallpaperSample()),
         ) {
             content(
