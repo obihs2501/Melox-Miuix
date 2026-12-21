@@ -937,6 +937,31 @@
   // ------------------------------------------------------------ script host ---
 
   var runtimes = Object.create(null);
+  var pendingLoadId = null;
+
+  function reportLoadError(scriptId, message) {
+    if (!scriptId) return;
+    try {
+      if (bridge && typeof bridge.onLoadError === 'function') {
+        bridge.onLoadError(scriptId, String(message || 'script error'));
+      }
+    } catch (_) {}
+  }
+
+  if (root && typeof root.addEventListener === 'function') {
+    root.addEventListener('error', function (event) {
+      if (!pendingLoadId) return;
+      reportLoadError(pendingLoadId, (event && event.message) || 'script error');
+    });
+    root.addEventListener('unhandledrejection', function (event) {
+      if (!pendingLoadId) return;
+      var reason = event && event.reason;
+      var message = typeof reason === 'string'
+        ? reason
+        : (reason && reason.message) ? reason.message : String(reason);
+      reportLoadError(pendingLoadId, message);
+    });
+  }
 
   function makeScriptConsole(scriptId) {
     function emit(level) {
@@ -1003,6 +1028,7 @@
     try {
     var rt = { handler: null, console: makeScriptConsole(scriptId) };
     runtimes[scriptId] = rt;
+    pendingLoadId = scriptId;
     code = String(code || '');
     var scriptMeta = parseScriptMeta(code, name);
     var lx = {
@@ -1025,6 +1051,7 @@
       },
       send: function (eventName, data) {
         if (eventName === 'inited') {
+          if (pendingLoadId === scriptId) pendingLoadId = null;
           try {
             if (bridge && typeof bridge.onInited === 'function') {
               bridge.onInited(scriptId, JSON.stringify(data || {}));
