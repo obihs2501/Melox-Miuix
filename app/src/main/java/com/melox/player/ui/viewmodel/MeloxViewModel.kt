@@ -1473,6 +1473,13 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Extends a roaming queue without the user-facing "added to queue" confirmation. */
+    fun appendToQueue(tracks: List<MusicTrack>) {
+        val visibleTracks = playableCloudTracks(tracks)
+        if (visibleTracks.isEmpty()) return
+        playbackController.insertTracks(visibleTracks, QueueInsertion.END) {}
+    }
+
     fun jumpToQueueItem(index: Int) = playbackController.jumpTo(index)
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) =

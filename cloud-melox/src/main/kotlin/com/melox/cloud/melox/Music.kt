@@ -135,6 +135,25 @@ internal class Music(
         return parseTracks(response.optJSONArray("data")).distinctBy(CloudTrack::id).take(30)
     }
 
+    override suspend fun recentSongs(limit: Int): List<CloudTrack> {
+        if (limit <= 0) return emptyList()
+        val state = auth.state.value
+        if (state.active == null) throw CloudException(CloudError.LoginExpired)
+        val response = api.call(
+            "/api/play-record/song/list",
+            mapOf("limit" to limit.coerceAtMost(RECENT_SONGS_LIMIT).toString()),
+            state.revision,
+        )
+        val rows = response.optJSONObject("data")?.optJSONArray("list")
+            ?: throw CloudException(CloudError.InvalidResponse)
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val song = rows.optJSONObject(index)?.optJSONObject("data") ?: continue
+                parseTrack(song)?.let(::add)
+            }
+        }.distinctBy(CloudTrack::id)
+    }
+
     override suspend fun recommendedPlaylists(): List<CloudPlaylist> {
         val response = api.call(
             "/api/personalized/playlist", mapOf("limit" to "12", "total" to "true", "n" to "1000"),
@@ -527,6 +546,7 @@ internal class Music(
 
     private companion object {
         const val SEARCH_PAGE_CAP = 20
+        const val RECENT_SONGS_LIMIT = 200
         const val GUEST_NEW_SONG_LIMIT = 30
         const val DAILY_RECOMMEND_LIMIT = 100
         const val SONG_DETAIL_PAGE_SIZE = 100

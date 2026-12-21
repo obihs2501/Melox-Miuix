@@ -119,6 +119,52 @@ class MusicTest {
     }
 
     @Test
+    fun recentSongsRequireLoginAndParseListeningHistory() = runBlocking {
+        val scope = testScope()
+        try {
+            val api = RecordingApi { path, _, revision ->
+                assertEquals("/api/play-record/song/list", path)
+                assertEquals(4L, revision)
+                JSONObject()
+                    .put("code", 200)
+                    .put(
+                        "data",
+                        JSONObject().put(
+                            "list",
+                            JSONArray()
+                                .put(JSONObject().put("data", song(11L, artwork = "http://p1.music.126.net/11.jpg")))
+                                .put(JSONObject().put("data", song(11L)))
+                                .put(JSONObject().put("data", song(12L)))
+                                .put(JSONObject()),
+                        ),
+                    )
+            }
+            val guest = Music(api, FakeAuth(CloudAccountState()), scope)
+            assertEquals(CloudError.LoginExpired, expectCloudError { guest.recentSongs() })
+            assertTrue(api.calls.isEmpty())
+            assertTrue(guest.recentSongs(limit = 0).isEmpty())
+
+            val account = CloudAccount(42L, "tester")
+            val music = Music(
+                api,
+                FakeAuth(CloudAccountState(accounts = listOf(account), active = account, revision = 4L)),
+                scope,
+            )
+
+            val tracks = music.recentSongs()
+            assertEquals("100", api.calls.single().params["limit"])
+            assertEquals(listOf(11L, 12L), tracks.map { it.id })
+            assertEquals("歌曲11", tracks.first().title)
+            assertEquals("https://p1.music.126.net/11.jpg", tracks.first().artwork)
+
+            music.recentSongs(limit = 500)
+            assertEquals("200", api.calls.last().params["limit"])
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun guestRecommendationsUseOfficialChineseNewSongs() = runBlocking {
         val scope = testScope()
         try {

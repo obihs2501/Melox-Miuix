@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cloud_home_song_radio_title">Song radio</string>
+    <string name="cloud_home_song_radio_title">Private roam</string>
     <string name="cloud_home_song_radio_description">%1$d songs picked for you</string>
-    <string name="cloud_home_song_radio_play">Play all</string>
+    <string name="cloud_home_song_radio_description_active">Roaming · similar songs play on</string>
+    <string name="cloud_home_song_radio_play">Start roaming</string>
     <string name="cloud_home_song_radio_refresh">Shuffle</string>
     <string name="cloud_home_song_radio_empty">No songs to play right now</string>
-    <string name="cloud_home_song_radio_failed">Song radio unavailable</string>
+    <string name="cloud_home_song_radio_failed">Private roam unavailable</string>
     <string name="cloud_home_recommended_playlists_title">Recommended playlists</string>
     <string name="cloud_home_recommended_playlists_empty">No recommended playlists yet</string>
     <string name="cloud_home_recommended_playlists_failed">Recommended playlists unavailable</string>

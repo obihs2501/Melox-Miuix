@@ -1,10 +1,13 @@
 package com.melox.player.ui.screen.home
 
 import top.yukonga.miuix.kmp.icon.symbol.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import com.melox.cloud.api.CloudPlaylist
 import com.melox.cloud.api.RecommendationType
 import com.melox.player.R
 import com.melox.player.model.MusicTrack
+import com.melox.player.ui.PlayerPagerNavigationSpringSpec
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.graphics.Bitmap
@@ -137,6 +140,9 @@ internal fun HomeScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     onCloudPlaylistClick: (CloudPlaylist) -> Unit = {},
+    onSearchClick: () -> Unit = {},
+    roamActive: Boolean = false,
+    onRoamStart: (List<MusicTrack>) -> Unit = {},
 ) {
     val artworkSize = if (landscape) 240.dp else HomeRecommendationArtworkSize
     val layoutDirection = LocalLayoutDirection.current
@@ -172,6 +178,9 @@ internal fun HomeScreen(
             ),
             overscrollEffect = null,
         ) {
+        item(key = "home_search_bar", contentType = "search") {
+            HomeSearchBox(onClick = onSearchClick)
+        }
         item(key = "home_recommendation_title") {
             HomeSectionTitle(recommendationTitleRes)
         }
@@ -189,6 +198,7 @@ internal fun HomeScreen(
                     scrollState = pagerState,
                     snap = PagerDefaults.flingBehavior(
                         state = pagerState,
+                        snapAnimationSpec = PlayerPagerNavigationSpringSpec,
                     ),
                     canHandoff = false,
                 )
@@ -290,7 +300,8 @@ internal fun HomeScreen(
                     } else {
                         HomeSongRadioCard(
                             tracks = radioTracks,
-                            onPlay = { onRecommendationClick(radioTracks.first(), radioTracks) },
+                            roamActive = roamActive,
+                            onRoamStart = { onRoamStart(radioTracks) },
                             onRefresh = cloudSongRadioController::refresh,
                         )
                     }
@@ -501,9 +512,47 @@ private fun HomeCloudSectionMessageCard(
 }
 
 @Composable
+private fun HomeSearchBox(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PageCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+        cornerRadius = 20.dp,
+        pressFeedbackType = PressFeedbackType.Sink,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = MiuixIcons.Symbol.Search.toImageVector(),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Text(
+                text = stringResource(R.string.cloud_search_home_hint),
+                style = MiuixTheme.textStyles.body1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun HomeSongRadioCard(
     tracks: List<MusicTrack>,
-    onPlay: () -> Unit,
+    roamActive: Boolean,
+    onRoamStart: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -526,7 +575,7 @@ private fun HomeSongRadioCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = tracks.first().title ?: stringResource(R.string.music_unknown_title),
+                    text = stringResource(R.string.cloud_home_song_radio_title),
                     style = MiuixTheme.textStyles.title4,
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onSurface,
@@ -534,10 +583,18 @@ private fun HomeSongRadioCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = stringResource(R.string.cloud_home_song_radio_description, tracks.size),
+                    text = if (roamActive) {
+                        stringResource(R.string.cloud_home_song_radio_description_active)
+                    } else {
+                        stringResource(R.string.cloud_home_song_radio_description, tracks.size)
+                    },
                     modifier = Modifier.padding(top = 4.dp),
                     style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = if (roamActive) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -558,7 +615,7 @@ private fun HomeSongRadioCard(
         }
         HomeEmptyActionRow(
             label = stringResource(R.string.cloud_home_song_radio_play),
-            onClick = onPlay,
+            onClick = onRoamStart,
         )
     }
 }

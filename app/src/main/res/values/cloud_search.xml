@@ -5,6 +5,7 @@
     <string name="cloud_home_error_title">Online recommendations unavailable</string>
     <string name="cloud_home_error_description">Check your connection and try again</string>
     <string name="cloud_home_fallback_notice">Showing local recommendations</string>
+    <string name="cloud_search_home_hint">Search songs, artists, albums</string>
     <string name="cloud_search_history_title">Recent searches</string>
     <string name="cloud_search_history_clear">Clear</string>
     <string name="cloud_search_load_failed">Could not load online results</string>

@@ -10,4 +10,24 @@
     <string name="cloud_library_empty">No playlists yet</string>
     <string name="cloud_library_load_failed">Could not load playlists</string>
     <string name="cloud_library_retry">Retry</string>
+    <string name="cloud_library_tab_liked">Liked</string>
+    <string name="cloud_library_tab_playlists">Playlists</string>
+    <string name="cloud_library_tab_recent">Recent</string>
+    <string name="cloud_library_loading">Loading…</string>
+    <string name="cloud_liked_title">Liked songs</string>
+    <string name="cloud_liked_loading">Loading…</string>
+    <string name="cloud_liked_play_all">Play all</string>
+    <string name="cloud_liked_shuffle">Shuffle</string>
+    <string name="cloud_liked_guest">Sign in to NetEase Cloud Music to see your liked songs</string>
+    <string name="cloud_liked_empty">No liked songs yet</string>
+    <string name="cloud_liked_load_failed">Could not load liked songs</string>
+    <string name="cloud_recent_title">Recently played</string>
+    <string name="cloud_recent_guest">Sign in to NetEase Cloud Music to see your listening history</string>
+    <string name="cloud_recent_empty">No listening history yet</string>
+    <string name="cloud_recent_load_failed">Could not load listening history</string>
+    <plurals name="cloud_library_playlist_count">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlists</item>
+    </plurals>
+    <string name="cloud_library_playlist_count_more">%1$d+ playlists</string>
 </resources>

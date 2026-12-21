@@ -10,4 +10,23 @@
     <string name="cloud_library_empty">暂无歌单</string>
     <string name="cloud_library_load_failed">歌单加载失败</string>
     <string name="cloud_library_retry">重试</string>
+    <string name="cloud_library_tab_liked">我喜欢</string>
+    <string name="cloud_library_tab_playlists">歌单</string>
+    <string name="cloud_library_tab_recent">最近播放</string>
+    <string name="cloud_library_loading">加载中…</string>
+    <string name="cloud_liked_title">我喜欢的音乐</string>
+    <string name="cloud_liked_loading">加载中…</string>
+    <string name="cloud_liked_play_all">播放全部</string>
+    <string name="cloud_liked_shuffle">随机播放</string>
+    <string name="cloud_liked_guest">登录网易云音乐后查看我喜欢的音乐</string>
+    <string name="cloud_liked_empty">还没有喜欢的歌曲</string>
+    <string name="cloud_liked_load_failed">喜欢的音乐加载失败</string>
+    <string name="cloud_recent_title">最近播放</string>
+    <string name="cloud_recent_guest">登录网易云音乐后查看最近播放</string>
+    <string name="cloud_recent_empty">暂无播放记录</string>
+    <string name="cloud_recent_load_failed">播放记录加载失败</string>
+    <plurals name="cloud_library_playlist_count">
+        <item quantity="other">%1$d 个歌单</item>
+    </plurals>
+    <string name="cloud_library_playlist_count_more">%1$d+ 个歌单</string>
 </resources>
