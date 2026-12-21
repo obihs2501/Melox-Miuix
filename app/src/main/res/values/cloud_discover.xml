@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_discover_category_recommended">推荐歌单</string>
+    <string name="cloud_discover_category_charts">排行榜</string>
+    <string name="cloud_discover_category_high_quality">精品歌单</string>
+    <string name="cloud_discover_category_all">全部</string>
+    <string name="cloud_discover_category_mandarin">华语</string>
+    <string name="cloud_discover_category_western">欧美</string>
+    <string name="cloud_discover_category_pop">流行</string>
+    <string name="cloud_discover_category_rock">摇滚</string>
+    <string name="cloud_discover_category_folk">民谣</string>
+    <string name="cloud_discover_category_electronic">电子</string>
+    <string name="cloud_discover_category_light">轻音乐</string>
+    <string name="cloud_discover_category_soundtrack">影视原声</string>
+    <string name="cloud_discover_category_acg">ACG</string>
+    <string name="cloud_discover_load_failed">歌单加载失败</string>
+    <string name="cloud_discover_empty">暂无歌单</string>
+</resources>

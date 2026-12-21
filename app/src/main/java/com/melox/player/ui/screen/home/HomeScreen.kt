@@ -17,6 +17,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import com.melox.player.ui.component.Icon
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -39,6 +40,7 @@ import com.melox.player.ui.component.PageCard
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PageSize
@@ -143,11 +145,15 @@ internal fun HomeScreen(
     onSearchClick: () -> Unit = {},
     roamActive: Boolean = false,
     onRoamStart: (List<MusicTrack>) -> Unit = {},
+    onPlayQueue: (List<MusicTrack>) -> Unit = {},
+    onPlayHotChart: () -> Unit = {},
+    hotChartLoading: Boolean = false,
 ) {
     val artworkSize = if (landscape) 240.dp else HomeRecommendationArtworkSize
     val layoutDirection = LocalLayoutDirection.current
     val cloudSongRadioController = rememberCloudSongRadio()
     val cloudPlaylistsController = rememberCloudRecommendedPlaylists()
+    val cloudChartPlaylistsController = rememberCloudChartPlaylists()
     val cloudAccountKey = rememberCloudHomeAccountKey()
     val signedIn = cloudAccountKey.accountId != null
     val cloudRecommendationState = cloudRecommendationController.state
@@ -178,8 +184,37 @@ internal fun HomeScreen(
             ),
             overscrollEffect = null,
         ) {
+        item(key = "home_greeting", contentType = "greeting") {
+            HomeGreeting()
+        }
         item(key = "home_search_bar", contentType = "search") {
             HomeSearchBox(onClick = onSearchClick)
+        }
+        item(key = "home_quick_actions", contentType = "quick_actions") {
+            val radioTracks = (cloudSongRadioController.state as? CloudSongRadioState.Loaded)
+                ?.tracks.orEmpty()
+            val radioLoading = cloudSongRadioController.state is CloudSongRadioState.Loading
+            val dailyLoading = cloudRecommendationState is CloudHomeRecommendationState.Loading
+            HomeQuickActionsRow(
+                dailyLoading = dailyLoading,
+                onDailyClick = {
+                    when {
+                        recommendationTracks.isNotEmpty() -> onPlayQueue(recommendationTracks)
+                        cloudRecommendationState is CloudHomeRecommendationState.Failed ->
+                            cloudRecommendationController.retry()
+                    }
+                },
+                hotLoading = hotChartLoading,
+                onHotClick = onPlayHotChart,
+                roamActive = roamActive,
+                roamLoading = radioLoading,
+                onRoamClick = {
+                    when {
+                        radioTracks.isNotEmpty() -> onRoamStart(radioTracks)
+                        !radioLoading -> cloudSongRadioController.refresh()
+                    }
+                },
+            )
         }
         item(key = "home_recommendation_title") {
             HomeSectionTitle(recommendationTitleRes)
@@ -274,6 +309,36 @@ internal fun HomeScreen(
                 HomeCloudSectionMessageCard(
                     title = stringResource(R.string.cloud_home_recommendations_empty),
                 )
+            }
+        }
+
+        item(key = "home_charts_title") {
+            HomeSectionTitle(R.string.cloud_home_charts_title)
+        }
+        item(key = "home_charts") {
+            when (val chartsState = cloudChartPlaylistsController.state) {
+                CloudRecommendedPlaylistsState.Loading -> HomeCloudSectionLoadingCard()
+
+                CloudRecommendedPlaylistsState.Failed -> HomeCloudSectionMessageCard(
+                    title = stringResource(R.string.cloud_home_charts_failed),
+                    description = stringResource(R.string.cloud_home_error_description),
+                    actionLabel = stringResource(R.string.cloud_home_retry),
+                    onAction = cloudChartPlaylistsController::retry,
+                )
+
+                is CloudRecommendedPlaylistsState.Loaded -> {
+                    val charts = chartsState.playlists
+                    if (charts.isEmpty()) {
+                        HomeCloudSectionMessageCard(
+                            title = stringResource(R.string.cloud_home_charts_empty),
+                        )
+                    } else {
+                        HomeCloudPlaylistRow(
+                            playlists = charts,
+                            onCloudPlaylistClick = onCloudPlaylistClick,
+                        )
+                    }
+                }
             }
         }
 
@@ -541,6 +606,149 @@ private fun HomeSearchBox(
                 text = stringResource(R.string.cloud_search_home_hint),
                 style = MiuixTheme.textStyles.body1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeGreeting(modifier: Modifier = Modifier) {
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val greetingRes = when {
+        hour < 12 -> R.string.cloud_home_greeting_morning
+        hour < 18 -> R.string.cloud_home_greeting_afternoon
+        else -> R.string.cloud_home_greeting_evening
+    }
+    Text(
+        text = stringResource(greetingRes),
+        modifier = modifier.padding(start = 28.dp, top = 4.dp, end = 28.dp, bottom = 12.dp),
+        style = MiuixTheme.textStyles.title1,
+        fontWeight = FontWeight.Medium,
+        color = MiuixTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun HomeQuickActionsRow(
+    dailyLoading: Boolean,
+    onDailyClick: () -> Unit,
+    hotLoading: Boolean,
+    onHotClick: () -> Unit,
+    roamActive: Boolean,
+    roamLoading: Boolean,
+    onRoamClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = HomeRecommendationSectionBottomSpacing),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "quick_daily", contentType = "quick") {
+            HomeQuickActionCard(
+                icon = MiuixIcons.Symbol.DailySelection.toImageVector(),
+                title = stringResource(R.string.cloud_home_quick_daily),
+                summary = if (dailyLoading) {
+                    stringResource(R.string.cloud_home_quick_loading)
+                } else {
+                    stringResource(R.string.cloud_home_quick_daily_summary)
+                },
+                onClick = onDailyClick,
+            )
+        }
+        item(key = "quick_hot", contentType = "quick") {
+            HomeQuickActionCard(
+                icon = MiuixIcons.Symbol.Starred.toImageVector(),
+                title = stringResource(R.string.cloud_home_quick_hot),
+                summary = if (hotLoading) {
+                    stringResource(R.string.cloud_home_quick_loading)
+                } else {
+                    stringResource(R.string.cloud_home_quick_hot_summary)
+                },
+                onClick = onHotClick,
+            )
+        }
+        item(key = "quick_roam", contentType = "quick") {
+            HomeQuickActionCard(
+                icon = MiuixIcons.Symbol.SoundWave.toImageVector(),
+                title = stringResource(R.string.cloud_home_quick_roam),
+                summary = when {
+                    roamActive -> stringResource(R.string.cloud_home_quick_roam_active)
+                    roamLoading -> stringResource(R.string.cloud_home_quick_loading)
+                    else -> stringResource(R.string.cloud_home_quick_roam_summary)
+                },
+                highlighted = roamActive,
+                onClick = onRoamClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickActionCard(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+) {
+    PageCard(
+        modifier = modifier.width(HomeQuickActionCardWidth),
+        cornerRadius = 20.dp,
+        insideMargin = PaddingValues(0.dp),
+        pressFeedbackType = PressFeedbackType.Sink,
+        onClick = onClick,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(
+                        color = MiuixTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = MiuixTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Text(
+                text = title,
+                modifier = Modifier.padding(top = 12.dp),
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.Medium,
+                color = if (highlighted) {
+                    MiuixTheme.colorScheme.primary
+                } else {
+                    MiuixTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = summary,
+                modifier = Modifier.padding(top = 2.dp),
+                style = MiuixTheme.textStyles.footnote1,
+                color = if (highlighted) {
+                    MiuixTheme.colorScheme.primary
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1215,3 +1423,4 @@ internal val HomeSectionSpacing = 32.dp
 private val HomeRecommendationSectionBottomSpacing = 14.dp
 private val HomeEmptyCardContentHeight = 160.dp
 private val HomeCloudPlaylistCardWidth = 148.dp
+private val HomeQuickActionCardWidth = 152.dp

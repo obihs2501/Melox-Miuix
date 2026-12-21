@@ -166,6 +166,8 @@ import com.melox.player.ui.screen.library.rememberCloudLikedSongsState
 import com.melox.player.ui.screen.library.rememberCloudRecentSongsState
 import com.melox.player.ui.navigation.secondaryPageEnterMotion
 import com.melox.player.ui.screen.library.MusicListScreen
+import com.melox.player.ui.screen.discover.DiscoverScreen
+import com.melox.player.ui.screen.discover.rememberDiscoverPlaylistsState
 import com.melox.player.ui.screen.home.HomeScreen
 import com.melox.player.ui.screen.home.rememberCloudHomeAccountKey
 import com.melox.player.ui.screen.home.rememberCloudHomeRecommendations
@@ -228,12 +230,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val LIBRARY_ALBUMS_TAB_INDEX = 0
 private const val LIBRARY_ARTISTS_TAB_INDEX = 1
 private const val LIBRARY_FOLDERS_TAB_INDEX = 2
 private const val LIBRARY_TAB_COUNT = 3
 private const val ROAM_REFILL_THRESHOLD = 3
+private const val HOT_CHART_PLAYLIST_ID = 3778678L
+private const val HOT_CHART_TRACK_LIMIT = 50
 
 private data class PlaylistCreateRequest(
     val tracks: List<MusicTrack>,
@@ -371,13 +376,14 @@ fun MeloxApp(
     val cloudPlaylists = rememberCloudPlaylists()
     val cloudLikedSongs = rememberCloudLikedSongsState()
     val cloudRecentSongs = rememberCloudRecentSongsState()
+    val discoverPlaylists = rememberDiscoverPlaylistsState()
     val cloudMusic = remember(context) {
         (context.applicationContext as MeloxApplication).cloud.music
     }
     val cloudAccountKey = rememberCloudHomeAccountKey()
     LaunchedEffect(playerPagerState.selectedPage, cloudAccountKey) {
         when (playerPagerState.selectedPage) {
-            SONGS_TAB_INDEX -> cloudLikedSongs.ensureLoaded()
+            SONGS_TAB_INDEX -> discoverPlaylists.ensureLoaded()
             LIBRARY_TAB_INDEX -> {
                 cloudLikedSongs.ensureLoaded()
                 cloudRecentSongs.ensureLoaded()
@@ -421,8 +427,6 @@ fun MeloxApp(
             // Keep the current queue playing; the next track change retries.
         }
     }
-    var selectedSongUris by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var songsSelectionMode by remember { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     val playerTransition = rememberPlayerSheetTransitionState()
     val playerMounted by remember(playerTransition) {
@@ -559,12 +563,6 @@ fun MeloxApp(
             playerPagerState.syncPage(page)
         }
     }
-    LaunchedEffect(pagerState.currentPage, currentRoute) {
-        if (pagerState.currentPage != SONGS_TAB_INDEX || currentRoute != AppRoute.ROOT) {
-            selectedSongUris = emptySet()
-            songsSelectionMode = false
-        }
-    }
     LaunchedEffect(
         currentRoute,
         selectedAlbumKey,
@@ -578,16 +576,6 @@ fun MeloxApp(
     val glassMenus = remember { mutableStateMapOf<Any, GlassMenuEntry>() }
     val menuOwnsBack by remember {
         derivedStateOf(structuralEqualityPolicy()) { glassMenus.values.any { it.ownsBack() } }
-    }
-    BackHandler(
-        enabled = !menuOwnsBack && songsSelectionMode && !songSearchVisible &&
-            pagerState.currentPage == SONGS_TAB_INDEX &&
-            currentRoute == AppRoute.ROOT,
-    ) {
-        if (!menuOwnsBack) {
-            selectedSongUris = emptySet()
-            songsSelectionMode = false
-        }
     }
     LaunchedEffect(
         playerTransition.animationRequest,
@@ -908,6 +896,39 @@ fun MeloxApp(
                 viewModel.playTracks(tracks, 0)
             }
         }
+        var hotChartLoading by remember { mutableStateOf(false) }
+        val playHotChart: () -> Unit = {
+            if (!hotChartLoading) {
+                hotChartLoading = true
+                rootScope.launch {
+                    try {
+                        val tracks = cloudMusic
+                            .playlist(HOT_CHART_PLAYLIST_ID, 0, HOT_CHART_TRACK_LIMIT)
+                            .items
+                            .map { it.toMusicTrack() }
+                        if (tracks.isNotEmpty()) {
+                            viewModel.playTracks(tracks, 0)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                R.string.cloud_home_charts_empty,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        Toast.makeText(
+                            context,
+                            R.string.cloud_home_charts_failed,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    } finally {
+                        hotChartLoading = false
+                    }
+                }
+            }
+        }
         val sidebarRoutes = listOf(AppRoute.PLAYLISTS)
         val libraryContent: @Composable (PaddingValues, AppRoute, () -> Unit) -> Unit =
             { outerPadding, parent, onBack ->
@@ -1105,42 +1126,22 @@ fun MeloxApp(
                                 },
                                 roamActive = roamActive,
                                 onRoamStart = startRoam,
+                                onPlayQueue = { tracks ->
+                                    if (tracks.isNotEmpty()) {
+                                        viewModel.playTracks(tracks, 0)
+                                    }
+                                },
+                                onPlayHotChart = playHotChart,
+                                hotChartLoading = hotChartLoading,
                             )
                         }
                     }
 
                     SONGS_TAB_INDEX -> PlayerPage(
-                        title = if (songsSelectionMode) {
-                            if (selectedSongUris.isEmpty()) {
-                                stringResource(R.string.selection_choose_songs)
-                            } else {
-                                stringResource(
-                                    R.string.selection_selected_count,
-                                    selectedSongUris.size,
-                                )
-                            }
-                        } else {
-                            musicTitle
-                        },
+                        title = musicTitle,
                         outerPadding = outerPadding,
                         scrollBehavior = songsScrollBehavior,
                         useSmallTopAppBar = useSmallTopAppBar,
-                        hasAlphabetIndex = false,
-                        navigationIcon = {
-                            SelectionNavigationIconAnimatedContent(
-                                selectionMode = songsSelectionMode,
-                                onCloseSelection = {
-                                    selectedSongUris = emptySet()
-                                    songsSelectionMode = false
-                                },
-                                defaultNavigationIcon = {
-                                    ShufflePlayButton(
-                                        enabled = cloudLikedSongs.tracks.isNotEmpty(),
-                                        onClick = { viewModel.shuffleTracks(cloudLikedSongs.tracks) },
-                                    )
-                                },
-                            )
-                        },
                         actions = {
                             val toggleSearch = {
                                 songSearchVisible = !songSearchVisible
@@ -1151,27 +1152,9 @@ fun MeloxApp(
                                 bottomActionActive = navigationPresentationPage == SONGS_TAB_INDEX,
                                 onClick = toggleSearch,
                             )
-                            SelectionActionsAnimatedContent(
-                                selectionMode = songsSelectionMode,
-                                selectionActions = {
-                                    AddSelectedTracksActions(
-                                        tracks = cloudLikedSongs.tracks,
-                                        selectedUris = selectedSongUris,
-                                        onSelectionChange = { selectedSongUris = it },
-                                        onAddToPlaylist = openPlaylistPickerForSelection,
-                                        onAddToQueue = viewModel::insertIntoQueue,
-                                        onAdded = {
-                                            selectedSongUris = emptySet()
-                                            songsSelectionMode = false
-                                        },
-                                    )
-                                },
-                                defaultActions = {
-                                    if (!searchInBottomBar) {
-                                        LibrarySearchButton(visible = songSearchVisible, onClick = toggleSearch)
-                                    }
-                                },
-                            )
+                            if (!searchInBottomBar) {
+                                LibrarySearchButton(visible = songSearchVisible, onClick = toggleSearch)
+                            }
                         },
                         bottomContent = {
                             LibrarySearchBar(
@@ -1190,117 +1173,29 @@ fun MeloxApp(
                             )
                         },
                     ) { contentPadding, scrollBehavior ->
-                        val searchQuery = LocalGlassSearchQuery.current
-                        val showingSearch = searchQuery != null
-                        val likedTracks = cloudLikedSongs.tracks
-                        val songs = if (showingSearch) emptyList() else likedTracks
-                        val likedLeadingContent: LazyListScope.() -> Unit = if (showingSearch) {
-                            {}
+                        val discoverSearchDraft = LocalGlassSearchQuery.current
+                        if (discoverSearchDraft != null) {
+                            CloudSearchResultsScreen(
+                                query = discoverSearchDraft,
+                                onQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
+                                contentPadding = contentPadding,
+                                scrollBehavior = scrollBehavior,
+                                listState = songsSearchListState,
+                                currentTrackId = currentTrackId,
+                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                onTrackClick = onSongListTrackClick,
+                                onAddToQueue = viewModel::insertIntoQueue,
+                                onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
+                            )
                         } else {
-                            {
-                                item(key = "liked_songs_header", contentType = "header") {
-                                    LikedSongsHeader(
-                                        count = likedTracks.size,
-                                        busy = cloudLikedSongs.loading || cloudLikedSongs.loadingMore,
-                                        onPlayAll = {
-                                            if (likedTracks.isNotEmpty()) {
-                                                onSongListTrackClick(likedTracks, 0)
-                                            }
-                                        },
-                                        onShuffle = { viewModel.shuffleTracks(likedTracks) },
-                                    )
-                                }
-                                when {
-                                    !cloudLikedSongs.signedIn && !cloudLikedSongs.loading ->
-                                        item(key = "liked_songs_guest", contentType = "empty") {
-                                            CloudPlaylistsMessageCard(
-                                                message = stringResource(R.string.cloud_liked_guest),
-                                                actionLabel = stringResource(R.string.cloud_library_sign_in),
-                                                onAction = { currentRoute = AppRoute.CLOUD },
-                                            )
-                                        }
-
-                                    cloudLikedSongs.loginExpired ->
-                                        item(key = "liked_songs_expired", contentType = "empty") {
-                                            CloudPlaylistsMessageCard(
-                                                message = stringResource(R.string.cloud_library_login_expired),
-                                                actionLabel = stringResource(R.string.cloud_library_open_account),
-                                                onAction = { currentRoute = AppRoute.CLOUD },
-                                            )
-                                        }
-
-                                    likedTracks.isEmpty() &&
-                                        (cloudLikedSongs.loading || !cloudLikedSongs.loaded) ->
-                                        item(key = "liked_songs_loading", contentType = "empty") {
-                                            CloudPlaylistsLoadingCard()
-                                        }
-
-                                    likedTracks.isEmpty() && cloudLikedSongs.failed ->
-                                        item(key = "liked_songs_error", contentType = "empty") {
-                                            CloudPlaylistsMessageCard(
-                                                message = stringResource(R.string.cloud_liked_load_failed),
-                                                actionLabel = stringResource(R.string.cloud_library_retry),
-                                                onAction = cloudLikedSongs::refresh,
-                                            )
-                                        }
-
-                                    likedTracks.isEmpty() ->
-                                        item(key = "liked_songs_empty", contentType = "empty") {
-                                            CloudPlaylistsMessageCard(
-                                                message = stringResource(R.string.cloud_liked_empty),
-                                                actionLabel = stringResource(R.string.cloud_library_refresh),
-                                                onAction = cloudLikedSongs::refresh,
-                                            )
-                                        }
-                                }
-                            }
+                            DiscoverScreen(
+                                state = discoverPlaylists,
+                                listState = songsListState,
+                                scrollBehavior = scrollBehavior,
+                                onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
+                                contentPadding = contentPadding,
+                            )
                         }
-                        MusicListScreen(
-                            showLocateAction = !showingSearch,
-                            showIndex = false,
-                            currentTrackContentUri = compactPlayback.currentItem?.contentUri,
-                            miniPlayerTop = miniPlayerTop,
-                            playerContentBounds = playerContentBounds,
-                            onTrackClick = onSongListTrackClick,
-                            cloudSearchEnabled = true,
-                            onSearchQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
-                            displayedTracks = songs,
-                            queueTracks = songs,
-                            sectionIndexMap = emptyMap(),
-                            scanStatus = uiState.scanStatus,
-                            currentTrackId = currentTrackId,
-                            query = searchQuery.orEmpty(),
-                            sortConfig = musicSortConfig,
-                            onAddToQueue = viewModel::insertIntoQueue,
-                            onAddToPlaylist = { track ->
-                                openPlaylistPicker(listOf(track))
-                            },
-                            onGoToAlbum = openTrackAlbum,
-                            artistGroups = uiState.artists,
-                            onGoToArtist = openTrackArtist,
-                            onExternalEditReturned = {},
-                            showMusicTagEditor = false,
-                            showLyricoEditor = false,
-                            showLunaBeatEditor = false,
-                            showSaltAudioEditor = false,
-                            showSaltAudioAnalyzer = false,
-                            scrollBehavior = scrollBehavior,
-                            listState = if (showingSearch) songsSearchListState else songsListState,
-                            onRefresh = if (
-                                settings.songListPullToRefresh && !showingSearch && cloudLikedSongs.signedIn
-                            ) {
-                                { cloudLikedSongs.refresh() }
-                            } else {
-                                null
-                            },
-                            leadingItemCount = if (showingSearch) 0 else 1,
-                            leadingContent = likedLeadingContent,
-                            contentPadding = contentPadding,
-                            selectionMode = songsSelectionMode,
-                            selectedTrackUris = selectedSongUris,
-                            onSelectionChange = { selectedSongUris = it },
-                            onSelectionModeChange = { songsSelectionMode = it },
-                        )
                     }
 
                     LIBRARY_TAB_INDEX -> libraryContent(outerPadding, AppRoute.ROOT, {})

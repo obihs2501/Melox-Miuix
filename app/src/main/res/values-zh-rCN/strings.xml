@@ -25,7 +25,7 @@
     <string name="app_name">Melox</string>
 
     <string name="navigation_home">首页</string>
-    <string name="navigation_music">歌曲</string>
+    <string name="navigation_music">发现</string>
     <string name="navigation_library">音乐库</string>
     <string name="navigation_albums">专辑</string>
     <string name="navigation_artists">艺术家</string>

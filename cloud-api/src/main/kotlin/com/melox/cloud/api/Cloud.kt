@@ -46,6 +46,7 @@ interface CloudMusicRepository {
     suspend fun songRadio(): List<CloudTrack>
     suspend fun recentSongs(limit: Int = 100): List<CloudTrack> = emptyList()
     suspend fun recommendedPlaylists(): List<CloudPlaylist>
+    suspend fun explorePlaylists(category: String, limit: Int = 50): List<CloudPlaylist> = emptyList()
     suspend fun search(query: String, offset: Int = 0, limit: Int = 30): CloudPage<CloudTrack>
     suspend fun playlists(offset: Int = 0, limit: Int = 30): CloudPage<CloudPlaylist>
     suspend fun playlist(id: Long, offset: Int = 0, limit: Int = 50): CloudPage<CloudTrack>

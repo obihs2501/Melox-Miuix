@@ -168,6 +168,71 @@ internal class Music(
         }.distinctBy(CloudPlaylist::id).take(12)
     }
 
+    override suspend fun explorePlaylists(category: String, limit: Int): List<CloudPlaylist> {
+        if (limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val capped = limit.coerceAtMost(EXPLORE_PLAYLIST_LIMIT)
+        val revision = auth.state.value.revision
+        val cat = category.trim().ifEmpty { "全部" }
+        val path: String
+        val params: Map<String, String>
+        when (cat) {
+            "推荐歌单" -> {
+                path = "/api/personalized/playlist"
+                params = linkedMapOf("limit" to capped.toString(), "total" to "true", "n" to "1000")
+            }
+            "排行榜" -> {
+                path = "/api/toplist"
+                params = emptyMap()
+            }
+            "精品歌单" -> {
+                path = "/api/playlist/highquality/list"
+                params = linkedMapOf(
+                    "cat" to "全部",
+                    "limit" to capped.toString(),
+                    "lasttime" to "0",
+                    "total" to "true",
+                )
+            }
+            else -> {
+                path = "/api/top/playlist"
+                params = linkedMapOf(
+                    "cat" to cat,
+                    "order" to "hot",
+                    "offset" to "0",
+                    "limit" to capped.toString(),
+                    "total" to "true",
+                )
+            }
+        }
+        val response = api.call(path, params, revision)
+        val rows = when (cat) {
+            "推荐歌单" -> response.optJSONArray("result")
+            "排行榜" -> response.optJSONArray("list")
+            else -> response.optJSONArray("playlists")
+        } ?: throw CloudException(CloudError.InvalidResponse)
+        return buildList {
+            val seen = mutableSetOf<Long>()
+            for (index in 0 until rows.length()) {
+                val value = rows.optJSONObject(index) ?: continue
+                val id = value.optLong("id", -1L)
+                if (id <= 0L || !seen.add(id)) continue
+                val cover = sequenceOf("coverImgUrl", "picUrl", "coverUrl")
+                    .mapNotNull { value.optCleanString(it) }
+                    .firstOrNull()
+                    ?.let(::secureUrl)
+                add(
+                    CloudPlaylist(
+                        id = id,
+                        title = value.optCleanString("name") ?: "未命名歌单",
+                        cover = cover,
+                        count = value.optInt("trackCount", 0).coerceAtLeast(0),
+                        liked = false,
+                    ),
+                )
+            }
+        }.take(capped)
+    }
+
     override suspend fun search(query: String, offset: Int, limit: Int): CloudPage<CloudTrack> {
         if (offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
         val keyword = query.trim()
@@ -547,6 +612,7 @@ internal class Music(
     private companion object {
         const val SEARCH_PAGE_CAP = 20
         const val RECENT_SONGS_LIMIT = 200
+        const val EXPLORE_PLAYLIST_LIMIT = 100
         const val GUEST_NEW_SONG_LIMIT = 30
         const val DAILY_RECOMMEND_LIMIT = 100
         const val SONG_DETAIL_PAGE_SIZE = 100

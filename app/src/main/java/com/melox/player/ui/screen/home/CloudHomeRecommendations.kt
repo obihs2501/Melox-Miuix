@@ -182,6 +182,49 @@ internal class CloudRecommendedPlaylistsController(
     }
 }
 
+/** NetEase chart playlists (排行榜) shown as a horizontal row on Home. */
+internal class CloudChartPlaylistsController(
+    private val music: CloudMusicRepository,
+) {
+    var state by mutableStateOf<CloudRecommendedPlaylistsState>(
+        CloudRecommendedPlaylistsState.Loading,
+    )
+        private set
+
+    var retryToken by mutableIntStateOf(0)
+        private set
+
+    private var generation = 0L
+    private var attemptedKey: CloudHomeAccountKey? = null
+
+    fun retry() {
+        attemptedKey = null
+        state = CloudRecommendedPlaylistsState.Loading
+        retryToken++
+    }
+
+    suspend fun load(key: CloudHomeAccountKey) {
+        if (attemptedKey == key) return
+        val requestGeneration = ++generation
+        attemptedKey = key
+        state = CloudRecommendedPlaylistsState.Loading
+        try {
+            val playlists = music.explorePlaylists("排行榜", 12)
+            if (requestGeneration != generation) return
+            state = CloudRecommendedPlaylistsState.Loaded(playlists)
+        } catch (cancelled: CancellationException) {
+            if (requestGeneration == generation) {
+                attemptedKey = null
+                state = CloudRecommendedPlaylistsState.Loading
+            }
+            throw cancelled
+        } catch (_: Exception) {
+            if (requestGeneration != generation) return
+            state = CloudRecommendedPlaylistsState.Failed
+        }
+    }
+}
+
 @Composable
 internal fun rememberCloudHomeAccountKey(): CloudHomeAccountKey {
     val context = LocalContext.current.applicationContext
@@ -229,6 +272,17 @@ internal fun rememberCloudSongRadio(): CloudSongRadioController {
 internal fun rememberCloudRecommendedPlaylists(): CloudRecommendedPlaylistsController {
     val (music, accountKey) = rememberCloudHomeEnvironment()
     val controller = remember(music, accountKey) { CloudRecommendedPlaylistsController(music) }
+    val retryToken = controller.retryToken
+    LaunchedEffect(accountKey, retryToken) {
+        controller.load(accountKey)
+    }
+    return controller
+}
+
+@Composable
+internal fun rememberCloudChartPlaylists(): CloudChartPlaylistsController {
+    val (music, accountKey) = rememberCloudHomeEnvironment()
+    val controller = remember(music, accountKey) { CloudChartPlaylistsController(music) }
     val retryToken = controller.retryToken
     LaunchedEffect(accountKey, retryToken) {
         controller.load(accountKey)

@@ -15,4 +15,18 @@
     <string name="cloud_home_view_all">View all</string>
     <string name="cloud_home_my_playlists_empty">No playlists yet</string>
     <string name="cloud_home_my_playlists_failed">Playlists unavailable</string>
+    <string name="cloud_home_greeting_morning">早上好</string>
+    <string name="cloud_home_greeting_afternoon">下午好</string>
+    <string name="cloud_home_greeting_evening">晚上好</string>
+    <string name="cloud_home_quick_daily">每日推荐</string>
+    <string name="cloud_home_quick_daily_summary">为你挑选的歌曲</string>
+    <string name="cloud_home_quick_hot">热歌榜</string>
+    <string name="cloud_home_quick_hot_summary">正在热播的歌曲</string>
+    <string name="cloud_home_quick_roam">私人漫游</string>
+    <string name="cloud_home_quick_roam_summary">相似歌曲自动续播</string>
+    <string name="cloud_home_quick_roam_active">漫游中</string>
+    <string name="cloud_home_quick_loading">加载中…</string>
+    <string name="cloud_home_charts_title">排行榜</string>
+    <string name="cloud_home_charts_empty">暂无排行榜</string>
+    <string name="cloud_home_charts_failed">排行榜加载失败</string>
 </resources>

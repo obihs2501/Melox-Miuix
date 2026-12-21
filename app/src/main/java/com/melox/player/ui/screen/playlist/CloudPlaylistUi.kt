@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -324,18 +325,22 @@ internal fun CloudPlaylistCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = pluralStringResource(
-                    R.plurals.playlist_card_song_count,
-                    playlist.count,
-                    playlist.count,
-                ),
-                modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 6.dp),
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (playlist.count > 0) {
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.playlist_card_song_count,
+                        playlist.count,
+                        playlist.count,
+                    ),
+                    modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 6.dp),
+                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Spacer(Modifier.padding(bottom = 6.dp))
+            }
         }
     }
 }

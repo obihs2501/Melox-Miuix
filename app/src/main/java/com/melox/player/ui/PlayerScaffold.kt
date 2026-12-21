@@ -202,7 +202,7 @@ internal fun PlayerScaffold(
     ) {
         listOf(
             NavigationItem(label = homeLabel, icon = MiuixIcons.Symbol.HomeScreen.toImageVector()),
-            NavigationItem(label = songsLabel, icon = filledMusic1),
+            NavigationItem(label = songsLabel, icon = MiuixIcons.Symbol.Compass.toImageVector()),
             NavigationItem(label = libraryLabel, icon = MiuixIcons.Symbol.Album1.toImageVector()),
             NavigationItem(label = settingsLabel, icon = MiuixIcons.Symbol.AppSettings.toImageVector()),
         )

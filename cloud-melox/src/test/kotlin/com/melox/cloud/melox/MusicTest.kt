@@ -172,6 +172,58 @@ class MusicTest {
     }
 
     @Test
+    fun explorePlaylistsUseCategoryEndpointsAndParseSummaries() = runBlocking {
+        val scope = testScope()
+        try {
+            fun playlist(id: Long, name: String, cover: String? = null) = JSONObject()
+                .put("id", id)
+                .put("name", name)
+                .put("trackCount", 12)
+                .also { if (cover != null) it.put("coverImgUrl", cover) }
+            val api = RecordingApi { path, params, _ ->
+                when (path) {
+                    "/api/personalized/playlist" -> {
+                        assertEquals("50", params["limit"])
+                        JSONObject().put("result", JSONArray().put(playlist(1L, "推荐", "http://p1.music.126.net/1.jpg")))
+                    }
+                    "/api/toplist" -> JSONObject().put(
+                        "list",
+                        JSONArray()
+                            .put(playlist(2L, "热歌榜", "http://p1.music.126.net/2.jpg"))
+                            .put(playlist(2L, "热歌榜")),
+                    )
+                    "/api/playlist/highquality/list" -> {
+                        assertEquals("全部", params["cat"])
+                        assertEquals("0", params["lasttime"])
+                        JSONObject().put("playlists", JSONArray().put(playlist(3L, "精品")))
+                    }
+                    "/api/top/playlist" -> {
+                        assertEquals("华语", params["cat"])
+                        assertEquals("hot", params["order"])
+                        assertEquals("100", params["limit"])
+                        JSONObject().put("playlists", JSONArray().put(playlist(4L, "华语流行")))
+                    }
+                    else -> throw AssertionError("Unexpected path: $path")
+                }
+            }
+            val music = Music(api, FakeAuth(CloudAccountState()), scope)
+
+            val recommended = music.explorePlaylists("推荐歌单")
+            assertEquals(listOf(1L), recommended.map { it.id })
+            assertEquals("https://p1.music.126.net/1.jpg", recommended.single().cover)
+            assertEquals(12, recommended.single().count)
+
+            val charts = music.explorePlaylists("排行榜")
+            assertEquals(listOf(2L), charts.map { it.id })
+            assertEquals("热歌榜", charts.single().title)
+
+            assertEquals(listOf(3L), music.explorePlaylists("精品歌单").map { it.id })
+            assertEquals(listOf(4L), music.explorePlaylists("华语", limit = 500).map { it.id })
+            assertEquals(CloudError.InvalidInput, expectCloudError { music.explorePlaylists("华语", limit = 0) })
+        } finally { scope.cancel() }
+    }
+
+    @Test
     fun guestRecommendationsUseOfficialChineseNewSongs() = runBlocking {
         val scope = testScope()
         try {
