@@ -195,7 +195,7 @@ internal fun rememberCloudLikedSongsState(): CloudLikedSongsState {
         (context.applicationContext as MeloxApplication).cloud
     }
     val authState by cloud.auth.state.collectAsStateWithLifecycle()
-    val accountKey = authState.active?.let { it.id to it.revision }
+    val accountKey = authState.active?.let { it.id to authState.revision }
     val scope = rememberCoroutineScope()
     val state = remember(cloud, accountKey) {
         CloudLikedSongsState(cloud.music, scope, signedIn = accountKey != null)

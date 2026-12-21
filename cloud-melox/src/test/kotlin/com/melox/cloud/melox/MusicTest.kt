@@ -122,22 +122,25 @@ class MusicTest {
     fun recentSongsRequireLoginAndParseListeningHistory() = runBlocking {
         val scope = testScope()
         try {
-            val api = RecordingApi { path, _, revision ->
-                assertEquals("/api/play-record/song/list", path)
+            val api = RecordingApi { path, params, revision ->
                 assertEquals(4L, revision)
-                JSONObject()
-                    .put("code", 200)
-                    .put(
-                        "data",
-                        JSONObject().put(
-                            "list",
-                            JSONArray()
-                                .put(JSONObject().put("data", song(11L, artwork = "http://p1.music.126.net/11.jpg")))
-                                .put(JSONObject().put("data", song(11L)))
-                                .put(JSONObject().put("data", song(12L)))
-                                .put(JSONObject()),
-                        ),
-                    )
+                when (path) {
+                    "/api/song/like/get" -> JSONObject().put("code", 200).put("ids", JSONArray())
+                    "/api/play-record/song/list" -> JSONObject()
+                        .put("code", 200)
+                        .put(
+                            "data",
+                            JSONObject().put(
+                                "list",
+                                JSONArray()
+                                    .put(JSONObject().put("data", song(11L, artwork = "http://p1.music.126.net/11.jpg")))
+                                    .put(JSONObject().put("data", song(11L)))
+                                    .put(JSONObject().put("data", song(12L)))
+                                    .put(JSONObject()),
+                            ),
+                        )
+                    else -> throw AssertionError("Unexpected path: $path")
+                }
             }
             val guest = Music(api, FakeAuth(CloudAccountState()), scope)
             assertEquals(CloudError.LoginExpired, expectCloudError { guest.recentSongs() })
@@ -152,13 +155,17 @@ class MusicTest {
             )
 
             val tracks = music.recentSongs()
-            assertEquals("100", api.calls.single().params["limit"])
+            val recentCalls = api.calls.filter { it.path == "/api/play-record/song/list" }
+            assertEquals("100", recentCalls.single().params["limit"])
             assertEquals(listOf(11L, 12L), tracks.map { it.id })
             assertEquals("歌曲11", tracks.first().title)
             assertEquals("https://p1.music.126.net/11.jpg", tracks.first().artwork)
 
             music.recentSongs(limit = 500)
-            assertEquals("200", api.calls.last().params["limit"])
+            assertEquals(
+                "200",
+                api.calls.last { it.path == "/api/play-record/song/list" }.params["limit"],
+            )
         } finally {
             scope.cancel()
         }
