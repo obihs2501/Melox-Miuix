@@ -210,7 +210,118 @@
       for (var i = 0; i < count; i++) this[offset + i] = bytes[i];
       return count;
     }
+
+    readUInt8(offset) {
+      offset = offset || 0;
+      if (offset < 0 || offset >= this.length) throw new RangeError('Index out of range');
+      return this[offset];
+    }
+
+    readInt8(offset) {
+      var value = this.readUInt8(offset);
+      return value & 0x80 ? value - 0x100 : value;
+    }
+
+    readUInt16BE(offset) {
+      offset = offset || 0;
+      return (this.readUInt8(offset) << 8) | this.readUInt8(offset + 1);
+    }
+
+    readUInt16LE(offset) {
+      offset = offset || 0;
+      return this.readUInt8(offset) | (this.readUInt8(offset + 1) << 8);
+    }
+
+    readInt16BE(offset) {
+      var value = this.readUInt16BE(offset);
+      return value & 0x8000 ? value - 0x10000 : value;
+    }
+
+    readInt16LE(offset) {
+      var value = this.readUInt16LE(offset);
+      return value & 0x8000 ? value - 0x10000 : value;
+    }
+
+    readUInt32BE(offset) {
+      return ((this.readUInt8(offset) << 24) | (this.readUInt8(offset + 1) << 16) |
+        (this.readUInt8(offset + 2) << 8) | this.readUInt8(offset + 3)) >>> 0;
+    }
+
+    readUInt32LE(offset) {
+      return ((this.readUInt8(offset)) | (this.readUInt8(offset + 1) << 8) |
+        (this.readUInt8(offset + 2) << 16) | (this.readUInt8(offset + 3) << 24)) >>> 0;
+    }
+
+    readInt32BE(offset) {
+      return this.readUInt32BE(offset) | 0;
+    }
+
+    readInt32LE(offset) {
+      return this.readUInt32LE(offset) | 0;
+    }
+
+    writeUInt8(value, offset) {
+      offset = offset || 0;
+      if (offset < 0 || offset >= this.length) throw new RangeError('Index out of range');
+      this[offset] = value & 0xFF;
+      return offset + 1;
+    }
+
+    writeUInt16BE(value, offset) {
+      offset = offset || 0;
+      this.writeUInt8((value >>> 8) & 0xFF, offset);
+      this.writeUInt8(value & 0xFF, offset + 1);
+      return offset + 2;
+    }
+
+    writeUInt16LE(value, offset) {
+      offset = offset || 0;
+      this.writeUInt8(value & 0xFF, offset);
+      this.writeUInt8((value >>> 8) & 0xFF, offset + 1);
+      return offset + 2;
+    }
+
+    writeUInt32BE(value, offset) {
+      offset = offset || 0;
+      this.writeUInt8((value >>> 24) & 0xFF, offset);
+      this.writeUInt8((value >>> 16) & 0xFF, offset + 1);
+      this.writeUInt8((value >>> 8) & 0xFF, offset + 2);
+      this.writeUInt8(value & 0xFF, offset + 3);
+      return offset + 4;
+    }
+
+    writeUInt32LE(value, offset) {
+      offset = offset || 0;
+      this.writeUInt8(value & 0xFF, offset);
+      this.writeUInt8((value >>> 8) & 0xFF, offset + 1);
+      this.writeUInt8((value >>> 16) & 0xFF, offset + 2);
+      this.writeUInt8((value >>> 24) & 0xFF, offset + 3);
+      return offset + 4;
+    }
+
+    indexOf(value, byteOffset, encoding) {
+      if (typeof value === 'number') return Uint8Array.prototype.indexOf.call(this, value & 0xFF, byteOffset);
+      var needle = toBytes(value, encoding);
+      var start = byteOffset || 0;
+      if (needle.length === 0) return start <= this.length ? start : this.length;
+      outer: for (var i = Math.max(0, start); i <= this.length - needle.length; i++) {
+        for (var j = 0; j < needle.length; j++) {
+          if (this[i + j] !== needle[j]) continue outer;
+        }
+        return i;
+      }
+      return -1;
+    }
   }
+  Buffer.byteLength = function (data, encoding) {
+    if (typeof data === 'string') return toBytes(data, encoding).length;
+    return data && data.length ? data.length : 0;
+  };
+  Buffer.isEncoding = function (encoding) {
+    var enc = String(encoding || '').toLowerCase();
+    return enc === 'utf8' || enc === 'utf-8' || enc === 'hex' || enc === 'base64' ||
+      enc === 'latin1' || enc === 'binary' || enc === 'ascii' || enc === 'ucs2' || enc === 'utf16le';
+  };
   Buffer.from = function (data, encoding) {
     var bytes = toBytes(data, encoding);
     return new Buffer(bytes);
@@ -586,35 +697,42 @@
   function rsaEncrypt(data, key) {
     var pub = parseRsaPublicKey(key);
     var k = Math.ceil(pub.n.toString(2).length / 8);
-    var maxChunk = k - 11;
-    if (maxChunk <= 0) throw new Error('RSA key too small');
     var dataBytes = toBytes(data);
-    var out = [];
-    var offset = 0;
-    do {
-      var chunk = dataBytes.subarray(offset, Math.min(offset + maxChunk, dataBytes.length));
-      var psLen = k - chunk.length - 3;
-      var block = new Uint8Array(k);
-      block[0] = 0x00;
-      block[1] = 0x02;
-      var pad = randomBytes(psLen);
-      for (var i = 0; i < psLen; i++) {
-        var b = pad[i];
-        block[2 + i] = b === 0 ? 1 : b;
-      }
-      block[2 + psLen] = 0x00;
-      for (var j = 0; j < chunk.length; j++) block[3 + psLen + j] = chunk[j];
-      var m = BigInt(0);
-      for (var x = 0; x < k; x++) m = (m << BigInt(8)) | BigInt(block[x]);
-      var c = modPow(m, pub.e, pub.n);
-      var encrypted = bigIntToBytes(c, k);
-      for (var y = 0; y < encrypted.length; y++) out.push(encrypted[y]);
-      offset += chunk.length;
-    } while (offset < dataBytes.length);
-    return new Buffer(new Uint8Array(out));
+    if (dataBytes.length > k) throw new RangeError('RSA input too long');
+    // LX desktop pads the input on the left with zero bytes and encrypts with
+    // RSA_NO_PADDING. Match that exactly so source scripts can verify signatures.
+    var block = new Uint8Array(k);
+    block.set(dataBytes, k - dataBytes.length);
+    var m = BigInt(0);
+    for (var x = 0; x < k; x++) m = (m << BigInt(8)) | BigInt(block[x]);
+    var c = modPow(m, pub.e, pub.n);
+    return new Buffer(bigIntToBytes(c, k));
   }
 
   // ---------------------------------------------------------------- utils ----
+
+  function streamTransform(data, format) {
+    var isCompress = format === 'deflate' || format === 'deflate-raw';
+    var Ctor = isCompress ? root.CompressionStream : root.DecompressionStream;
+    if (typeof Ctor !== 'function' || typeof root.ReadableStream !== 'function' || typeof root.Response !== 'function') {
+      return Promise.reject(new Error('zlib is not supported in this WebView'));
+    }
+    var bytes = toBytes(data);
+    try {
+      var readable = new root.ReadableStream({
+        start: function (controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      });
+      var transformed = readable.pipeThrough(new Ctor(format === 'deflate-raw' || format === 'inflate-raw' ? 'deflate-raw' : 'deflate'));
+      return new root.Response(transformed).arrayBuffer().then(function (buffer) {
+        return new Buffer(new Uint8Array(buffer));
+      });
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
 
   var utils = {
     buffer: {
@@ -639,6 +757,20 @@
         return randomBytes(size);
       },
     },
+    zlib: {
+      inflate: function (buf) {
+        return streamTransform(buf, 'inflate');
+      },
+      deflate: function (data) {
+        return streamTransform(data, 'deflate');
+      },
+      inflateRaw: function (buf) {
+        return streamTransform(buf, 'inflate-raw');
+      },
+      deflateRaw: function (data) {
+        return streamTransform(data, 'deflate-raw');
+      },
+    },
   };
 
   // ------------------------------------------------------- HTTP via bridge ----
@@ -653,7 +785,10 @@
     }
     options = options || {};
     var reqId = nextHttpId++;
-    pendingHttp[reqId] = typeof callback === 'function' ? callback : null;
+    pendingHttp[reqId] = {
+      callback: typeof callback === 'function' ? callback : null,
+      binary: options.binary === true,
+    };
     var headers = {};
     if (options.headers && typeof options.headers === 'object') {
       Object.keys(options.headers).forEach(function (name) {
@@ -661,6 +796,9 @@
         if (value !== undefined && value !== null) headers[String(name)] = String(value);
       });
     }
+    var hasContentType = Object.keys(headers).some(function (name) {
+      return name.toLowerCase() === 'content-type';
+    });
     var payload = {
       method: String(options.method || 'GET').toUpperCase(),
       headers: headers,
@@ -670,6 +808,9 @@
     if (typeof followMax === 'number') payload.followMax = followMax;
     if (options.form && typeof options.form === 'object') {
       payload.form = options.form;
+    } else if (options.json !== undefined) {
+      payload.body = JSON.stringify(options.json);
+      if (!hasContentType) headers['Content-Type'] = 'application/json';
     } else if (options.body !== undefined && options.body !== null) {
       var body = options.body;
       if (typeof body === 'string') {
@@ -678,14 +819,16 @@
         payload.bodyBase64 = base64Encode(toBytes(body));
       } else {
         payload.body = JSON.stringify(body);
+        if (!hasContentType) headers['Content-Type'] = 'application/json';
       }
     }
+    var cancel = function () { delete pendingHttp[reqId]; };
     if (!bridge || typeof bridge.httpRequest !== 'function') {
       delete pendingHttp[reqId];
       if (typeof callback === 'function') {
         realSetTimeout(function () { callback(new Error('HTTP bridge unavailable')); }, 0);
       }
-      return;
+      return cancel;
     }
     try {
       bridge.httpRequest(reqId, String(url), JSON.stringify(payload));
@@ -695,12 +838,14 @@
         realSetTimeout(function () { callback(e); }, 0);
       }
     }
+    return cancel;
   }
 
   root.__lxHttpCallback = function (reqId, status, statusMessage, headersJson, bodyBase64, finalUrl, error) {
-    var cb = pendingHttp[reqId];
+    var entry = pendingHttp[reqId];
     delete pendingHttp[reqId];
-    if (typeof cb !== 'function') return;
+    if (!entry || typeof entry.callback !== 'function') return;
+    var cb = entry.callback;
     if (error) {
       try { cb(new Error(String(error))); } catch (e) { realConsole.error(e); }
       return;
@@ -711,18 +856,39 @@
     } catch (_) {
       bytes = new Uint8Array(0);
     }
-    var body = new Buffer(bytes);
+    var raw = new Buffer(bytes);
+    var body;
+    if (entry.binary) {
+      body = raw;
+    } else {
+      // LX desktop parses JSON responses into objects and passes the parsed
+      // value as both resp.body and the third callback argument. Plain text
+      // responses stay strings. Match that behavior for source compatibility.
+      var text = utf8Decode(bytes);
+      try {
+        body = JSON.parse(text);
+      } catch (_) {
+        body = text;
+      }
+    }
     var headers = {};
     try { headers = JSON.parse(headersJson || '{}'); } catch (_) {}
+    var normalizedHeaders = {};
+    Object.keys(headers || {}).forEach(function (name) {
+      normalizedHeaders[String(name).toLowerCase()] = headers[name];
+    });
     var resp = {
       statusCode: status,
       statusMessage: statusMessage || '',
-      headers: headers,
+      headers: normalizedHeaders,
+      bytes: bytes.length,
+      raw: raw,
       body: body,
       url: finalUrl || '',
+      ok: status >= 200 && status < 300,
     };
     try {
-      cb(null, resp, body);
+      cb.call(null, null, resp, body);
     } catch (e) {
       realConsole.error(e);
     }
@@ -797,6 +963,21 @@
       warn: emit('warn'),
       error: emit('error'),
       debug: emit('debug'),
+      trace: emit('debug'),
+      dir: emit('log'),
+      table: emit('log'),
+      group: emit('log'),
+      groupCollapsed: emit('log'),
+      groupEnd: function () {},
+      time: function () {},
+      timeLog: function () {},
+      timeEnd: function () {},
+      count: function () {},
+      countReset: function () {},
+      assert: function (condition) {
+        if (!condition) emit('error').apply(null, Array.prototype.slice.call(arguments, 1));
+      },
+      clear: function () {},
     };
   }
 
@@ -807,7 +988,7 @@
     code = String(code || '');
     var lx = {
       EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
-      version: '2.11.0',
+      version: '2.0.0',
       env: 'desktop',
       currentScriptInfo: {
         name: String(name || ''),
@@ -821,6 +1002,7 @@
       request: lxRequest,
       on: function (eventName, handler) {
         if (eventName === 'request' && typeof handler === 'function') rt.handler = handler;
+        return Promise.resolve();
       },
       send: function (eventName, data) {
         if (eventName === 'inited') {
@@ -829,11 +1011,13 @@
               bridge.onInited(scriptId, JSON.stringify(data || {}));
             }
           } catch (_) {}
-        } else if (eventName === 'updateAlert') {
-          try {
-            if (bridge && typeof bridge.log === 'function') bridge.log(scriptId, 'info', 'updateAlert ignored');
-          } catch (_) {}
+          return Promise.resolve();
         }
+        if (eventName === 'updateAlert') {
+          try { if (bridge && typeof bridge.log === 'function') bridge.log(scriptId, 'info', 'updateAlert ignored'); } catch (_) {}
+          return Promise.resolve();
+        }
+        return Promise.reject(new Error('The event is not supported: ' + eventName));
       },
     };
     // Never use the real Window object as a prototype: properties such as

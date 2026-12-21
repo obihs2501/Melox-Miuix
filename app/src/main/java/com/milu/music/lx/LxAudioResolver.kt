@@ -172,6 +172,11 @@ internal class LxAudioResolver(
                 continue
             }
             val probe = probeStream(url, detail?.durationMs ?: 0L)
+            if (probe.unavailable) {
+                Log.w(TAG, "LX health probe failed: ${entry.name} type=$type (${probe.detail})")
+                lastFailure = "链接无法访问（$type）"
+                continue
+            }
             if (probe.trial) {
                 Log.w(TAG, "LX health preview: ${entry.name} type=$type (${probe.detail})")
                 lastFailure = "仅返回试听片段（$type）"
@@ -188,7 +193,11 @@ internal class LxAudioResolver(
         return healthFailed(lastFailure, started)
     }
 
-    private data class StreamProbe(val trial: Boolean, val detail: String = "")
+    private data class StreamProbe(
+        val trial: Boolean,
+        val detail: String = "",
+        val unavailable: Boolean = false,
+    )
 
     /**
      * Checks whether a resolved URL serves a short preview instead of the full track.
@@ -206,7 +215,7 @@ internal class LxAudioResolver(
                 }
                 if (head == null) {
                     Log.w(TAG, "LX probe unavailable: ${safeUrl(url)}")
-                    return@withContext StreamProbe(false)
+                    return@withContext StreamProbe(false, "no response", unavailable = true)
                 }
                 val finalUrl = head.first
                 val length = head.second
@@ -228,7 +237,7 @@ internal class LxAudioResolver(
                 }
             } catch (error: Exception) {
                 Log.w(TAG, "LX probe failed: ${error.javaClass.simpleName}")
-                StreamProbe(false)
+                StreamProbe(false, error.javaClass.simpleName, unavailable = true)
             }
         }
     }
