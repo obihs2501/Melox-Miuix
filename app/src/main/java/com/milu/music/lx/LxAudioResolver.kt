@@ -143,36 +143,49 @@ internal class LxAudioResolver(
             return healthFailed("未声明 musicUrl 动作", started)
         }
         val declared = capability.qualitys.map { it.lowercase() }
-        // Health checks use a free track and 128k so a reachable source is not reported
-        // as failed just because it cannot resolve a VIP-only track at 320k.
-        val candidates = qualityCandidates(AudioQuality.Standard)
-        val type = if (declared.isEmpty()) {
-            candidates.first()
+        // A source is healthy only when it returns a full (non-preview) stream for a VIP
+        // track. Any supported quality is accepted; try each declared quality in turn.
+        val testTypes = if (declared.isEmpty()) {
+            TEST_QUALITY_ORDER
         } else {
-            candidates.firstOrNull { it in declared }
-        } ?: return healthFailed("不支持常见音质", started)
+            TEST_QUALITY_ORDER.filter { it in declared }
+        }
+        if (testTypes.isEmpty()) return healthFailed("不支持常见音质", started)
         val detail = trackDetail(SAMPLE_TRACK_ID)
         val musicInfo = buildMusicInfo(SAMPLE_TRACK_ID, detail)
-        val url = engine.requestUrl(entry.id, LX_SOURCE_WY, type, musicInfo, TEST_REQUEST_TIMEOUT_MS)
-            ?.trim()
-            .orEmpty()
-        if (!url.startsWith("http://", ignoreCase = true) &&
-            !url.startsWith("https://", ignoreCase = true)
-        ) {
-            return healthFailed("解析失败（$type 无可用链接）", started)
+        val deadline = started + TEST_TOTAL_TIMEOUT_MS
+        var lastFailure = "解析失败"
+        for (type in testTypes) {
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining < MIN_ATTEMPT_MS) break
+            val url = engine.requestUrl(
+                entry.id,
+                LX_SOURCE_WY,
+                type,
+                musicInfo,
+                minOf(remaining, TEST_REQUEST_TIMEOUT_MS),
+            )?.trim().orEmpty()
+            if (!url.startsWith("http://", ignoreCase = true) &&
+                !url.startsWith("https://", ignoreCase = true)
+            ) {
+                lastFailure = "解析失败（$type 无可用链接）"
+                continue
+            }
+            val probe = probeStream(url, detail?.durationMs ?: 0L)
+            if (probe.trial) {
+                Log.w(TAG, "LX health preview: ${entry.name} type=$type (${probe.detail})")
+                lastFailure = "仅返回试听片段（$type）"
+                continue
+            }
+            val elapsed = SystemClock.elapsedRealtime() - started
+            Log.i(TAG, "LX health ok: ${entry.name} type=$type elapsed=${elapsed}ms")
+            return LxSourceHealth(
+                status = LxHealthStatus.Ok,
+                detail = "网易云可用 · $type · ${elapsed}ms",
+                checkedAt = System.currentTimeMillis(),
+            )
         }
-        val probe = probeStream(url, detail?.durationMs ?: 0L)
-        if (probe.trial) {
-            Log.w(TAG, "LX health preview: ${entry.name} (${probe.detail})")
-            return healthFailed("仅返回试听片段", started)
-        }
-        val elapsed = SystemClock.elapsedRealtime() - started
-        Log.i(TAG, "LX health ok: ${entry.name} type=$type elapsed=${elapsed}ms")
-        return LxSourceHealth(
-            status = LxHealthStatus.Ok,
-            detail = "网易云可用 · $type · ${elapsed}ms",
-            checkedAt = System.currentTimeMillis(),
-        )
+        return healthFailed(lastFailure, started)
     }
 
     private data class StreamProbe(val trial: Boolean, val detail: String = "")
@@ -359,8 +372,10 @@ internal class LxAudioResolver(
         const val MIN_ATTEMPT_MS = 800L
         const val SCRIPT_REQUEST_TIMEOUT_MS = 18_000L
         const val TEST_REQUEST_TIMEOUT_MS = 20_000L
+        const val TEST_TOTAL_TIMEOUT_MS = 35_000L
         const val TOTAL_RESOLVE_TIMEOUT_MS = 40_000L
-        const val SAMPLE_TRACK_ID = 186016L
+        const val SAMPLE_TRACK_ID = 287398L
+        val TEST_QUALITY_ORDER = listOf("128k", "320k", "flac", "flac24bit", "hires", "master")
         const val MIN_PROBE_DURATION_MS = 90_000L
         const val MIN_FULL_BITRATE_KBPS = 128.0
         const val MIN_FULL_RATIO = 0.5
