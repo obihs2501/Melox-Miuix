@@ -200,6 +200,8 @@ internal class LxAudioResolver(
         val unavailable: Boolean = false,
     )
 
+    private data class ProbeHead(val url: String, val length: Long, val contentType: String)
+
     /**
      * Checks whether a resolved URL serves a short preview instead of the full track.
      * Some source gateways hand back 30-45 second VIP previews; those must not stop the
@@ -210,16 +212,25 @@ internal class LxAudioResolver(
         val expectedBytes = (durationMs / 1000.0) * MIN_FULL_BITRATE_KBPS * 1000.0 / 8.0
         return withContext(Dispatchers.IO) {
             try {
-                var head = rangeLength(URL(url))
-                if (head == null || head.second <= 0L) {
-                    head = headWithRedirects(URL(url)) ?: head
+                var head = runCatching { rangeLength(URL(url)) }.getOrNull()
+                if (head == null || head.length <= 0L) {
+                    head = runCatching { headWithRedirects(URL(url)) }.getOrNull() ?: head
                 }
                 if (head == null) {
                     Log.w(TAG, "LX probe unavailable: ${safeUrl(url)}")
                     return@withContext StreamProbe(false, "no response", unavailable = true)
                 }
-                val finalUrl = head.first
-                val length = head.second
+                val finalUrl = head.url
+                val length = head.length
+                val contentType = head.contentType.lowercase()
+                val looksLikeErrorPage = contentType.startsWith("text/") ||
+                    contentType.contains("html") ||
+                    contentType.contains("json") ||
+                    finalUrl.substringBefore('?').endsWith("/404")
+                if (looksLikeErrorPage) {
+                    Log.w(TAG, "LX probe not audio: type=$contentType url=${safeUrl(finalUrl)}")
+                    return@withContext StreamProbe(false, "not audio ($contentType)", unavailable = true)
+                }
                 val marker = finalUrl.contains("musicrep-ts", ignoreCase = true) ||
                     finalUrl.contains("trial", ignoreCase = true)
                 val tooShort = length > 0L && expectedBytes > 0.0 &&
@@ -232,7 +243,7 @@ internal class LxAudioResolver(
                 } else {
                     Log.i(
                         TAG,
-                        "LX probe ok: len=$length expected=${expectedBytes.toLong()} url=${safeUrl(finalUrl)}",
+                        "LX probe ok: len=$length type=$contentType url=${safeUrl(finalUrl)}",
                     )
                     StreamProbe(false)
                 }
@@ -243,7 +254,7 @@ internal class LxAudioResolver(
         }
     }
 
-    private fun headWithRedirects(url: URL): Pair<String, Long>? {
+    private fun headWithRedirects(url: URL): ProbeHead? {
         var current = url
         repeat(MAX_REDIRECTS + 1) {
             val conn = current.openConnection() as HttpURLConnection
@@ -264,8 +275,9 @@ internal class LxAudioResolver(
                 }
                 if (code !in 200..299) return rangeLength(current)
                 val length = conn.contentLengthLong
-                if (length > 0L) return current.toString() to length
-                return rangeLength(current) ?: (current.toString() to length)
+                val contentType = conn.contentType.orEmpty()
+                if (length > 0L) return ProbeHead(current.toString(), length, contentType)
+                return rangeLength(current) ?: ProbeHead(current.toString(), length, contentType)
             } finally {
                 conn.disconnect()
             }
@@ -273,7 +285,7 @@ internal class LxAudioResolver(
         return null
     }
 
-    private fun rangeLength(url: URL): Pair<String, Long>? {
+    private fun rangeLength(url: URL): ProbeHead? {
         var current = url
         repeat(MAX_REDIRECTS + 1) {
             val conn = current.openConnection() as HttpURLConnection
@@ -297,7 +309,7 @@ internal class LxAudioResolver(
                 val contentRange = conn.getHeaderField("Content-Range")
                 val length = contentRange?.substringAfterLast('/')?.toLongOrNull()
                     ?: if (code == 200) conn.contentLengthLong else -1L
-                return current.toString() to length
+                return ProbeHead(current.toString(), length, conn.contentType.orEmpty())
             } finally {
                 conn.disconnect()
             }
@@ -408,7 +420,7 @@ internal class LxAudioResolver(
         const val MIN_PROBE_DURATION_MS = 90_000L
         const val MIN_FULL_BITRATE_KBPS = 128.0
         const val MIN_FULL_RATIO = 0.5
-        const val PROBE_TIMEOUT_MS = 4_000
+        const val PROBE_TIMEOUT_MS = 8_000
         const val MAX_REDIRECTS = 4
     }
 }
