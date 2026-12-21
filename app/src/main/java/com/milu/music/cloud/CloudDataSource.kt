@@ -18,6 +18,13 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 internal class CloudPlaybackFailure(val id: Long, val reason: CloudAudioError) : IOException(reason.name)
@@ -36,9 +43,12 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
     private val app = context.applicationContext as MeloxApplication
     private val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(12_000).setReadTimeoutMs(20_000)
     private val preferences = CloudPlaybackPreferences(app)
-    // Seeking re-opens the progressive stream at a new byte offset. Reusing the already
-    // resolved URL avoids running the official/LX resolver (and its probe) on every drag.
+    // Seeking re-opens the progressive stream at a new byte offset, and the player prefetches
+    // the next queue item ahead of time. Reusing the resolved URL avoids running the
+    // official/LX resolver (and its probe) again on every seek or track change.
     private val streams = ConcurrentHashMap<Long, CachedStream>()
+    private val prefetchJobs = ConcurrentHashMap<Long, Job>()
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private data class CachedStream(
         val url: String,
@@ -48,6 +58,71 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
         val revision: Long,
         val expiresAtMs: Long,
     )
+
+    private fun cachedStream(
+        id: Long,
+        quality: AudioQuality,
+        autoSwitch: Boolean,
+        revision: Long,
+    ): CachedStream? = streams[id]?.takeIf {
+        it.quality == quality && it.autoSwitch == autoSwitch &&
+            it.revision == revision && it.expiresAtMs > System.currentTimeMillis()
+    }
+
+    /** Resolves [songId] in the background so the next track starts without waiting. */
+    fun prefetch(songId: Long) {
+        if (songId <= 0L) return
+        val quality = preferences.quality
+        val autoSwitch = preferences.autoSwitch
+        val revision = app.cloud.auth.state.value.revision
+        if (cachedStream(songId, quality, autoSwitch, revision) != null) return
+        val job = prefetchScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val stream = resolveStream(songId, quality, autoSwitch)
+                rememberStream(songId, stream, quality, autoSwitch, revision)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // If prefetching fails, playback resolves again on demand.
+            }
+        }
+        if (prefetchJobs.putIfAbsent(songId, job) != null) {
+            job.cancel()
+            return
+        }
+        job.invokeOnCompletion { prefetchJobs.remove(songId, job) }
+        job.start()
+    }
+
+    private fun rememberStream(
+        id: Long,
+        stream: CloudAudioResult.Stream,
+        quality: AudioQuality,
+        autoSwitch: Boolean,
+        revision: Long,
+    ) {
+        streams[id] = CachedStream(
+            url = stream.url,
+            headers = stream.headers,
+            quality = quality,
+            autoSwitch = autoSwitch,
+            revision = revision,
+            expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_MS,
+        )
+    }
+
+    private fun resolveStream(id: Long, quality: AudioQuality, autoSwitch: Boolean): CloudAudioResult.Stream {
+        val resolved = try {
+            runBlocking { app.cloud.audio.resolve(id, quality, autoSwitch) }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException()
+        } catch (_: Exception) {
+            throw CloudPlaybackFailure(id, CloudAudioError.NetworkError)
+        }
+        if (resolved is CloudAudioResult.Failure) throw CloudPlaybackFailure(id, resolved.error)
+        return resolved as CloudAudioResult.Stream
+    }
 
     override fun createDataSource(): DataSource = object : DataSource {
         private val network = http.createDataSource()
@@ -65,16 +140,27 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
             val quality = preferences.quality
             val autoSwitch = preferences.autoSwitch
             val revision = app.cloud.auth.state.value.revision
-            val cached = streams[id]?.takeIf {
-                it.quality == quality && it.autoSwitch == autoSwitch &&
-                    it.revision == revision && it.expiresAtMs > System.currentTimeMillis()
-            }
+            val cached = cachedStream(id, quality, autoSwitch, revision)
             var fromCache = cached != null
             var stream: CloudAudioResult.Stream = if (cached != null) {
                 CloudAudioResult.Stream(cached.url, quality, cached.headers)
             } else {
-                resolveStream(id, quality, autoSwitch).also {
-                    rememberStream(id, it, quality, autoSwitch, revision)
+                val pending = prefetchJobs[id]
+                if (pending != null && pending.isActive) {
+                    try {
+                        runBlocking { pending.join() }
+                    } catch (_: Exception) {
+                        // Fall through and resolve synchronously.
+                    }
+                }
+                val ready = cachedStream(id, quality, autoSwitch, revision)
+                if (ready != null) {
+                    fromCache = true
+                    CloudAudioResult.Stream(ready.url, quality, ready.headers)
+                } else {
+                    resolveStream(id, quality, autoSwitch).also {
+                        rememberStream(id, it, quality, autoSwitch, revision)
+                    }
                 }
             }
             var retried = false
@@ -102,36 +188,6 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
             }
         }
 
-        private fun rememberStream(
-            id: Long,
-            stream: CloudAudioResult.Stream,
-            quality: AudioQuality,
-            autoSwitch: Boolean,
-            revision: Long,
-        ) {
-            streams[id] = CachedStream(
-                url = stream.url,
-                headers = stream.headers,
-                quality = quality,
-                autoSwitch = autoSwitch,
-                revision = revision,
-                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_MS,
-            )
-        }
-
-        private fun resolveStream(id: Long, quality: AudioQuality, autoSwitch: Boolean): CloudAudioResult.Stream {
-            val resolved = try {
-                runBlocking { app.cloud.audio.resolve(id, quality, autoSwitch) }
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw InterruptedIOException()
-            } catch (_: Exception) {
-                throw CloudPlaybackFailure(id, CloudAudioError.NetworkError)
-            }
-            if (resolved is CloudAudioResult.Failure) throw CloudPlaybackFailure(id, resolved.error)
-            return resolved as CloudAudioResult.Stream
-        }
-
         override fun getUri(): Uri? = original
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             val id = songId ?: throw IOException("Stream is closed")
@@ -147,6 +203,6 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
     }
 
     private companion object {
-        const val STREAM_CACHE_MS = 5 * 60 * 1000L
+        const val STREAM_CACHE_MS = 30 * 60 * 1000L
     }
 }

@@ -73,6 +73,12 @@ internal class LxSourceStore(context: Context) {
         persist(_sources.value.filterNot { it.id == id })
     }
 
+    fun removeMany(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        _health.value = _health.value.filterKeys { it !in ids }
+        persist(_sources.value.filterNot { it.id in ids })
+    }
+
     fun clear() {
         _health.value = emptyMap()
         persist(emptyList())

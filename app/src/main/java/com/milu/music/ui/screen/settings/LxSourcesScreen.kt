@@ -6,16 +6,23 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.ToggleableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milu.music.R
 import com.milu.music.cloud.CloudPlaybackPreferences
@@ -24,6 +31,7 @@ import com.milu.music.lx.LxImportResult
 import com.milu.music.lx.LxSourceEntry
 import com.milu.music.lx.LxSourceHealth
 import com.milu.music.lx.LxSourceStore
+import com.milu.music.lx.fetchLxSourceFromUrl
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.IconButton
 import com.milu.music.ui.component.OverlayDialog
@@ -32,8 +40,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.CheckboxDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -54,6 +66,13 @@ internal fun LxSourcesScreen(
     val health by store.health.collectAsStateWithLifecycle()
     var testingIds by remember { mutableStateOf(emptySet<String>()) }
     var confirmClear by remember { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var confirmRemoveSelected by remember { mutableStateOf(false) }
+    var showUrlDialog by remember { mutableStateOf(false) }
+    var urlInput by remember { mutableStateOf("") }
+    var urlImporting by remember { mutableStateOf(false) }
+    var urlError by remember { mutableStateOf<String?>(null) }
     val preferences = remember(context) { CloudPlaybackPreferences(context) }
     var autoSwitch by remember { mutableStateOf(preferences.autoSwitch) }
     val importedMessage = stringResource(R.string.lx_sources_imported)
@@ -90,6 +109,61 @@ internal fun LxSourcesScreen(
         targets.forEach(::testOne)
     }
 
+    fun importFromUrls() {
+        if (urlImporting) return
+        val urls = urlInput
+            .split(Regex("[\\s,]+"))
+            .map { it.trim() }
+            .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+            .distinct()
+        if (urls.isEmpty()) {
+            urlError = context.getString(R.string.lx_sources_url_empty)
+            return
+        }
+        urlImporting = true
+        urlError = null
+        scope.launch {
+            val (importedCount, failedCount, lastError) = withContext(Dispatchers.IO) {
+                var imported = 0
+                var failed = 0
+                var errorText: String? = null
+                for (url in urls) {
+                    val text = try {
+                        fetchLxSourceFromUrl(url)
+                    } catch (error: Exception) {
+                        failed++
+                        errorText = error.message ?: error.javaClass.simpleName
+                        continue
+                    }
+                    val fileName = url.substringBefore('?').substringAfterLast('/').ifBlank { "lx_source.js" }
+                    when (val result = store.importText(fileName, text)) {
+                        is LxImportResult.Imported -> imported += result.count
+                        LxImportResult.Invalid -> {
+                            failed++
+                            errorText = context.getString(R.string.lx_sources_import_failed)
+                        }
+                    }
+                }
+                Triple(imported, failed, errorText)
+            }
+            urlImporting = false
+            if (importedCount > 0) {
+                showUrlDialog = false
+                urlInput = ""
+                urlError = null
+                val message = if (failedCount > 0) {
+                    context.getString(R.string.lx_sources_url_partial, importedCount, failedCount)
+                } else {
+                    importedMessage.format(importedCount)
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            } else {
+                val detail = lastError ?: context.getString(R.string.lx_sources_import_failed)
+                urlError = context.getString(R.string.lx_sources_url_failed, detail)
+            }
+        }
+    }
+
     val okCount = sources.count { health[it.id]?.status == LxHealthStatus.Ok }
     val failedCount = sources.count { health[it.id]?.status == LxHealthStatus.Failed }
     val unknownCount = sources.size - okCount - failedCount
@@ -124,6 +198,14 @@ internal fun LxSourcesScreen(
                     summary = stringResource(R.string.lx_sources_import_summary),
                     onClick = { picker.launch(arrayOf("*/*")) },
                 )
+                ArrowPreference(
+                    title = stringResource(R.string.lx_sources_import_url),
+                    summary = stringResource(R.string.lx_sources_import_url_summary),
+                    onClick = {
+                        urlError = null
+                        showUrlDialog = true
+                    },
+                )
                 BasicComponent(
                     title = stringResource(R.string.lx_sources_count, sources.size),
                     summary = if (sources.isEmpty()) stringResource(R.string.lx_sources_empty_summary) else null,
@@ -157,6 +239,51 @@ internal fun LxSourcesScreen(
                     )
                 }
             }
+            item {
+                SettingsCard {
+                    if (!selectionMode) {
+                        ArrowPreference(
+                            title = stringResource(R.string.lx_sources_manage),
+                            summary = stringResource(R.string.lx_sources_manage_summary),
+                            onClick = {
+                                selectedIds = emptySet()
+                                selectionMode = true
+                            },
+                        )
+                    } else {
+                        val allSelected = sources.isNotEmpty() && sources.all { it.id in selectedIds }
+                        ArrowPreference(
+                            title = stringResource(
+                                if (allSelected) R.string.lx_sources_select_none else R.string.lx_sources_select_all,
+                            ),
+                            onClick = {
+                                selectedIds = if (allSelected) {
+                                    emptySet()
+                                } else {
+                                    sources.mapTo(mutableSetOf()) { it.id }
+                                }
+                            },
+                        )
+                        BasicComponent(
+                            title = stringResource(R.string.lx_sources_remove_selected, selectedIds.size),
+                            titleColor = if (selectedIds.isNotEmpty()) {
+                                MiuixTheme.colorScheme.primary
+                            } else {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            },
+                            enabled = selectedIds.isNotEmpty(),
+                            onClick = { confirmRemoveSelected = true },
+                        )
+                        BasicComponent(
+                            title = stringResource(R.string.lx_sources_done),
+                            onClick = {
+                                selectionMode = false
+                                selectedIds = emptySet()
+                            },
+                        )
+                    }
+                }
+            }
             sources.forEach { entry ->
                 item(key = "lx_source_${entry.id}") {
                     val testing = entry.id in testingIds || health[entry.id]?.status == LxHealthStatus.Testing
@@ -169,35 +296,61 @@ internal fun LxSourcesScreen(
                     }
                     val enabledText = if (entry.enabled) enabledLabel else disabledLabel
                     SettingsCard {
-                        SwitchPreference(
-                            title = entry.name,
-                            summary = "$enabledText · $healthText",
-                            checked = entry.enabled,
-                            onCheckedChange = { store.setEnabled(entry.id, it) },
-                            endActions = {
-                                IconButton(
-                                    onClick = { testOne(entry) },
-                                    glassEnabled = false,
-                                    enabled = !testing,
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Symbol.Reset.toImageVector(),
-                                        contentDescription = stringResource(R.string.lx_sources_health_test),
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        if (selectionMode) {
+                            val selected = entry.id in selectedIds
+                            val toggle = {
+                                selectedIds = if (selected) selectedIds - entry.id else selectedIds + entry.id
+                            }
+                            BasicComponent(
+                                title = entry.name,
+                                summary = "$enabledText · $healthText",
+                                onClick = toggle,
+                                endActions = {
+                                    Checkbox(
+                                        state = if (selected) ToggleableState.On else ToggleableState.Off,
+                                        onClick = toggle,
+                                        colors = CheckboxDefaults.checkboxColors(
+                                            disabledCheckedForegroundColor = MiuixTheme.colorScheme.onPrimary,
+                                            disabledUncheckedForegroundColor = MiuixTheme.colorScheme.secondary,
+                                            disabledCheckedBackgroundColor = MiuixTheme.colorScheme.primary,
+                                            disabledUncheckedBackgroundColor = MiuixTheme.colorScheme.secondary,
+                                        ),
+                                        enabled = true,
+                                        modifier = Modifier.scale(20f / 26f),
                                     )
-                                }
-                                IconButton(
-                                    onClick = { store.remove(entry.id) },
-                                    glassEnabled = false,
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
-                                        contentDescription = stringResource(R.string.lx_sources_delete),
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                    )
-                                }
-                            },
-                        )
+                                },
+                            )
+                        } else {
+                            SwitchPreference(
+                                title = entry.name,
+                                summary = "$enabledText · $healthText",
+                                checked = entry.enabled,
+                                onCheckedChange = { store.setEnabled(entry.id, it) },
+                                endActions = {
+                                    IconButton(
+                                        onClick = { testOne(entry) },
+                                        glassEnabled = false,
+                                        enabled = !testing,
+                                    ) {
+                                        Icon(
+                                            imageVector = MiuixIcons.Symbol.Reset.toImageVector(),
+                                            contentDescription = stringResource(R.string.lx_sources_health_test),
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { store.remove(entry.id) },
+                                        glassEnabled = false,
+                                    ) {
+                                        Icon(
+                                            imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
+                                            contentDescription = stringResource(R.string.lx_sources_delete),
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -230,9 +383,72 @@ internal fun LxSourcesScreen(
             onDismiss = { confirmClear = false },
             onConfirm = {
                 confirmClear = false
+                selectionMode = false
+                selectedIds = emptySet()
                 store.clear()
             },
         )
+    }
+    OverlayDialog(
+        show = confirmRemoveSelected,
+        title = stringResource(R.string.lx_sources_remove_selected_title),
+        summary = stringResource(R.string.lx_sources_remove_selected_summary, selectedIds.size),
+        enableWindowDim = true,
+        onDismissRequest = { confirmRemoveSelected = false },
+    ) {
+        OverlayDialogActions(
+            dismissText = stringResource(R.string.clear_queue_confirm_cancel),
+            confirmText = stringResource(R.string.clear_queue_confirm_confirm),
+            onDismiss = { confirmRemoveSelected = false },
+            onConfirm = {
+                val ids = selectedIds
+                confirmRemoveSelected = false
+                store.removeMany(ids)
+                selectedIds = emptySet()
+                if (sources.size <= ids.size) selectionMode = false
+            },
+        )
+    }
+    OverlayDialog(
+        show = showUrlDialog,
+        title = stringResource(R.string.lx_sources_url_dialog_title),
+        enableWindowDim = true,
+        onDismissRequest = { if (!urlImporting) showUrlDialog = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextField(
+                value = urlInput,
+                onValueChange = {
+                    urlInput = it
+                    urlError = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.lx_sources_url_label),
+                useLabelAsPlaceholder = true,
+                singleLine = false,
+                enabled = !urlImporting,
+            )
+            val error = urlError
+            if (error != null) {
+                Text(
+                    text = error,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.error,
+                )
+            }
+            OverlayDialogActions(
+                dismissText = stringResource(R.string.clear_queue_confirm_cancel),
+                confirmText = if (urlImporting) {
+                    stringResource(R.string.lx_sources_url_importing)
+                } else {
+                    stringResource(R.string.clear_queue_confirm_confirm)
+                },
+                onDismiss = { showUrlDialog = false },
+                onConfirm = { importFromUrls() },
+                dismissEnabled = !urlImporting,
+                confirmEnabled = !urlImporting && urlInput.isNotBlank(),
+            )
+        }
     }
 }
 

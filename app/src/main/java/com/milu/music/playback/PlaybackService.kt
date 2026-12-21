@@ -278,7 +278,10 @@ class PlaybackService : MediaSessionService() {
                     Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
                     Player.EVENT_REPEAT_MODE_CHANGED,
                 )
-            ) prefetchReplayGain(player)
+            ) {
+                prefetchReplayGain(player)
+                prefetchNextCloudTrack(player)
+            }
             scheduleSnapshotWrite(
                 player = player,
                 immediate = events.contains(Player.EVENT_TIMELINE_CHANGED) ||
@@ -684,6 +687,7 @@ class PlaybackService : MediaSessionService() {
         }
         replayGain.select(player.currentMediaItem?.toPlaybackQueueItem())
         prefetchReplayGain(player)
+        prefetchNextCloudTrack(player)
         scheduleArtworkUpdate(player)
         (application as MeloxApplication).fairMemoryManager.savePlayback = ::saveMemoryCheckpoint
         serviceScope.launch {
@@ -979,6 +983,7 @@ class PlaybackService : MediaSessionService() {
         desktopLyrics.updatePlayer(incoming)
         updateListening(incoming, newPlay = newPlay)
         prefetchReplayGain(incoming)
+        prefetchNextCloudTrack(incoming)
         scheduleArtworkUpdate(incoming)
         scheduleSnapshotWrite(incoming, immediate = true)
     }
@@ -987,6 +992,15 @@ class PlaybackService : MediaSessionService() {
         val next = player.nextMediaItemIndex
         replayGain.prefetch(next.takeIf { it in 0 until player.mediaItemCount }
             ?.let(player::getMediaItemAt)?.toPlaybackQueueItem())
+    }
+
+    private fun prefetchNextCloudTrack(player: Player) {
+        val nextIndex = player.nextMediaItemIndex
+        if (nextIndex !in 0 until player.mediaItemCount) return
+        val nextId = player.getMediaItemAt(nextIndex).toPlaybackQueueItem().contentUri.cloudSongId() ?: return
+        val currentId = player.currentMediaItem?.toPlaybackQueueItem()?.contentUri?.cloudSongId()
+        if (nextId == currentId) return
+        cloudDataSources.prefetch(nextId)
     }
 
     private fun setHighPrecisionOutput(enabled: Boolean) {
@@ -1027,6 +1041,7 @@ class PlaybackService : MediaSessionService() {
         releaseDeck(oldPlayer)
         replayGain.select(nextPlayer.currentMediaItem?.toPlaybackQueueItem())
         prefetchReplayGain(nextPlayer)
+        prefetchNextCloudTrack(nextPlayer)
         artworkLoadJob?.cancel()
         artworkLoadJob = null
         requestedArtwork = null

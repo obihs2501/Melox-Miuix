@@ -28,6 +28,9 @@ internal class LxAudioResolver(
 ) : CloudAudioResolver {
     private val detailCache = ConcurrentHashMap<Long, CloudTrack>()
 
+    @Volatile
+    private var lastGoodSourceId: String? = null
+
     override suspend fun resolve(trackId: Long, quality: AudioQuality, autoSwitch: Boolean): CloudAudioResult {
         if (trackId <= 0L) return CloudAudioResult.Failure(CloudAudioError.NoMatch)
         val entries = store.enabledSources()
@@ -39,10 +42,18 @@ internal class LxAudioResolver(
         if (detail == null) Log.w(TAG, "LX resolve for $trackId has no track metadata")
         val musicInfo = buildMusicInfo(trackId, detail)
         val candidates = qualityCandidates(quality)
+        // Like LX/Q-music, try the source that worked last time first so the common case
+        // resolves in one request instead of walking every imported script.
+        val preferredId = lastGoodSourceId
+        val orderedEntries = if (preferredId == null) {
+            entries
+        } else {
+            entries.sortedByDescending { if (it.id == preferredId) 1 else 0 }
+        }
         Log.i(TAG, "LX resolve track=$trackId quality=$quality sources=${entries.size} candidates=$candidates")
         val deadline = SystemClock.elapsedRealtime() + TOTAL_RESOLVE_TIMEOUT_MS
         var previewFallback: CloudAudioResult.Stream? = null
-        for (entry in entries) {
+        for (entry in orderedEntries) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= MIN_ATTEMPT_MS) break
             val info = withTimeoutOrNull(remaining) {
@@ -89,6 +100,7 @@ internal class LxAudioResolver(
                 if (previewFallback == null) previewFallback = stream
                 continue
             }
+            lastGoodSourceId = entry.id
             Log.i(TAG, "LX resolve ok: track=$trackId via ${entry.name} type=$type")
             return stream
         }
