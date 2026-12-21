@@ -21,4 +21,5 @@
     <string name="cloud_qr_error_unavailable">Service unavailable. Please try again.</string>
     <string name="cloud_qr_error_session">Session expired. Please try again.</string>
     <string name="cloud_qr_error_verification">NetEase security verification blocked this network. Turn off VPN/proxy or switch networks, then try again.</string>
+    <string name="cloud_qr_error_security">NetEase risk control blocked this sign-in. Try again later, or use Official web sign-in.</string>
 </resources>

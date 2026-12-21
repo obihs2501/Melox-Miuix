@@ -61,7 +61,8 @@ class AccountAudioTest {
         }
         val previous = auth.createQr()
         val active = auth.createQr()
-        assertEquals("http://music.163.com/login?codekey=test", active.url)
+        assertTrue(active.url.startsWith("https://music.163.com/st/platform/scanlogin?codekey=test&chainId=v1_unknown-"))
+        assertTrue(active.url.endsWith("&hdw_device=web&hdw_appid=web&hitExp=1"))
         assertEquals(QrStatus.Expired, auth.pollQr(previous))
         assertEquals(QrStatus.WaitingForScan, auth.pollQr(active))
         code = 802
@@ -70,6 +71,19 @@ class AccountAudioTest {
         assertEquals(QrStatus.Success, auth.pollQr(active))
         assertEquals(3L, auth.state.value.active?.id)
         assertEquals(QrStatus.Expired, auth.pollQr(active))
+    }
+
+    @Test fun qrRiskControlRefusalIsReportedAsSecurityBlocked() = runBlocking {
+        val auth = Auth(Sessions(Memory())) { path, _, _ ->
+            when {
+                path.endsWith("unikey") -> Reply(JSONObject().put("code", 200).put("unikey", "test"))
+                else -> Reply(JSONObject().put("code", 8821).put("message", "risk"))
+            }
+        }
+        val challenge = auth.createQr()
+        try { auth.pollQr(challenge); fail() }
+        catch (e: CloudException) { assertEquals(CloudError.SecurityBlocked, e.error) }
+        assertEquals(QrStatus.Expired, auth.pollQr(challenge))
     }
 
     @Test fun qrProfileRetryDoesNotPollConsumedChallenge() = runBlocking {

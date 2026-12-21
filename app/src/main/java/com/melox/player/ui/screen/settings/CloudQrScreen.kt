@@ -74,7 +74,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val QR_POLL_INTERVAL_MS = 2_000L
-private const val QR_TIMEOUT_MS = 120_000L
+private const val QR_TIMEOUT_MS = 300_000L
 private const val QR_BITMAP_SIZE_PX = 640
 private const val QR_ALBUM_DIR = "Melox"
 
@@ -391,6 +391,7 @@ private fun QrOverlay(content: @Composable () -> Unit) {
 private fun cloudQrErrorMessage(error: CloudError?): Int = when (error) {
     CloudError.NetworkError -> R.string.cloud_qr_error_network
     CloudError.VerificationRequired -> R.string.cloud_qr_error_verification
+    CloudError.SecurityBlocked -> R.string.cloud_qr_error_security
     CloudError.RateLimited -> R.string.cloud_qr_error_rate_limited
     CloudError.Unavailable -> R.string.cloud_qr_error_unavailable
     CloudError.LoginExpired, CloudError.StaleSession -> R.string.cloud_qr_error_session

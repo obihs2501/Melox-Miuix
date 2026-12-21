@@ -1,6 +1,7 @@
 package com.melox.cloud.melox
 
 import com.melox.cloud.api.*
+import kotlin.random.Random
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -11,6 +12,7 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
     private var lastSent: Long? = null
     private var pending: QrChallenge? = null
     private var qrCookie = ""
+    private var qrChainId = ""
     private var qrRevision = -1L
     private var qrConfirmed = false
 
@@ -18,11 +20,14 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
         if (!Regex("1[3-9][0-9]{9}").matches(phone)) throw CloudException(CloudError.InvalidInput)
     }
 
+    private fun newLoginChainId() =
+        "v1_unknown-${Random.nextInt(1_000_000)}_web_login_${System.currentTimeMillis()}"
+
     override suspend fun sendCode(phone: String) = authLock.withLock {
         validatePhone(phone)
         if (lastSent?.let { System.nanoTime() - it < 60_000_000_000L } == true) throw CloudException(CloudError.RateLimited)
         val revision = state.value.revision
-        val reply = transport.post("/api/sms/captcha/sent", mapOf("cellphone" to phone, "ctcode" to "86"), "")
+        val reply = transport.eapi("/api/sms/captcha/sent", mapOf("cellphone" to phone, "ctcode" to "86"), "")
         sessions.checkRevision(revision)
         reply.body.checked()
         smsCookie = reply.cookie
@@ -33,7 +38,7 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
         validatePhone(phone)
         if (!Regex("[0-9]{4,6}").matches(code)) throw CloudException(CloudError.InvalidInput)
         val revision = state.value.revision
-        val reply = transport.post("/api/w/login/cellphone", mapOf("phone" to phone, "countrycode" to "86",
+        val reply = transport.eapi("/api/w/login/cellphone", mapOf("phone" to phone, "countrycode" to "86",
             "captcha" to code, "remember" to "true", "type" to "1"), smsCookie)
         reply.body.checked()
         accept(reply.cookie, revision)
@@ -42,30 +47,40 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
 
     override suspend fun createQr() = authLock.withLock {
         val revision = state.value.revision
-        val reply = transport.post("/api/login/qrcode/unikey", mapOf("type" to "1"), "")
+        val reply = transport.post("/api/login/qrcode/unikey",
+            mapOf("type" to "1", "noCheckToken" to "true"), "")
         sessions.checkRevision(revision)
         val key = reply.body.checked().optString("unikey")
         if (!key.matches(Regex("[a-zA-Z0-9_-]+"))) throw CloudException(CloudError.InvalidResponse)
         qrCookie = reply.cookie
+        qrChainId = newLoginChainId()
         qrConfirmed = false
         qrRevision = revision
-        // Match the official scanner's literal QR payload. Never open it as a URL.
+        // Match the official web sign-in QR payload (new scanlogin protocol). Never open it as a URL.
         // Creation, polling and profile validation all use the HTTPS transport.
-        QrChallenge(key, "http://music.163.com/login?codekey=$key").also { pending = it }
+        val url = "https://music.163.com/st/platform/scanlogin?codekey=$key&chainId=$qrChainId" +
+            "&hdw_device=web&hdw_appid=web&hitExp=1"
+        QrChallenge(key, url).also { pending = it }
     }
 
     override suspend fun pollQr(challenge: QrChallenge) = authLock.withLock {
         if (pending !== challenge || state.value.revision != qrRevision) return@withLock QrStatus.Expired
         if (!qrConfirmed) {
-            val reply = transport.post("/api/login/qrcode/client/login", mapOf("key" to challenge.key, "type" to "1"), qrCookie)
+            val reply = transport.post("/api/login/qrcode/client/login",
+                mapOf("key" to challenge.key, "type" to "1", "noCheckToken" to "true"), qrCookie,
+                mapOf("x-login-chain-id" to qrChainId, "X-loginMethod" to "QrCode", "Origin" to "https://music.163.com"))
             sessions.checkRevision(qrRevision)
             qrCookie = reply.cookie
             when (reply.body.optInt("code")) {
-                800 -> return@withLock QrStatus.Expired.also { pending = null; qrCookie = "" }
+                800 -> return@withLock QrStatus.Expired.also { pending = null; qrCookie = ""; qrChainId = "" }
                 801 -> return@withLock QrStatus.WaitingForScan
                 802 -> return@withLock QrStatus.WaitingForConfirmation
                 803 -> qrConfirmed = true
                 -462 -> throw CloudException(CloudError.VerificationRequired)
+                702, 8821, 8810, 8820, 8830, 8860, 10001, 10002, 10003, 10004 -> {
+                    pending = null; qrCookie = ""; qrChainId = ""
+                    throw CloudException(CloudError.SecurityBlocked)
+                }
                 else -> throw CloudException(CloudError.InvalidResponse)
             }
         }
@@ -73,6 +88,7 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
         accept(qrCookie, qrRevision)
         pending = null
         qrCookie = ""
+        qrChainId = ""
         qrConfirmed = false
         QrStatus.Success
     }
@@ -111,6 +127,7 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
             if (state.value.revision == revision + 1) {
                 pending = null
                 qrCookie = ""
+                qrChainId = ""
                 smsCookie = ""
             }
         }
