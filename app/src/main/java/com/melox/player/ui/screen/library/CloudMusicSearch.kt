@@ -539,3 +539,124 @@ internal fun CloudSearchErrorItem(
         )
     }
 }
+
+internal const val CLOUD_ARTIST_SONGS_PAGE_SIZE = 50
+
+/** Paged hot-song list for one artist, backed by the official artist songs endpoint. */
+internal class CloudArtistSongsState(
+    private val music: CloudMusicRepository,
+    private val scope: CoroutineScope,
+) {
+    var artistId by mutableStateOf(0L)
+        private set
+    var tracks by mutableStateOf<List<MusicTrack>>(emptyList())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var loaded by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var loadingMore by mutableStateOf(false)
+        private set
+    var loadMoreFailed by mutableStateOf(false)
+        private set
+    var hasMore by mutableStateOf(false)
+        private set
+    private var nextOffset: Int? = null
+    private var generation = 0
+    private var job: Job? = null
+
+    fun clear() {
+        generation++
+        job?.cancel()
+        job = null
+        artistId = 0L
+        tracks = emptyList()
+        loading = false
+        loaded = false
+        failed = false
+        loadingMore = false
+        loadMoreFailed = false
+        hasMore = false
+        nextOffset = null
+    }
+
+    fun load(id: Long) {
+        if (id <= 0L) {
+            clear()
+            return
+        }
+        if (id == artistId && (loading || loaded)) return
+        generation++
+        job?.cancel()
+        artistId = id
+        tracks = emptyList()
+        loading = true
+        loaded = false
+        failed = false
+        loadingMore = false
+        loadMoreFailed = false
+        hasMore = false
+        nextOffset = null
+        request(id, offset = 0, initial = true)
+    }
+
+    fun retry() {
+        if (artistId <= 0L) return
+        if (tracks.isEmpty()) {
+            generation++
+            job?.cancel()
+            loading = true
+            loaded = false
+            failed = false
+            loadingMore = false
+            loadMoreFailed = false
+            hasMore = false
+            nextOffset = null
+            request(artistId, offset = 0, initial = true)
+        } else {
+            loadMore()
+        }
+    }
+
+    fun loadMore() {
+        if (loading || loadingMore || !hasMore) return
+        val offset = nextOffset ?: return
+        loadMoreFailed = false
+        request(artistId, offset, initial = false)
+    }
+
+    private fun request(id: Long, offset: Int, initial: Boolean) {
+        val requestGeneration = generation
+        if (initial) loading = true else loadingMore = true
+        job = scope.launch {
+            try {
+                val page = music.artistSongs(id, offset, CLOUD_ARTIST_SONGS_PAGE_SIZE)
+                if (requestGeneration != generation) return@launch
+                val incoming = page.items.map { it.toMusicTrack() }
+                tracks = if (initial) {
+                    appendCloudSearchTracks(emptyList(), incoming)
+                } else {
+                    appendCloudSearchTracks(tracks, incoming)
+                }
+                val next = nextCloudOffset(offset, page.nextOffset)?.takeIf { page.items.isNotEmpty() }
+                nextOffset = next
+                hasMore = next != null
+                loaded = true
+                failed = false
+                loadMoreFailed = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (requestGeneration != generation) return@launch
+                if (initial) failed = true else loadMoreFailed = true
+            } finally {
+                if (requestGeneration == generation) {
+                    loading = false
+                    loadingMore = false
+                }
+            }
+        }
+    }
+}

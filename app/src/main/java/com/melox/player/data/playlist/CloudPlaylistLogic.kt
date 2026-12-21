@@ -4,6 +4,7 @@ import com.melox.cloud.api.CloudPlaylist
 import com.melox.cloud.api.CloudTrack
 import com.melox.player.cloud.toMusicTrack
 import com.melox.player.model.LocalPlaylist
+import com.melox.player.model.MusicTrack
 import com.melox.player.model.PlaylistTrackEntry
 
 internal const val CLOUD_PLAYLIST_ID_PREFIX = "cloud:"
@@ -24,16 +25,43 @@ internal fun cloudPlaylistEntryId(playlistId: Long, trackId: Long): String =
 internal fun cloudPlaylistAsLocalPlaylist(
     playlist: CloudPlaylist,
     tracks: List<CloudTrack>,
+): LocalPlaylist = cloudTracksAsLocalPlaylist(cloudPlaylistKey(playlist.id), playlist.title, tracks)
+
+/** Read-only playlist projection for cloud album / artist / playlist track lists. */
+internal fun cloudTracksAsLocalPlaylist(
+    id: String,
+    name: String,
+    tracks: List<CloudTrack>,
 ): LocalPlaylist = LocalPlaylist(
-    id = cloudPlaylistKey(playlist.id),
-    name = playlist.title,
+    id = id,
+    name = name,
     createdAtEpochMillis = 0L,
     updatedAtEpochMillis = 0L,
     entries = tracks.map { track ->
         PlaylistTrackEntry(
-            id = cloudPlaylistEntryId(playlist.id, track.id),
+            id = "$id:track:${track.id}",
             addedAtEpochMillis = 0L,
             trackSnapshot = track.toMusicTrack(),
+        )
+    },
+)
+
+/** Read-only playlist projection for already-converted cloud tracks (e.g. paged artist songs). */
+internal fun cloudMusicTracksAsLocalPlaylist(
+    id: String,
+    name: String,
+    tracks: List<MusicTrack>,
+): LocalPlaylist = LocalPlaylist(
+    id = id,
+    name = name,
+    createdAtEpochMillis = 0L,
+    updatedAtEpochMillis = 0L,
+    entries = tracks.mapIndexed { index, track ->
+        val key = track.contentUri.substringAfterLast('/').ifBlank { index.toString() }
+        PlaylistTrackEntry(
+            id = "$id:track:$key",
+            addedAtEpochMillis = 0L,
+            trackSnapshot = track,
         )
     },
 )

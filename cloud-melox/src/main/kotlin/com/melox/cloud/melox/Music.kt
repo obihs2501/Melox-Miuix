@@ -1,7 +1,10 @@
 package com.melox.cloud.melox
 
 import com.melox.cloud.api.CloudAccountState
+import com.melox.cloud.api.CloudAlbum
+import com.melox.cloud.api.CloudAlbumDetail
 import com.melox.cloud.api.CloudArtist
+import com.melox.cloud.api.CloudArtistDetail
 import com.melox.cloud.api.CloudAuthRepository
 import com.melox.cloud.api.CloudError
 import com.melox.cloud.api.CloudException
@@ -46,6 +49,148 @@ internal class Music(
     override suspend fun trackDetails(id: Long): CloudTrack? {
         if (id <= 0) return null
         return songDetails(listOf(id), auth.state.value.revision).firstOrNull { it.id == id }
+    }
+
+    override suspend fun album(id: Long): CloudAlbumDetail? {
+        if (id <= 0L) return null
+        val response = api.call("/api/v1/album/$id", emptyMap(), auth.state.value.revision)
+        val value = response.optJSONObject("album") ?: return null
+        val album = parseAlbum(value) ?: return null
+        return CloudAlbumDetail(
+            album = album,
+            tracks = parseTracks(response.optJSONArray("songs")).distinctBy(CloudTrack::id),
+        )
+    }
+
+    override suspend fun artistDetail(id: Long): CloudArtistDetail? {
+        if (id <= 0L) return null
+        val response = api.call("/api/v1/artist/$id", emptyMap(), auth.state.value.revision)
+        val artist = response.optJSONObject("artist") ?: return null
+        val avatar = sequenceOf("avatar", "cover", "picUrl", "img1v1Url")
+            .mapNotNull { artist.optCleanString(it) }
+            .firstOrNull()
+            ?.let(::secureUrl)
+        val aliases = artist.optJSONArray("alias") ?: artist.optJSONArray("transNames")
+        val aliasText = aliases?.let { values ->
+            (0 until values.length()).mapNotNull { index ->
+                values.optString(index).trim().takeIf { it.isNotEmpty() }
+            }.joinToString(" / ")
+        }.orEmpty()
+        val description = artist.optCleanString("briefDesc")
+            ?: aliasText.takeIf { it.isNotEmpty() }
+            ?: ""
+        return CloudArtistDetail(
+            id = artist.optLong("id", -1L).takeIf { it > 0L } ?: id,
+            name = artist.optCleanString("name") ?: "未知歌手",
+            avatar = avatar,
+            description = description,
+            songCount = artist.optInt("musicSize", 0).coerceAtLeast(0),
+            albumCount = artist.optInt("albumSize", 0).coerceAtLeast(0),
+            hotSongs = parseTracks(response.optJSONArray("hotSongs")).distinctBy(CloudTrack::id),
+        )
+    }
+
+    override suspend fun artistSongs(artistId: Long, offset: Int, limit: Int): CloudPage<CloudTrack> {
+        if (artistId <= 0L || offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val pageSize = minOf(limit, ARTIST_SONGS_PAGE_CAP)
+        val response = api.call(
+            "/api/v1/artist/songs",
+            linkedMapOf(
+                "id" to artistId.toString(),
+                "order" to "hot",
+                "limit" to pageSize.toString(),
+                "offset" to offset.toString(),
+                "private_cloud" to "true",
+                "work_type" to "1",
+            ),
+            auth.state.value.revision,
+        )
+        val rows = response.optJSONArray("songs") ?: throw CloudException(CloudError.InvalidResponse)
+        val tracks = parseTracks(rows).distinctBy(CloudTrack::id)
+        val hasMore = tracks.isNotEmpty() && rows.length() >= pageSize
+        val next = if (hasMore) nextOffset(offset, rows.length().coerceAtLeast(1)) else null
+        return CloudPage(tracks, next)
+    }
+
+    override suspend fun artistAlbums(artistId: Long, offset: Int, limit: Int): CloudPage<CloudAlbum> {
+        if (artistId <= 0L || offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val pageSize = minOf(limit, ARTIST_ALBUMS_PAGE_CAP)
+        val response = api.call(
+            "/api/artist/albums/$artistId",
+            linkedMapOf(
+                "limit" to pageSize.toString(),
+                "offset" to offset.toString(),
+                "total" to "true",
+            ),
+            auth.state.value.revision,
+        )
+        val rows = response.optJSONArray("hotAlbums") ?: JSONArray()
+        val albums = buildList {
+            for (index in 0 until rows.length()) {
+                parseAlbum(rows.optJSONObject(index))?.let(::add)
+            }
+        }.distinctBy(CloudAlbum::id)
+        val hasMore = albums.isNotEmpty() && (response.optBoolean("more", false) || rows.length() >= pageSize)
+        val next = if (hasMore) nextOffset(offset, rows.length().coerceAtLeast(1)) else null
+        return CloudPage(albums, next)
+    }
+
+    override suspend fun addToPlaylist(playlistId: Long, trackIds: List<Long>) {
+        if (playlistId <= 0L || trackIds.isEmpty() || trackIds.any { it <= 0L }) {
+            throw CloudException(CloudError.InvalidInput)
+        }
+        val revision = auth.state.value.revision
+        if (auth.state.value.active == null) throw CloudException(CloudError.LoginExpired)
+        val ids = trackIds.distinct().map { it.toString() }
+        fun paramsFor(values: List<String>) = linkedMapOf(
+            "op" to "add",
+            "pid" to playlistId.toString(),
+            "trackIds" to JSONArray(values).toString(),
+            "imme" to "true",
+        )
+        try {
+            api.call("/api/playlist/manipulate/tracks", paramsFor(ids), revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            // Code 512 means some tracks are already present; retrying with duplicated ids
+            // adds the remaining ones (same workaround as the maintained API library).
+            if (error.error != CloudError.InvalidResponse) throw error
+            api.call("/api/playlist/manipulate/tracks", paramsFor(ids + ids), revision)
+        }
+    }
+
+    private fun parseAlbum(value: JSONObject): CloudAlbum? {
+        val id = value.optLong("id", -1L)
+        if (id <= 0L) return null
+        val artists = value.optJSONArray("artists") ?: value.optJSONArray("ar")
+        val artistNames = buildList {
+            if (artists != null) {
+                for (index in 0 until artists.length()) {
+                    artists.optJSONObject(index)?.optCleanString("name")?.let(::add)
+                }
+            }
+        }
+        val primaryArtist = value.optJSONObject("artist")
+        val artistText = artistNames.joinToString(" / ").ifBlank {
+            primaryArtist?.optCleanString("name").orEmpty().ifBlank { "未知歌手" }
+        }
+        val artistId = primaryArtist?.optLong("id", -1L)?.takeIf { it > 0L }
+            ?: artists?.optJSONObject(0)?.optLong("id", -1L)?.takeIf { it > 0L }
+        val cover = sequenceOf("picUrl", "blurPicUrl", "coverUrl")
+            .mapNotNull { value.optCleanString(it) }
+            .firstOrNull()
+            ?.let(::secureUrl)
+        return CloudAlbum(
+            id = id,
+            title = value.optCleanString("name") ?: "未命名专辑",
+            artist = artistText,
+            artistId = artistId,
+            cover = cover,
+            description = value.optCleanString("description") ?: value.optCleanString("briefDesc") ?: "",
+            publishTime = value.optLong("publishTime", 0L).coerceAtLeast(0L),
+            trackCount = value.optInt("size", 0).coerceAtLeast(0),
+        )
     }
 
     private val likesStateMutex = Mutex()
@@ -996,6 +1141,8 @@ internal class Music(
 
     private companion object {
         const val SEARCH_PAGE_CAP = 20
+        const val ARTIST_SONGS_PAGE_CAP = 100
+        const val ARTIST_ALBUMS_PAGE_CAP = 50
         const val RECENT_SONGS_LIMIT = 200
         const val EXPLORE_PLAYLIST_LIMIT = 100
         const val SIMILAR_SONG_LIMIT = 50

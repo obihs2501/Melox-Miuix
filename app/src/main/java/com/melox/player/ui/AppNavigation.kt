@@ -64,6 +64,8 @@ internal enum class AppRoute {
     CLOUD_PHONE,
     CLOUD_QR,
     CLOUD_WEB,
+    CLOUD_ALBUM_DETAIL,
+    CLOUD_ARTIST_DETAIL,
 }
 
 internal val AppRoute.isCloudLogin: Boolean

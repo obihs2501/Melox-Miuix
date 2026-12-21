@@ -33,9 +33,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.melox.cloud.api.CloudPlaylist
 import com.melox.player.R
 import com.melox.player.model.LocalPlaylist
 import com.melox.player.model.MusicTrack
+import com.melox.player.ui.component.library.CloudPlaylistArtwork
 import com.melox.player.ui.component.library.PlaybackArtwork
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.glass.GlassCard as Card
@@ -54,13 +56,16 @@ import com.melox.player.ui.component.overScrollVertical
 fun PlaylistPickerOverlay(
     tracks: List<MusicTrack>?,
     playlists: List<LocalPlaylist>,
+    cloudPlaylists: List<CloudPlaylist> = emptyList(),
     onDismiss: () -> Unit,
     onCreateRequestDismiss: () -> Unit,
     onCreatePlaylist: (List<MusicTrack>) -> Unit,
     onPlaylistSelected: (String, List<MusicTrack>) -> Unit,
+    onCloudPlaylistSelected: (CloudPlaylist, List<MusicTrack>) -> Unit = { _, _ -> },
 ) {
     var retainedTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var retainedPlaylists by remember { mutableStateOf<List<LocalPlaylist>>(emptyList()) }
+    var retainedCloudPlaylists by remember { mutableStateOf<List<CloudPlaylist>>(emptyList()) }
     var pendingCreateTracks by remember { mutableStateOf<List<MusicTrack>?>(null) }
     LaunchedEffect(tracks) {
         if (tracks != null) retainedTracks = tracks
@@ -68,8 +73,12 @@ fun PlaylistPickerOverlay(
     LaunchedEffect(playlists) {
         retainedPlaylists = playlists
     }
+    LaunchedEffect(cloudPlaylists) {
+        retainedCloudPlaylists = cloudPlaylists
+    }
     val displayedTracks = tracks ?: retainedTracks
     val displayedPlaylists = if (tracks != null) playlists else retainedPlaylists
+    val displayedCloudPlaylists = if (tracks != null) cloudPlaylists else retainedCloudPlaylists
     val scrollState = rememberScrollState()
     val bottomPadding = WindowInsets.navigationBars
         .asPaddingValues()
@@ -114,6 +123,7 @@ fun PlaylistPickerOverlay(
             pendingCreateTracks = null
             retainedTracks = emptyList()
             retainedPlaylists = emptyList()
+            retainedCloudPlaylists = emptyList()
             tracksForCreation?.let(onCreatePlaylist)
         },
     ) { headerPadding ->
@@ -125,7 +135,7 @@ fun PlaylistPickerOverlay(
                 .padding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (displayedPlaylists.isEmpty()) {
+            if (displayedPlaylists.isEmpty() && displayedCloudPlaylists.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -139,16 +149,80 @@ fun PlaylistPickerOverlay(
                     )
                 }
             } else {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = bottomPadding),
-                ) {
-                    displayedPlaylists.forEach { playlist ->
-                        val cover = playlist.entries.firstOrNull()?.trackSnapshot
-                        BasicComponent(
-                            startAction = {
-                                if (cover == null) {
+                if (displayedPlaylists.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = if (displayedCloudPlaylists.isEmpty()) bottomPadding else 0.dp),
+                    ) {
+                        displayedPlaylists.forEach { playlist ->
+                            val cover = playlist.entries.firstOrNull()?.trackSnapshot
+                            BasicComponent(
+                                startAction = {
+                                    if (cover == null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .squircleBackground(
+                                                    color = MiuixTheme.colorScheme.surfaceContainerHighest,
+                                                    cornerRadius = 6.dp,
+                                                ),
+                                        )
+                                    } else {
+                                        PlaybackArtwork(
+                                            contentUri = cover.contentUri,
+                                            dateModifiedEpochSeconds = cover.dateModifiedEpochSeconds,
+                                            fileSizeBytes = cover.fileSizeBytes,
+                                            size = 44.dp,
+                                            cornerRadius = 6.dp,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    onPlaylistSelected(playlist.id, displayedTracks)
+                                },
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = playlist.name,
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = pluralStringResource(
+                                            R.plurals.playlist_song_count,
+                                            playlist.entries.size,
+                                            playlist.entries.size,
+                                        ),
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (displayedCloudPlaylists.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.cloud_playlists_title),
+                        modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = bottomPadding),
+                    ) {
+                        displayedCloudPlaylists.forEach { playlist ->
+                            BasicComponent(
+                                startAction = {
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
@@ -156,42 +230,41 @@ fun PlaylistPickerOverlay(
                                                 color = MiuixTheme.colorScheme.surfaceContainerHighest,
                                                 cornerRadius = 6.dp,
                                             ),
+                                    ) {
+                                        CloudPlaylistArtwork(
+                                            playlistId = playlist.id,
+                                            coverUrl = playlist.cover,
+                                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                                            cornerRadius = 6.dp,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    onCloudPlaylistSelected(playlist, displayedTracks)
+                                },
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = playlist.title,
+                                        style = MiuixTheme.textStyles.headline2,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                } else {
-                                    PlaybackArtwork(
-                                        contentUri = cover.contentUri,
-                                        dateModifiedEpochSeconds = cover.dateModifiedEpochSeconds,
-                                        fileSizeBytes = cover.fileSizeBytes,
-                                        size = 44.dp,
-                                        cornerRadius = 6.dp,
+                                    Text(
+                                        text = pluralStringResource(
+                                            R.plurals.playlist_song_count,
+                                            playlist.count,
+                                            playlist.count,
+                                        ),
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 1,
                                     )
                                 }
-                            },
-                            onClick = {
-                                onPlaylistSelected(playlist.id, displayedTracks)
-                            },
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = playlist.name,
-                                    style = MiuixTheme.textStyles.headline2,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = pluralStringResource(
-                                        R.plurals.playlist_song_count,
-                                        playlist.entries.size,
-                                        playlist.entries.size,
-                                    ),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                )
                             }
                         }
                     }

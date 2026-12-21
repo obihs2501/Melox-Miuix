@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,6 +56,14 @@ private val CloudActionIconSize = 24.dp
 private val CloudActionSummaryArtworkSize = 56.dp
 private val CloudActionSummaryArtworkCornerRadius = 8.dp
 
+/** In-app navigation for cloud album / artist pages; null falls back to the web page. */
+internal class CloudNavigator(
+    val openAlbum: (Long) -> Unit,
+    val openArtist: (Long) -> Unit,
+)
+
+internal val LocalCloudNavigator = staticCompositionLocalOf<CloudNavigator?> { null }
+
 @Composable
 internal fun CloudTrackActionsOverlay(
     track: MusicTrack?,
@@ -80,6 +89,7 @@ internal fun CloudTrackActionsOverlay(
         .asPaddingValues()
         .calculateBottomPadding()
     val actionsScrollState = rememberScrollState()
+    val navigator = LocalCloudNavigator.current
     fun openDetails(album: Boolean) {
         scope.launch {
             try {
@@ -88,7 +98,12 @@ internal fun CloudTrackActionsOverlay(
                 val path = if (album) "album" else "artist"
                 val target = (if (album) details.albumId else details.artistIds.firstOrNull())
                     ?.takeIf { it > 0L } ?: error("Missing detail")
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.163.com/$path?id=$target")))
+                val open = if (album) navigator?.openAlbum else navigator?.openArtist
+                if (open != null) {
+                    open(target)
+                } else {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.163.com/$path?id=$target")))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

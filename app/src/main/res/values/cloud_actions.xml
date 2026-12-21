@@ -4,5 +4,6 @@
     <string name="cloud_like_failed">Could not update liked songs. Try again.</string>
     <string name="cloud_like_sign_in">Sign in under Settings → Cloud account to like songs.</string>
     <string name="cloud_details_failed">Could not open song details. Try again.</string>
+    <string name="cloud_playlist_add_failed">Could not add to the NetEase playlist. Try again.</string>
     <string name="cloud_track_info">%1$s\n%2$s\n%3$s\n%4$s\nNetEase Cloud Music · %5$d</string>
 </resources>

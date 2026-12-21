@@ -23,11 +23,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,7 +47,6 @@ import com.melox.cloud.api.CloudPlaylist
 import com.melox.player.MeloxApplication
 import com.melox.player.R
 import com.melox.player.cloud.cloudSongId
-import com.melox.player.cloud.toMusicTrack
 import com.melox.player.model.MusicTrack
 import com.melox.player.model.QueueInsertion
 import com.melox.player.ui.adaptiveWindowSize
@@ -64,7 +64,6 @@ import com.melox.player.ui.component.library.playlistGridColumnCount
 import com.melox.player.ui.component.overScrollVertical
 import com.melox.player.ui.screen.playlist.CloudPlaylistCard
 import com.melox.player.ui.screen.playlist.CloudTrackActionsOverlay
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -111,10 +110,8 @@ internal fun CloudSearchResultsScreen(
     var selectedType by rememberSaveable { mutableStateOf(CloudSearchType.SONGS) }
     var selectedArtist by remember { mutableStateOf<CloudArtist?>(null) }
     var selectedTrack by remember { mutableStateOf<MusicTrack?>(null) }
-    var artistSongsRetry by remember { mutableIntStateOf(0) }
-    var artistSongs by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
-    var artistSongsLoading by remember { mutableStateOf(false) }
-    var artistSongsFailed by remember { mutableStateOf(false) }
+    val searchScope = rememberCoroutineScope()
+    val artistSongsState = remember(cloudMusic) { CloudArtistSongsState(cloudMusic, searchScope) }
     LaunchedEffect(trimmedQuery) {
         selectedArtist = null
     }
@@ -142,22 +139,12 @@ internal fun CloudSearchResultsScreen(
         active = selectedType == CloudSearchType.MVS,
         query = trimmedQuery,
     )
-    LaunchedEffect(selectedArtist, trimmedQuery, artistSongsRetry) {
-        val artist = selectedArtist ?: return@LaunchedEffect
-        artistSongsLoading = true
-        artistSongsFailed = false
-        artistSongs = emptyList()
-        try {
-            val page = cloudMusic.search(query = artist.name, offset = 0, limit = 30)
-            val matches = page.items.filter { artist.id in it.artistIds }
-            artistSongs = (matches.ifEmpty { page.items }).map { it.toMusicTrack() }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            artistSongsFailed = true
-        } finally {
-            artistSongsLoading = false
-        }
+    LaunchedEffect(selectedArtist) {
+        val artist = selectedArtist
+        if (artist == null) artistSongsState.clear() else artistSongsState.load(artist.id)
+    }
+    DisposableEffect(artistSongsState) {
+        onDispose { artistSongsState.clear() }
     }
     LaunchedEffect(trimmedQuery) {
         if (trimmedQuery.isNotEmpty()) {
@@ -256,20 +243,27 @@ internal fun CloudSearchResultsScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    val artistSongs = artistSongsState.tracks
+                    val artistSongsLoading = artistSongsState.loading
+                    val artistSongsFailed = artistSongsState.failed
+                    val artistSongsLoaded = artistSongsState.loaded
+                    val artistSongsHasMore = artistSongsState.hasMore
+                    val artistSongsLoadingMore = artistSongsState.loadingMore
+                    val artistSongsLoadMoreFailed = artistSongsState.loadMoreFailed
                     when {
-                        artistSongsLoading -> item(key = "cloud_search_artist_loading") {
+                        artistSongs.isEmpty() && artistSongsLoading -> item(key = "cloud_search_artist_loading") {
                             CloudSearchLoadingItem()
                         }
 
-                        artistSongsFailed -> item(key = "cloud_search_artist_error") {
+                        artistSongs.isEmpty() && artistSongsFailed -> item(key = "cloud_search_artist_error") {
                             CloudSearchErrorItem(
                                 message = stringResource(R.string.cloud_search_load_failed),
                                 retryLabel = stringResource(R.string.cloud_search_retry),
-                                onRetry = { artistSongsRetry++ },
+                                onRetry = { artistSongsState.retry() },
                             )
                         }
 
-                        artistSongs.isEmpty() -> item(key = "cloud_search_artist_empty", contentType = "empty") {
+                        artistSongs.isEmpty() && artistSongsLoaded -> item(key = "cloud_search_artist_empty", contentType = "empty") {
                             Box(
                                 modifier = Modifier.fillParentMaxSize(),
                                 contentAlignment = Alignment.Center,
@@ -281,21 +275,47 @@ internal fun CloudSearchResultsScreen(
                             }
                         }
 
-                        else -> itemsIndexed(
-                            items = artistSongs,
-                            key = { _, track -> "artist_track:${cloudSearchTrackKey(track)}" },
-                            contentType = { _, _ -> "track" },
-                        ) { index, track ->
-                            MusicTrackRow(
-                                track = track,
-                                isCurrent = track.id == currentTrackId ||
-                                    (currentTrackContentUri != null && track.contentUri == currentTrackContentUri),
-                                onClick = {
-                                    CloudSearchHistory.record(trimmedQuery)
-                                    onTrackClick(artistSongs, index)
-                                },
-                                onMoreClick = { selectedTrack = track },
-                            )
+                        artistSongs.isEmpty() -> item(key = "cloud_search_artist_loading") {
+                            CloudSearchLoadingItem()
+                        }
+
+                        else -> {
+                            itemsIndexed(
+                                items = artistSongs,
+                                key = { _, track -> "artist_track:${cloudSearchTrackKey(track)}" },
+                                contentType = { _, _ -> "track" },
+                            ) { index, track ->
+                                MusicTrackRow(
+                                    track = track,
+                                    isCurrent = track.id == currentTrackId ||
+                                        (currentTrackContentUri != null && track.contentUri == currentTrackContentUri),
+                                    onClick = {
+                                        CloudSearchHistory.record(trimmedQuery)
+                                        onTrackClick(artistSongs, index)
+                                    },
+                                    onMoreClick = { selectedTrack = track },
+                                )
+                            }
+                            when {
+                                artistSongsLoadingMore -> item(key = "cloud_search_artist_loading_footer") {
+                                    CloudSearchLoadingItem()
+                                }
+
+                                artistSongsLoadMoreFailed -> item(key = "cloud_search_artist_error_footer") {
+                                    CloudSearchErrorItem(
+                                        message = stringResource(R.string.cloud_search_load_failed),
+                                        retryLabel = stringResource(R.string.cloud_search_retry),
+                                        onRetry = { artistSongsState.retry() },
+                                    )
+                                }
+
+                                artistSongsHasMore -> item(key = "cloud_search_artist_more_footer") {
+                                    LaunchedEffect(artist.id, artistSongs.size, artistSongsHasMore) {
+                                        artistSongsState.loadMore()
+                                    }
+                                    CloudSearchLoadingItem()
+                                }
+                            }
                         }
                     }
                 }

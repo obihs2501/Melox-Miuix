@@ -184,6 +184,10 @@ import com.melox.player.ui.screen.playback.playerHidesSystemNavigation
 import com.melox.player.ui.screen.playback.rememberImmersiveArtworkBackdrops
 import com.melox.player.ui.screen.playlist.PlaylistDetailScreen
 import com.melox.player.ui.screen.playlist.CloudPlaylistDetailScreen
+import com.melox.player.ui.screen.playlist.CloudAlbumDetailScreen
+import com.melox.player.ui.screen.playlist.CloudArtistDetailScreen
+import com.melox.player.ui.screen.playlist.CloudNavigator
+import com.melox.player.ui.screen.playlist.LocalCloudNavigator
 import com.melox.player.data.playlist.cloudPlaylistIdOrNull
 import com.melox.player.cloud.cloudTrackOrNull
 import com.melox.player.ui.screen.settings.SettingsScreen
@@ -499,6 +503,8 @@ fun MeloxApp(
     }
     var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudPlaylistTitle by rememberSaveable { mutableStateOf("") }
+    var selectedCloudAlbumId by rememberSaveable { mutableStateOf(0L) }
+    var selectedCloudArtistId by rememberSaveable { mutableStateOf(0L) }
     var playlistParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
     var playlistPickerTracks by remember { mutableStateOf<List<MusicTrack>?>(null) }
     var playlistPickerOnAdded by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -767,14 +773,14 @@ fun MeloxApp(
         val settingsScrollBehavior = MiuixScrollBehavior()
         val themeSettingsScrollBehavior = MiuixScrollBehavior()
         val openPlaylistPicker: (List<MusicTrack>) -> Unit = { tracks ->
-            if (playlistState.loaded && tracks.isNotEmpty()) {
+            if ((playlistState.loaded || cloudPlaylists.signedIn) && tracks.isNotEmpty()) {
                 playlistPickerOnAdded = null
                 playlistPickerTracks = tracks
             }
         }
         val openPlaylistPickerForSelection: (List<MusicTrack>, () -> Unit) -> Unit =
             { tracks, onAdded ->
-                if (playlistState.loaded && tracks.isNotEmpty()) {
+                if ((playlistState.loaded || cloudPlaylists.signedIn) && tracks.isNotEmpty()) {
                     playlistPickerOnAdded = onAdded
                     playlistPickerTracks = tracks
                 }
@@ -787,6 +793,20 @@ fun MeloxApp(
         fun openCloudPlaylist(playlist: com.melox.cloud.api.CloudPlaylist, parent: AppRoute) {
             cloudPlaylistTitle = playlist.title
             openPlaylist(com.melox.player.data.playlist.cloudPlaylistKey(playlist.id), parent)
+        }
+        val openCloudAlbum: (Long) -> Unit = { albumId ->
+            if (albumId > 0L) {
+                selectedCloudAlbumId = albumId
+                currentRoute = AppRoute.CLOUD_ALBUM_DETAIL
+                if (playerTransition.targetOpen) closePlayer()
+            }
+        }
+        val openCloudArtist: (Long) -> Unit = { artistId ->
+            if (artistId > 0L) {
+                selectedCloudArtistId = artistId
+                currentRoute = AppRoute.CLOUD_ARTIST_DETAIL
+                if (playerTransition.targetOpen) closePlayer()
+            }
         }
         val returnToArtistParentAlbum: (String?) -> Unit = { targetAlbumKey ->
             artistParentAlbumKey?.let { parentAlbumKey ->
@@ -1331,6 +1351,8 @@ fun MeloxApp(
             AppRoute.FOLDER_DETAIL -> selectedFolderKey
             AppRoute.INTERNAL_STORAGE -> INTERNAL_STORAGE_ROOT
             AppRoute.PLAYLIST_DETAIL -> selectedPlaylistId
+            AppRoute.CLOUD_ALBUM_DETAIL -> selectedCloudAlbumId.takeIf { it > 0L }?.toString()
+            AppRoute.CLOUD_ARTIST_DETAIL -> selectedCloudArtistId.takeIf { it > 0L }?.toString()
             else -> null
         }
         val baseNavBackStack = remember(
@@ -1587,7 +1609,9 @@ fun MeloxApp(
         LaunchedEffect(settings.customBackgroundCardOpacityPercent, customBackgroundCardOpacityPreview) {
             if (customBackgroundCardOpacityPreview == settings.customBackgroundCardOpacityPercent) customBackgroundCardOpacityPreview = null
         }
+        val cloudNavigator = remember { CloudNavigator(openCloudAlbum, openCloudArtist) }
         CompositionLocalProvider(
+            LocalCloudNavigator provides cloudNavigator,
             LocalTrackMutationActions provides TrackMutationActions(
                 hiddenContentUris = hiddenTrackUris,
                 onHide = viewModel::hideTrack,
@@ -2149,6 +2173,42 @@ fun MeloxApp(
                                                     AppRoute.PLAYLISTS ->
                                                         libraryContent(currentOuterPadding, AppRoute.PLAYLISTS, navigateBack)
 
+                                                    AppRoute.CLOUD_ALBUM_DETAIL -> {
+                                                        CloudAlbumDetailScreen(
+                                                            albumId = selectedCloudAlbumId,
+                                                            currentTrackId = currentTrackId,
+                                                            currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                                            bottomContentPadding = routeBottomPadding,
+                                                            onBack = navigateBack,
+                                                            selectionExitRequest = detailSelectionExitRequest,
+                                                            onSelectionModeChange = {},
+                                                            onTrackClick = onSongListTrackClick,
+                                                            onShufflePlay = viewModel::shuffleTracks,
+                                                            onAddToQueue = viewModel::insertIntoQueue,
+                                                            onAddToPlaylist = { openPlaylistPicker(listOf(it)) },
+                                                            miniPlayerTop = miniPlayerTop,
+                                                            playerContentBounds = playerContentBounds,
+                                                        )
+                                                    }
+
+                                                    AppRoute.CLOUD_ARTIST_DETAIL -> {
+                                                        CloudArtistDetailScreen(
+                                                            artistId = selectedCloudArtistId,
+                                                            currentTrackId = currentTrackId,
+                                                            currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                                            bottomContentPadding = routeBottomPadding,
+                                                            onBack = navigateBack,
+                                                            selectionExitRequest = detailSelectionExitRequest,
+                                                            onSelectionModeChange = {},
+                                                            onTrackClick = onSongListTrackClick,
+                                                            onShufflePlay = viewModel::shuffleTracks,
+                                                            onAddToQueue = viewModel::insertIntoQueue,
+                                                            onAddToPlaylist = { openPlaylistPicker(listOf(it)) },
+                                                            miniPlayerTop = miniPlayerTop,
+                                                            playerContentBounds = playerContentBounds,
+                                                        )
+                                                    }
+
                                                     AppRoute.PLAYLIST_DETAIL -> {
                                                         val cloudId = route.contentKey?.cloudPlaylistIdOrNull()
                                                         if (cloudId != null) {
@@ -2483,6 +2543,7 @@ fun MeloxApp(
                 PlaylistPickerOverlay(
                     tracks = playlistPickerTracks,
                     playlists = playlistState.playlists,
+                    cloudPlaylists = if (cloudPlaylists.signedIn) cloudPlaylists.playlists else emptyList(),
                     onDismiss = {
                         playlistPickerTracks = null
                         playlistPickerOnAdded = null
@@ -2495,6 +2556,39 @@ fun MeloxApp(
                             tracks = tracks,
                             openAfterCreate = false,
                         )
+                    },
+                    onCloudPlaylistSelected = { cloudPlaylist, tracks ->
+                        val trackIds = tracks.mapNotNull { it.contentUri.cloudSongId() }
+                        if (trackIds.isEmpty() || trackIds.size != tracks.size) {
+                            Toast.makeText(
+                                context,
+                                R.string.cloud_playlist_add_failed,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            rootScope.launch {
+                                try {
+                                    cloudMusic.addToPlaylist(cloudPlaylist.id, trackIds)
+                                    Toast.makeText(
+                                        context,
+                                        resources.getString(R.string.playlist_added_to, cloudPlaylist.title),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    playlistPickerTracks = null
+                                    val onAdded = playlistPickerOnAdded
+                                    playlistPickerOnAdded = null
+                                    onAdded?.invoke()
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        R.string.cloud_playlist_add_failed,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        }
                     },
                     onPlaylistSelected = { playlistId, tracks ->
                         val playlist = playlistState.playlists.firstOrNull { candidate ->

@@ -36,6 +36,15 @@ data class CloudTrack(
 data class CloudPlaylist(val id: Long, val title: String, val cover: String?, val count: Int, val liked: Boolean)
 data class CloudArtist(val id: Long, val name: String, val avatar: String?, val description: String = "", val songCount: Int = 0)
 data class CloudMv(val id: Long, val title: String, val cover: String?, val artistName: String, val durationMs: Long = 0)
+data class CloudAlbum(
+    val id: Long, val title: String, val artist: String, val artistId: Long? = null,
+    val cover: String?, val description: String = "", val publishTime: Long = 0L, val trackCount: Int = 0,
+)
+data class CloudAlbumDetail(val album: CloudAlbum, val tracks: List<CloudTrack>)
+data class CloudArtistDetail(
+    val id: Long, val name: String, val avatar: String?, val description: String = "",
+    val songCount: Int = 0, val albumCount: Int = 0, val hotSongs: List<CloudTrack> = emptyList(),
+)
 data class CloudPage<T>(val items: List<T>, val nextOffset: Int?)
 enum class RecommendationType { NewChineseSongs, Daily }
 data class Recommendations(val type: RecommendationType, val tracks: List<CloudTrack>)
@@ -53,6 +62,11 @@ interface CloudMusicRepository {
     suspend fun searchArtists(query: String, offset: Int = 0, limit: Int = 20): CloudPage<CloudArtist> = CloudPage(emptyList(), null)
     suspend fun searchPlaylists(query: String, offset: Int = 0, limit: Int = 20): CloudPage<CloudPlaylist> = CloudPage(emptyList(), null)
     suspend fun searchMvs(query: String, offset: Int = 0, limit: Int = 20): CloudPage<CloudMv> = CloudPage(emptyList(), null)
+    suspend fun album(id: Long): CloudAlbumDetail? = null
+    suspend fun artistDetail(id: Long): CloudArtistDetail? = null
+    suspend fun artistSongs(artistId: Long, offset: Int = 0, limit: Int = 50): CloudPage<CloudTrack> = CloudPage(emptyList(), null)
+    suspend fun artistAlbums(artistId: Long, offset: Int = 0, limit: Int = 30): CloudPage<CloudAlbum> = CloudPage(emptyList(), null)
+    suspend fun addToPlaylist(playlistId: Long, trackIds: List<Long>) { throw CloudException(CloudError.Unavailable) }
     suspend fun similarSongs(songId: Long, limit: Int = 50): List<CloudTrack> = emptyList()
     suspend fun intelligenceSongs(seedSongId: Long, playlistId: Long): List<CloudTrack> = emptyList()
     suspend fun newSongs(limit: Int = 12): List<CloudTrack> = emptyList()
