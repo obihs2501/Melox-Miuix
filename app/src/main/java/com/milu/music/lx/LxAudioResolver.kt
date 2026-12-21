@@ -173,8 +173,14 @@ internal class LxAudioResolver(
         val expectedBytes = (durationMs / 1000.0) * MIN_FULL_BITRATE_KBPS * 1000.0 / 8.0
         return withContext(Dispatchers.IO) {
             try {
-                val head = headWithRedirects(URL(url))
-                    ?: return@withContext StreamProbe(false)
+                var head = rangeLength(URL(url))
+                if (head == null || head.second <= 0L) {
+                    head = headWithRedirects(URL(url)) ?: head
+                }
+                if (head == null) {
+                    Log.w(TAG, "LX probe unavailable: ${safeUrl(url)}")
+                    return@withContext StreamProbe(false)
+                }
                 val finalUrl = head.first
                 val length = head.second
                 val marker = finalUrl.contains("musicrep-ts", ignoreCase = true) ||
@@ -187,6 +193,10 @@ internal class LxAudioResolver(
                         detail = "len=$length expected=${expectedBytes.toLong()} url=${safeUrl(finalUrl)}",
                     )
                 } else {
+                    Log.i(
+                        TAG,
+                        "LX probe ok: len=$length expected=${expectedBytes.toLong()} url=${safeUrl(finalUrl)}",
+                    )
                     StreamProbe(false)
                 }
             } catch (error: Exception) {
@@ -247,7 +257,7 @@ internal class LxAudioResolver(
                 if (code !in 200..299) return null
                 val contentRange = conn.getHeaderField("Content-Range")
                 val length = contentRange?.substringAfterLast('/')?.toLongOrNull()
-                    ?: conn.contentLengthLong
+                    ?: if (code == 200) conn.contentLengthLong else -1L
                 return current.toString() to length
             } finally {
                 conn.disconnect()

@@ -170,7 +170,7 @@ internal fun HomeScreen(
                 .overScrollVertical(scrollBehavior = scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = contentPadding.adjustPadding(
-                top = { it + 40.dp },
+                top = { it + 8.dp },
                 bottom = { it + 24.dp },
             ),
             overscrollEffect = null,
@@ -665,7 +665,6 @@ private fun HomeQuickActionCard(
     val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
