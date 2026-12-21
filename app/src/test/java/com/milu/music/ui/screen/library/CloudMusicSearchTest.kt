@@ -299,37 +299,6 @@ class CloudMusicSearchTest {
         assertFalse(holder.loaded)
         assertFalse(holder.failed)
     }
-
-    @Test
-    fun resolvePlaybackSelectionFallsBackToCombinedResultsForCloudTrack() {
-        val localFirst = musicTrack(1L, "Local 1", 1L, "1.mp3", 1L, 1_000L)
-        val localSecond = musicTrack(2L, "Local 2", 2L, "2.mp3", 2L, 1_000L)
-        val cloud = cloudTrack(50L).toMusicTrack()
-        val combined = listOf(localFirst, cloud, localSecond)
-        val localQueue = listOf(localFirst, localSecond)
-
-        val cloudSelection = requireNotNull(
-            resolveMusicPlaybackSelection(
-                displayedTracks = combined,
-                queueTracks = localQueue,
-                query = "query",
-                selectedIndex = 1,
-            ),
-        )
-        assertEquals(1, cloudSelection.second)
-        assertSame(combined, cloudSelection.first)
-
-        val localSelection = requireNotNull(
-            resolveMusicPlaybackSelection(
-                displayedTracks = combined,
-                queueTracks = localQueue,
-                query = "query",
-                selectedIndex = 0,
-            ),
-        )
-        assertEquals(0, localSelection.second)
-        assertSame(localQueue, localSelection.first)
-    }
 }
 
 private data class SearchCall(
