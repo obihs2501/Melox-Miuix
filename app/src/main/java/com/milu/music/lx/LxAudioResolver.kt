@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -252,7 +253,8 @@ internal class LxAudioResolver(
                 conn.connectTimeout = PROBE_TIMEOUT_MS
                 conn.readTimeout = PROBE_TIMEOUT_MS
                 conn.setRequestProperty("User-Agent", LxSourceEngine.DEFAULT_USER_AGENT)
-                conn.setRequestProperty("Referer", "https://music.163.com/")
+                conn.setRequestProperty("Accept", "*/*")
+                if (isNetEaseHost(current.host)) conn.setRequestProperty("Referer", "https://music.163.com/")
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location")
@@ -282,7 +284,8 @@ internal class LxAudioResolver(
                 conn.connectTimeout = PROBE_TIMEOUT_MS
                 conn.readTimeout = PROBE_TIMEOUT_MS
                 conn.setRequestProperty("User-Agent", LxSourceEngine.DEFAULT_USER_AGENT)
-                conn.setRequestProperty("Referer", "https://music.163.com/")
+                conn.setRequestProperty("Accept", "*/*")
+                if (isNetEaseHost(current.host)) conn.setRequestProperty("Referer", "https://music.163.com/")
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location")
@@ -319,6 +322,14 @@ internal class LxAudioResolver(
     private fun buildMusicInfo(trackId: Long, detail: CloudTrack?): String {
         val id = trackId.toString()
         val intervalSeconds = (detail?.durationMs ?: 0L) / 1000L
+        // Mirror the legacy LX Music musicInfo shape, including the quality
+        // metadata maps that some aggregate source scripts inspect.
+        val types = JSONArray()
+        val typesMap = JSONObject()
+        for (quality in WY_QUALITIES) {
+            types.put(JSONObject().put("type", quality).put("size", JSONObject.NULL))
+            typesMap.put(quality, JSONObject().put("size", JSONObject.NULL))
+        }
         val info = JSONObject()
             .put("songmid", id)
             .put("songId", id)
@@ -334,6 +345,9 @@ internal class LxAudioResolver(
             .put("duration", intervalSeconds)
             .put("img", detail?.artwork.orEmpty())
             .put("source", LX_SOURCE_WY)
+            .put("types", types)
+            .put("_types", typesMap)
+            .put("typeUrl", JSONObject())
         return info.toString()
     }
 
@@ -364,11 +378,16 @@ internal class LxAudioResolver(
         else -> requested
     }
 
+    private fun isNetEaseHost(host: String?): Boolean {
+        val lower = host.orEmpty().lowercase()
+        return lower.endsWith("music.126.net") || lower.endsWith("music.163.com")
+    }
+
     private fun headersFor(url: String): Map<String, String> {
         val host = Uri.parse(url).host.orEmpty().lowercase()
         val headers = LinkedHashMap<String, String>()
         headers["User-Agent"] = LxSourceEngine.DEFAULT_USER_AGENT
-        if (host.endsWith("music.126.net") || host.endsWith("music.163.com") || host == "music.163.com") {
+        if (isNetEaseHost(host)) {
             headers["Referer"] = "https://music.163.com/"
         }
         return headers
@@ -379,11 +398,12 @@ internal class LxAudioResolver(
         const val LX_SOURCE_WY = "wy"
         const val DETAIL_CACHE_LIMIT = 256
         const val MIN_ATTEMPT_MS = 800L
-        const val SCRIPT_REQUEST_TIMEOUT_MS = 18_000L
+        const val SCRIPT_REQUEST_TIMEOUT_MS = 20_000L
         const val TEST_REQUEST_TIMEOUT_MS = 20_000L
-        const val TEST_TOTAL_TIMEOUT_MS = 35_000L
+        const val TEST_TOTAL_TIMEOUT_MS = 40_000L
         const val TOTAL_RESOLVE_TIMEOUT_MS = 40_000L
         const val SAMPLE_TRACK_ID = 287398L
+        val WY_QUALITIES = listOf("128k", "320k", "flac", "flac24bit")
         val TEST_QUALITY_ORDER = listOf("128k", "320k", "flac", "flac24bit", "hires", "master")
         const val MIN_PROBE_DURATION_MS = 90_000L
         const val MIN_FULL_BITRATE_KBPS = 128.0

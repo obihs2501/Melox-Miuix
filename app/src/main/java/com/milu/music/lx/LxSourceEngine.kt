@@ -478,7 +478,7 @@ internal class LxSourceEngine(private val context: Context) {
         private const val HARNESS_READY_TIMEOUT_MS = 15_000L
         private const val SCRIPT_INIT_TIMEOUT_MS = 8_000L
         private const val HARNESS_UNAVAILABLE_REASON = "音源运行环境不可用"
-        private const val DEFAULT_HTTP_TIMEOUT_MS = 15_000
+        private const val DEFAULT_HTTP_TIMEOUT_MS = 20_000
         private const val MAX_HTTP_TIMEOUT_MS = 60_000
         private const val MAX_HTTP_BODY_BYTES = 8 * 1024 * 1024
         private const val MAX_RANDOM_BYTES = 4096

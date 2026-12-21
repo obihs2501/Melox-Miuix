@@ -981,21 +981,40 @@
     };
   }
 
+  function parseScriptMeta(code, fallbackName) {
+    var meta = {
+      name: String(fallbackName || ''),
+      description: '',
+      version: '',
+      author: '',
+      homepage: '',
+    };
+    var header = /\/\*!([\s\S]*?)\*\//.exec(code);
+    if (!header) return meta;
+    var body = header[1];
+    ['name', 'description', 'version', 'author', 'homepage'].forEach(function (key) {
+      var match = new RegExp('@' + key + '[ \\t]+([^\\r\\n*]+)').exec(body);
+      if (match && match[1].trim()) meta[key] = match[1].trim();
+    });
+    return meta;
+  }
+
   root.__lxLoadScript = function (scriptId, name, code) {
     try {
     var rt = { handler: null, console: makeScriptConsole(scriptId) };
     runtimes[scriptId] = rt;
     code = String(code || '');
+    var scriptMeta = parseScriptMeta(code, name);
     var lx = {
       EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
       version: '2.0.0',
       env: 'desktop',
       currentScriptInfo: {
-        name: String(name || ''),
-        description: '',
-        version: '',
-        author: '',
-        homepage: '',
+        name: scriptMeta.name,
+        description: scriptMeta.description,
+        version: scriptMeta.version,
+        author: scriptMeta.author,
+        homepage: scriptMeta.homepage,
         rawScript: code,
       },
       utils: utils,
