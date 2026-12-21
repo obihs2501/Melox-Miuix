@@ -170,7 +170,7 @@ internal fun HomeScreen(
                 .overScrollVertical(scrollBehavior = scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = contentPadding.adjustPadding(
-                top = { it + 20.dp },
+                top = { it + 40.dp },
                 bottom = { it + 24.dp },
             ),
             overscrollEffect = null,

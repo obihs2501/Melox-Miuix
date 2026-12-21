@@ -3,7 +3,7 @@
     <string name="lx_sources_entry_summary">导入和管理 LX Music 音源</string>
     <string name="lx_sources_section_import">导入</string>
     <string name="lx_sources_import">导入音源文件</string>
-    <string name="lx_sources_import_summary">支持 LX Music 自定义音源脚本（.js 或 .json）</string>
+    <string name="lx_sources_import_summary">支持一次选择多个 LX Music 自定义音源脚本（.js 或 .json）</string>
     <string name="lx_sources_count">已导入 %1$d 个音源</string>
     <string name="lx_sources_empty">还没有导入音源</string>
     <string name="lx_sources_empty_summary">导入后可为受版权或会员限制的歌曲解析播放地址</string>

@@ -9,7 +9,11 @@ import com.milu.cloud.api.CloudAudioResolver
 import com.milu.cloud.api.CloudAudioResult
 import com.milu.cloud.api.CloudMusicRepository
 import com.milu.cloud.api.CloudTrack
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -37,6 +41,7 @@ internal class LxAudioResolver(
         val candidates = qualityCandidates(quality)
         Log.i(TAG, "LX resolve track=$trackId quality=$quality sources=${entries.size} candidates=$candidates")
         val deadline = SystemClock.elapsedRealtime() + TOTAL_RESOLVE_TIMEOUT_MS
+        var previewFallback: CloudAudioResult.Stream? = null
         for (entry in entries) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= MIN_ATTEMPT_MS) break
@@ -77,8 +82,19 @@ internal class LxAudioResolver(
                 Log.w(TAG, "LX resolve: script ${entry.name} returned no usable url")
                 continue
             }
+            val stream = CloudAudioResult.Stream(url, mapResultQuality(type, quality), headersFor(url))
+            val probe = probeStream(url, detail?.durationMs ?: 0L)
+            if (probe.trial) {
+                Log.w(TAG, "LX resolve: ${entry.name} returned preview (${probe.detail})")
+                if (previewFallback == null) previewFallback = stream
+                continue
+            }
             Log.i(TAG, "LX resolve ok: track=$trackId via ${entry.name} type=$type")
-            return CloudAudioResult.Stream(url, mapResultQuality(type, quality), headersFor(url))
+            return stream
+        }
+        if (previewFallback != null) {
+            Log.w(TAG, "LX resolve: only preview available for $trackId")
+            return previewFallback
         }
         Log.w(TAG, "LX resolve failed for $trackId")
         return CloudAudioResult.Failure(CloudAudioError.NoMatch)
@@ -131,6 +147,11 @@ internal class LxAudioResolver(
         ) {
             return healthFailed("解析失败（$type 无可用链接）", started)
         }
+        val probe = probeStream(url, detail?.durationMs ?: 0L)
+        if (probe.trial) {
+            Log.w(TAG, "LX health preview: ${entry.name} (${probe.detail})")
+            return healthFailed("仅返回试听片段", started)
+        }
         val elapsed = SystemClock.elapsedRealtime() - started
         Log.i(TAG, "LX health ok: ${entry.name} type=$type elapsed=${elapsed}ms")
         return LxSourceHealth(
@@ -138,6 +159,101 @@ internal class LxAudioResolver(
             detail = "网易云可用 · $type · ${elapsed}ms",
             checkedAt = System.currentTimeMillis(),
         )
+    }
+
+    private data class StreamProbe(val trial: Boolean, val detail: String = "")
+
+    /**
+     * Checks whether a resolved URL serves a short preview instead of the full track.
+     * Some source gateways hand back 30-45 second VIP previews; those must not stop the
+     * resolver from trying the remaining sources.
+     */
+    private suspend fun probeStream(url: String, durationMs: Long): StreamProbe {
+        if (durationMs < MIN_PROBE_DURATION_MS) return StreamProbe(false)
+        val expectedBytes = (durationMs / 1000.0) * MIN_FULL_BITRATE_KBPS * 1000.0 / 8.0
+        return withContext(Dispatchers.IO) {
+            try {
+                val head = headWithRedirects(URL(url))
+                    ?: return@withContext StreamProbe(false)
+                val finalUrl = head.first
+                val length = head.second
+                val marker = finalUrl.contains("musicrep-ts", ignoreCase = true) ||
+                    finalUrl.contains("trial", ignoreCase = true)
+                val tooShort = length > 0L && expectedBytes > 0.0 &&
+                    length < expectedBytes * MIN_FULL_RATIO
+                if (marker || tooShort) {
+                    StreamProbe(
+                        trial = true,
+                        detail = "len=$length expected=${expectedBytes.toLong()} url=${logSafeUrl(finalUrl)}",
+                    )
+                } else {
+                    StreamProbe(false)
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "LX probe failed: ${error.javaClass.simpleName}")
+                StreamProbe(false)
+            }
+        }
+    }
+
+    private fun headWithRedirects(url: URL): Pair<String, Long>? {
+        var current = url
+        repeat(MAX_REDIRECTS + 1) {
+            val conn = current.openConnection() as HttpURLConnection
+            try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "HEAD"
+                conn.connectTimeout = PROBE_TIMEOUT_MS
+                conn.readTimeout = PROBE_TIMEOUT_MS
+                conn.setRequestProperty("User-Agent", LxSourceEngine.DEFAULT_USER_AGENT)
+                conn.setRequestProperty("Referer", "https://music.163.com/")
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")
+                    if (location.isNullOrBlank()) return null
+                    current = URL(current, location)
+                    return@repeat
+                }
+                if (code !in 200..299) return rangeLength(current)
+                val length = conn.contentLengthLong
+                if (length > 0L) return current.toString() to length
+                return rangeLength(current) ?: (current.toString() to length)
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return null
+    }
+
+    private fun rangeLength(url: URL): Pair<String, Long>? {
+        var current = url
+        repeat(MAX_REDIRECTS + 1) {
+            val conn = current.openConnection() as HttpURLConnection
+            try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("Range", "bytes=0-0")
+                conn.connectTimeout = PROBE_TIMEOUT_MS
+                conn.readTimeout = PROBE_TIMEOUT_MS
+                conn.setRequestProperty("User-Agent", LxSourceEngine.DEFAULT_USER_AGENT)
+                conn.setRequestProperty("Referer", "https://music.163.com/")
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")
+                    if (location.isNullOrBlank()) return null
+                    current = URL(current, location)
+                    return@repeat
+                }
+                if (code !in 200..299) return null
+                val contentRange = conn.getHeaderField("Content-Range")
+                val length = contentRange?.substringAfterLast('/')?.toLongOrNull()
+                    ?: conn.contentLengthLong
+                return current.toString() to length
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return null
     }
 
     private fun healthFailed(reason: String, started: Long): LxSourceHealth {
@@ -216,5 +332,10 @@ internal class LxAudioResolver(
         const val TEST_REQUEST_TIMEOUT_MS = 15_000L
         const val TOTAL_RESOLVE_TIMEOUT_MS = 28_000L
         const val SAMPLE_TRACK_ID = 287398L
+        const val MIN_PROBE_DURATION_MS = 90_000L
+        const val MIN_FULL_BITRATE_KBPS = 128.0
+        const val MIN_FULL_RATIO = 0.5
+        const val PROBE_TIMEOUT_MS = 4_000
+        const val MAX_REDIRECTS = 4
     }
 }

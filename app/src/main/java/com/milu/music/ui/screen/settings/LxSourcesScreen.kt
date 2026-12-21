@@ -94,14 +94,18 @@ internal fun LxSourcesScreen(
     val failedCount = sources.count { health[it.id]?.status == LxHealthStatus.Failed }
     val unknownCount = sources.size - okCount - failedCount
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            val result = withContext(Dispatchers.IO) { importFromUri(context, store, uri) }
-            val message = when (result) {
-                is LxImportResult.Imported -> importedMessage.format(result.count)
-                LxImportResult.Invalid -> failedMessage
+            val imported = withContext(Dispatchers.IO) {
+                var total = 0
+                for (uri in uris) {
+                    val result = importFromUri(context, store, uri)
+                    if (result is LxImportResult.Imported) total += result.count
+                }
+                total
             }
+            val message = if (imported > 0) importedMessage.format(imported) else failedMessage
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
