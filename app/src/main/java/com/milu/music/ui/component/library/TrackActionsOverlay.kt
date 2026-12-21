@@ -44,7 +44,6 @@ import com.milu.music.cloud.cloudSongId
 import com.milu.music.data.library.ArtistGroup
 import com.milu.music.data.library.artistGroupKey
 import com.milu.music.data.library.displayArtistName
-import com.milu.music.data.library.folderDisplayPath
 import com.milu.music.data.library.splitArtistNames
 import com.milu.music.model.MusicTrack
 import com.milu.music.model.QueueInsertion
@@ -801,4 +800,25 @@ internal fun MusicTrack.displayFileLocation(): String? {
     }
     val name = fileName?.trim()?.takeIf(String::isNotEmpty)
     return name?.let { "$baseFolder/$it" } ?: baseFolder
+}
+
+private fun folderDisplayPath(path: String?): String {
+    val normalized = path
+        ?.trim()
+        ?.replace('\\', '/')
+        ?.split('/')
+        ?.filter(String::isNotBlank)
+        ?.joinToString(separator = "/", prefix = "/")
+        ?.takeIf { it != "/" }
+        ?: return "/"
+    val root = listOf(
+        "/storage/emulated/0",
+        "/storage/self/primary",
+        "/mnt/sdcard",
+        "/sdcard",
+    ).firstOrNull { candidate ->
+        normalized.equals(candidate, ignoreCase = true) ||
+            normalized.startsWith("$candidate/", ignoreCase = true)
+    } ?: return normalized
+    return normalized.substring(root.length).ifEmpty { "/" }
 }

@@ -516,7 +516,6 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        (application as MeloxApplication).checkpointListening = { activePlayer?.let { updateListening(it) } }
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .build()
             .apply { setSmallIcon(R.drawable.ic_notification_melox) }
@@ -712,7 +711,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        (application as MeloxApplication).checkpointListening = null
         trackTransitions.release()
         lockscreenLyricsJob?.cancel()
         lyricon.release()

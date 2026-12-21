@@ -1,8 +1,6 @@
 package com.milu.music.model
 
 import com.milu.music.data.playlist.PlaylistSortConfig
-import com.milu.music.data.library.MusicSortConfig
-import com.milu.music.data.library.AlbumGridStyle
 
 /** Selects which auxiliary translation language is shown beside lyrics. */
 enum class LyricsTranslationLanguage {
@@ -115,13 +113,6 @@ internal fun resolveStoredNavigationStyle(
 enum class NavigationTransitionStyle {
     MIUIX,
     AOSP,
-}
-
-/** Selects the root destination shown after settings finish loading at app startup. */
-enum class DefaultHomePage {
-    HOME,
-    SONGS,
-    LIBRARY,
 }
 
 /** Selects whether embedded or sidecar lyrics are attempted first. */
@@ -276,25 +267,8 @@ data class AppSettings(
     val navigationTransitionStyle: NavigationTransitionStyle =
         NavigationTransitionStyle.MIUIX,
     val hapticFeedbackEnabled: Boolean = false,
-    val songListPullToRefresh: Boolean = true,
-    val refreshLibraryOnStart: Boolean = false,
-    val skipShortAudio: Boolean = false,
-    val customFolderUris: List<String> = emptyList(),
-    val blockedFolderPaths: List<String> = emptyList(),
     val hiddenTrackUris: Set<String> = emptySet(),
-    val musicSortFieldOrdinal: Int = 0,
-    val musicSortDescending: Boolean = false,
-    val librarySplitView: Boolean = false,
-    val albumSortFieldOrdinal: Int = 0,
-    val albumSortDescending: Boolean = false,
-    val albumGridStyleOrdinal: Int = AlbumGridStyle.THREE.ordinal,
-    val artistSortFieldOrdinal: Int = 0,
-    val artistSortDescending: Boolean = false,
-    val folderSortFieldOrdinal: Int = 0,
-    val folderSortDescending: Boolean = false,
-    val folderTrackSortConfigs: Map<String, MusicSortConfig> = emptyMap(),
     val playlistSortConfigs: Map<String, PlaylistSortConfig> = emptyMap(),
-    val defaultHomePage: DefaultHomePage = DefaultHomePage.HOME,
     val selectedBottomBarStyle: BottomBarStyle? = null,
 ) {
     /** Backwards-compatible derived flag; only the circular shape crops playback artwork. */

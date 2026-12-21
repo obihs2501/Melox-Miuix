@@ -335,9 +335,6 @@ class NavigationAndThemeTest {
         assertEquals(true, settings.blurEnabled)
         assertEquals(true, settings.predictiveBackEnabled)
         assertEquals(NavigationTransitionStyle.MIUIX, settings.navigationTransitionStyle)
-        assertTrue(settings.songListPullToRefresh)
-        assertFalse(settings.refreshLibraryOnStart)
-        assertFalse(settings.skipShortAudio)
     }
 
     @Test

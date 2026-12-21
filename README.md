@@ -19,17 +19,16 @@ Language: **中文** | [English](./README.en.md) | [日本語](./README.ja.md)
 
 ## 项目简介
 
-弥乐 Miuix 是 [觅律 Melox](https://github.com/Inefy-03/Melox) 的一个分支，保留其本地音乐播放、播放页、歌词与 Miuix 界面体系，并参考 [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) 接入了网易云音乐在线能力。
+弥乐 Miuix 是 [觅律 Melox](https://github.com/Inefy-03/Melox) 的一个分支，保留其播放页、歌词与 Miuix 界面体系，并参考 [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) 接入了网易云音乐在线能力。本分支为纯在线播放器，不包含本地音乐扫描与本地文件播放。
 
 与觅律使用不同的应用包名（`com.milu.music`），因此可与觅律同时安装，互不覆盖数据。
 
 ## 主要功能
 
-- 本地音乐播放：扫描本地音频，支持 AAC、ALAC、FLAC、M4A、MP3、MP4、WAV 等常见格式
-- 网易云音乐：账号登录（扫码 / 手机号 / 网页授权）、搜索、每日推荐、新歌、排行榜、推荐歌单、我的歌单、私人漫游、私人雷达、播客、歌曲电台、心动模式、相似歌曲
+- 网易云音乐在线播放：账号登录（扫码 / 手机号 / 网页授权）、搜索、每日推荐、新歌、排行榜、推荐歌单、我的歌单、私人漫游、私人雷达、播客、歌曲电台、心动模式、相似歌曲
 - 专辑与歌手页：应用内专辑详情、歌手个人页（热门歌曲、专辑列表、全部歌曲分页加载）
 - 歌单管理：云端歌单、添加到歌单、播放队列管理
-- 歌词：本地与云端歌词、逐字歌词、翻译与音译
+- 歌词：云端歌词、逐字歌词、翻译与音译
 - 自定义音源：支持导入 LX 自定义音源脚本解析歌曲
 - 界面：Miuix 风格首页、播放页、液态玻璃效果、自定义界面背景（已做性能优化）
 - 当前 APK 仅提供 `arm64-v8a`
@@ -59,7 +58,7 @@ Release 构建需要在 `local.properties` 中配置签名信息（`melox.keysto
 
 本项目基于以下项目与工作，感谢所有贡献者：
 
-- [觅律 Melox](https://github.com/Inefy-03/Melox) - 本地音乐播放器基础与 Miuix 界面
+- [觅律 Melox](https://github.com/Inefy-03/Melox) - 播放器基础与 Miuix 界面
 - [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) - 网易云音乐账号、搜索、播放解析、歌词与首页布局参考
 - [Miuix](https://github.com/compose-miuix-ui/miuix) - UI 组件与设计体系
 - [AndroidX Media3](https://developer.android.com/media/media3) - 媒体播放与系统媒体会话

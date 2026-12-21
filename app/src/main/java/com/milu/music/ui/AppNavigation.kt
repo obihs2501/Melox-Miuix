@@ -1,14 +1,5 @@
 package com.milu.music.ui
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import com.milu.music.data.library.AlbumGroup
-import com.milu.music.data.library.ArtistGroup
-import com.milu.music.data.library.FolderGroup
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavKey
@@ -91,31 +82,7 @@ internal data class AppNavDestination(
 // Keep miuix-nav identity tied to the stack slot so a return can swap the displayed
 // detail object without changing a pop into a forward replacement transition.
 internal fun AppNavDestination.entryContentKey(): String =
-    if (route == AppRoute.INTERNAL_STORAGE) "melox:${route.name}:$depth:$contentKey"
-    else "melox:${route.name}:$depth"
-
-internal fun List<AppNavDestination>.missingLibraryDetailCount(
-    albums: List<AlbumGroup>,
-    artists: List<ArtistGroup>,
-    folders: List<FolderGroup>,
-): Int = lastIndex - indexOfLast { destination ->
-    when (destination.route) {
-        AppRoute.ALBUM_DETAIL -> albums.any { it.key == destination.contentKey }
-        AppRoute.ARTIST_DETAIL -> artists.any { it.key == destination.contentKey }
-        AppRoute.FOLDER_DETAIL -> folders.any { it.key == destination.contentKey }
-        else -> true
-    }
-}
-
-/** Keep drawing the last available detail until NavDisplay removes its entry. */
-@Composable
-internal fun <T : Any> rememberLibraryDetailForExit(contentKey: String?, detail: T?): T? {
-    var lastDetail by remember(contentKey) { mutableStateOf<T?>(null) }
-    if (detail != null) {
-        SideEffect { lastDetail = detail }
-    }
-    return detail ?: lastDetail
-}
+    "melox:${route.name}:$depth"
 
 internal fun selectedSidebarShortcut(
     destinations: List<AppNavDestination>,
@@ -125,7 +92,6 @@ internal fun selectedSidebarShortcut(
 
 internal fun sidebarShortcutPrimaryPage(route: AppRoute?): Int? = when (route) {
     AppRoute.PLAYLISTS -> HOME_TAB_INDEX
-    AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS -> LIBRARY_TAB_INDEX
     else -> null
 }
 

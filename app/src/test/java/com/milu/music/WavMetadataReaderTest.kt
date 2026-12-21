@@ -2,13 +2,9 @@ package com.milu.music
 
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
-import com.milu.music.data.library.MusicLibrarySnapshotCodec
 import com.milu.music.data.library.readWavMetadata
-import com.milu.music.model.MusicTrack
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
-import java.util.zip.CRC32
 import org.junit.Assert.*
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
@@ -64,25 +60,6 @@ class WavMetadataReaderTest {
         } finally {
             ParsableByteArray.setShouldEnforceLimitOnLegacyMethods(null)
         }
-    }
-
-    @Test
-    fun oldSnapshotInvalidatesOnlyWavMetadataAndNewSnapshotRetainsIt() {
-        val wav = MusicTrack(
-            id = 1, title = "Old", artist = null, album = null, durationMs = 1,
-            dateAddedEpochSeconds = 0, dateModifiedEpochSeconds = 0,
-            fileName = "sample.wav", fileSizeBytes = 10, contentUri = "content://audio/1",
-            titleSectionKey = "O", titleSortKey = "Old", audioPropertiesScanned = true,
-        )
-        val tracks = listOf(wav, wav.copy(id = 2, fileName = "sample.mp3"))
-        val bytes = ByteArrayOutputStream().also { MusicLibrarySnapshotCodec.write(it, tracks) }.toByteArray()
-        assertTrue(MusicLibrarySnapshotCodec.read(bytes.inputStream()).first().audioPropertiesScanned)
-        ByteBuffer.wrap(bytes).putInt(4, 8)
-        val crc = CRC32().apply { update(bytes, 0, bytes.size - 8) }
-        ByteBuffer.wrap(bytes).putLong(bytes.size - 8, crc.value)
-        val restored = MusicLibrarySnapshotCodec.read(bytes.inputStream())
-        assertFalse(restored[0].audioPropertiesScanned)
-        assertTrue(restored[1].audioPropertiesScanned)
     }
 
     private fun chunk(id: String, data: ByteArray) =

@@ -47,7 +47,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import com.milu.music.model.AppSettings
-import com.milu.music.model.LocalPlaylist
 import com.milu.music.ui.component.library.LibrarySearchBar
 import com.milu.music.ui.component.TopBarBackdrop
 import com.milu.music.ui.component.FixedPageBackgroundHost
@@ -71,7 +70,6 @@ import com.milu.music.ui.component.captureRootOverlayBackdrop
 import com.milu.music.ui.component.miuixBarColor
 import com.milu.music.ui.component.rememberBlurBackdrop
 import com.milu.music.ui.component.rootPageContainerColor
-import com.milu.music.ui.component.playlist.PlaylistGridItem
 import com.milu.music.ui.theme.MeloxTheme
 import com.milu.music.ui.screen.settings.AboutScreen
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -582,71 +580,6 @@ class FixedWallpaperRenderingTest {
     @SdkSuppress(minSdkVersion = 33)
     fun rootBlurredMaterialSamplesFixedWallpaperDuringEdgeMotion() {
         checkMovingSample(blurEnabled = true, sampleCard = true, constantPagerProgress = true, fixedWallpaper = true)
-    }
-
-    @Test
-    fun playlistCardOpacityReachesPaddingAndLabelAreaWithBlurDisabled() {
-        val opacity = mutableFloatStateOf(0.8f)
-        var bounds = ComposeRect.Zero
-        var density = 1f
-        val source = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
-            eraseColor(AndroidColor.RED)
-        }
-        val image = source.asImageBitmap()
-        lateinit var view: ComposeView
-        try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    density = activity.resources.displayMetrics.density
-                    view = ComposeView(activity).apply {
-                        setContent {
-                            MeloxTheme(AppSettings(blurEnabled = false)) {
-                                CompositionLocalProvider(
-                                    LocalCustomPageBackground provides image,
-                                    LocalPageSurfaceBackdrop provides null,
-                                    LocalPageCardSurfaceAlpha provides opacity.floatValue,
-                                ) {
-                                    Box(
-                                        Modifier.fillMaxSize().background(Color.Red),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        PlaylistGridItem(
-                                            playlist = LocalPlaylist("test", "Playlist", 0L, 0L),
-                                            onClick = {},
-                                            modifier = Modifier.width(220.dp)
-                                                .onGloballyPositioned { bounds = it.boundsInRoot() },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    activity.setContentView(view)
-                }
-                val before = copyFrame(scenario, view)
-                try {
-                    assertTrue("Playlist Card was not laid out", bounds.width > 0f && bounds.height > 0f)
-                    val samples = listOf(
-                        (bounds.left + bounds.width * 0.5f).toInt() to (bounds.bottom - 4f * density).toInt(),
-                        (bounds.left + bounds.width * 0.9f).toInt() to (bounds.bottom - 24f * density).toInt(),
-                    )
-                    scenario.onActivity { opacity.floatValue = 0f }
-                    val after = copyFrame(scenario, view)
-                    try {
-                        for ((x, y) in samples) {
-                            assertTrue("Initial Card fill must be visible", before.getPixel(x, y) != AndroidColor.RED)
-                            assertEquals("An inner playlist fill masks Card opacity", AndroidColor.RED, after.getPixel(x, y))
-                        }
-                    } finally {
-                        after.recycle()
-                    }
-                } finally {
-                    before.recycle()
-                }
-            }
-        } finally {
-            source.recycle()
-        }
     }
 
     private fun checkMovingSample(

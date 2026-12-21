@@ -46,7 +46,6 @@ data class LyricsRequest(
 class LyricsRepository(context: Context) {
     private val applicationContext = context.applicationContext
     private val contentResolver = applicationContext.contentResolver
-    private val musicRepository by lazy { MusicRepository(applicationContext) }
     private val inFlight = ConcurrentHashMap<LyricsRequest, CompletableDeferred<LyricsDocument?>>()
     private val cloudLyricsProvider by lazy { (applicationContext as? MeloxApplication)?.cloud?.lyrics }
     private val cloudSongGuard = LatestCloudSongGuard()
@@ -82,12 +81,9 @@ class LyricsRepository(context: Context) {
                 null
             }
         } else null
-        val libraryTrack = if (location?.second == null && request.mediaId.toLongOrNull() != null) {
-            musicRepository.loadCachedMusic()?.firstOrNull { it.contentUri == request.contentUri }
-        } else null
         val resolved = request.copy(
-            fileName = location?.first ?: libraryTrack?.fileName,
-            folderPath = location?.second ?: libraryTrack?.folderPath,
+            fileName = location?.first ?: request.fileName,
+            folderPath = location?.second ?: request.folderPath,
         )
         return if (refresh) readDocument(resolved) else load(resolved)
     }

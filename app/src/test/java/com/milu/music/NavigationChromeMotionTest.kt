@@ -10,15 +10,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.milu.music.data.library.AlbumGroup
-import com.milu.music.data.library.ArtistGroup
-import com.milu.music.data.library.FolderGroup
 import com.milu.music.ui.AppNavDestination
 import com.milu.music.ui.AppRoute
 import com.milu.music.ui.component.adjustPadding
 import com.milu.music.ui.landscapeRailInsets
-import com.milu.music.ui.missingLibraryDetailCount
-import com.milu.music.ui.rememberLibraryDetailForExit
 import com.milu.music.model.NavigationTransitionStyle
 import com.milu.music.ui.navigation.AospNavigationTransition
 import com.milu.music.ui.navigation.secondaryPageEnterMotion
@@ -159,26 +154,17 @@ class NavigationChromeMotionTest {
     }
 
     @Test
-    fun sidebarSelectionFollowsTheCurrentPageAndItsNearestListedAncestor() {
-        val routes = listOf(
-            com.milu.music.ui.AppRoute.PLAYLISTS,
-            com.milu.music.ui.AppRoute.ALBUMS,
-            com.milu.music.ui.AppRoute.ARTISTS,
-            com.milu.music.ui.AppRoute.FOLDERS,
-        )
+    fun sidebarSelectionFollowsTheCurrentPage() {
+        val routes = listOf(com.milu.music.ui.AppRoute.PLAYLISTS)
         fun selected(vararg path: com.milu.music.ui.AppRoute) = com.milu.music.ui.selectedSidebarShortcut(
             path.mapIndexed { index, route -> com.milu.music.ui.AppNavDestination(route, depth = index) },
             routes,
         )
         org.junit.Assert.assertNull(selected(com.milu.music.ui.AppRoute.ROOT))
-        routes.forEachIndexed { index, route ->
-            assertEquals(index, selected(com.milu.music.ui.AppRoute.ROOT, route))
-        }
-        assertEquals(listOf(0, 2, 2, 2), routes.map { com.milu.music.ui.sidebarShortcutPrimaryPage(it) })
+        assertEquals(0, selected(com.milu.music.ui.AppRoute.ROOT, com.milu.music.ui.AppRoute.PLAYLISTS))
+        assertEquals(0, com.milu.music.ui.sidebarShortcutPrimaryPage(com.milu.music.ui.AppRoute.PLAYLISTS))
         org.junit.Assert.assertNull(com.milu.music.ui.sidebarShortcutPrimaryPage(null))
-        assertEquals(1, selected(com.milu.music.ui.AppRoute.ROOT, com.milu.music.ui.AppRoute.ALBUMS, com.milu.music.ui.AppRoute.ALBUM_DETAIL))
-        assertEquals(2, selected(com.milu.music.ui.AppRoute.ROOT, com.milu.music.ui.AppRoute.ARTISTS, com.milu.music.ui.AppRoute.ARTIST_DETAIL, com.milu.music.ui.AppRoute.ALBUM_DETAIL))
-        org.junit.Assert.assertNull(selected(com.milu.music.ui.AppRoute.ROOT, com.milu.music.ui.AppRoute.ALBUM_DETAIL))
+        org.junit.Assert.assertNull(com.milu.music.ui.sidebarShortcutPrimaryPage(com.milu.music.ui.AppRoute.ALBUMS))
     }
 
     @Test
@@ -227,71 +213,6 @@ class NavigationChromeMotionTest {
         org.junit.Assert.assertSame(parent, stack.last())
         com.milu.music.ui.synchronizeAppNavBackStack(stack, listOf(root.copy()))
         org.junit.Assert.assertSame(root, stack.single())
-    }
-
-    @Test
-    fun deletingTheFinalTrackSkipsOnlyMissingDetailsAtTheTopOfTheStack() {
-        val root = AppNavDestination(AppRoute.ROOT, depth = 0)
-        val library = AppNavDestination(AppRoute.ARTISTS, depth = 1)
-        val artist = AppNavDestination(AppRoute.ARTIST_DETAIL, "artist", depth = 2)
-        val album = AppNavDestination(AppRoute.ALBUM_DETAIL, "album", depth = 3)
-        val destinations = listOf(root, library, artist, album)
-        val albums = listOf(AlbumGroup("album", null, null, null, emptyList()))
-        val artists = listOf(ArtistGroup("artist", null, emptyList(), albumCount = 1))
-
-        assertEquals(0, destinations.missingLibraryDetailCount(albums, artists, emptyList()))
-        assertEquals(1, destinations.missingLibraryDetailCount(emptyList(), artists, emptyList()))
-        assertEquals(2, destinations.missingLibraryDetailCount(emptyList(), emptyList(), emptyList()))
-        assertEquals(1, destinations.dropLast(1).missingLibraryDetailCount(albums, emptyList(), emptyList()))
-        assertEquals(0, destinations.missingLibraryDetailCount(albums, emptyList(), emptyList()))
-    }
-
-    @Test
-    fun deletingTheFinalFolderTrackPopsTheFlatFolderDetail() {
-        val root = AppNavDestination(AppRoute.ROOT, depth = 0)
-        val foldersPage = AppNavDestination(AppRoute.FOLDERS, depth = 1)
-        val folder = FolderGroup("/music", "Music", "/music", "/music", emptyList())
-        val folderDetail = AppNavDestination(AppRoute.FOLDER_DETAIL, folder.key, depth = 2)
-        val stack = listOf(root, foldersPage, folderDetail)
-        val sibling = folder.copy(key = "/other")
-
-        assertEquals(0, stack.missingLibraryDetailCount(emptyList(), emptyList(), listOf(folder, sibling)))
-        assertEquals(1, stack.missingLibraryDetailCount(emptyList(), emptyList(), listOf(sibling)))
-        assertEquals(1, listOf(root, folderDetail.copy(depth = 1)).missingLibraryDetailCount(
-            emptyList(), emptyList(), emptyList(),
-        ))
-    }
-
-    @Test
-    fun emptyPlaylistAndInternalStorageKeepTheirPage() {
-        val root = AppNavDestination(AppRoute.ROOT, depth = 0)
-        val playlist = AppNavDestination(AppRoute.PLAYLIST_DETAIL, "playlist", depth = 1)
-        val storage = AppNavDestination(AppRoute.INTERNAL_STORAGE, "/storage/emulated/0", depth = 1)
-
-        assertEquals(0, listOf(root, playlist).missingLibraryDetailCount(emptyList(), emptyList(), emptyList()))
-        assertEquals(0, listOf(root, storage).missingLibraryDetailCount(emptyList(), emptyList(), emptyList()))
-    }
-
-    @Test
-    fun aMissingDetailKeepsItsLastContentUntilItsEntryChanges() = kotlinx.coroutines.runBlocking {
-        val contentKey = mutableStateOf("album")
-        val detail = mutableStateOf<String?>("initial")
-        var rendered: String? = null
-        withArtworkComposition(content = {
-            val content = rememberLibraryDetailForExit(contentKey.value, detail.value)
-            SideEffect { rendered = content }
-        }) {
-            frame(0)
-            assertEquals("initial", rendered)
-            detail.value = "updated"
-            frame(16)
-            detail.value = null
-            frame(32)
-            assertEquals("updated", rendered)
-            contentKey.value = "another-album"
-            frame(48)
-            assertEquals(null, rendered)
-        }
     }
 
     @Test

@@ -19,17 +19,16 @@ Language: [中文](./README.md) | [English](./README.en.md) | **日本語**
 
 ## 概要
 
-弥乐 Miuix は [觅律 Melox](https://github.com/Inefy-03/Melox) のフォークです。ローカル再生、再生画面、歌詞、Miuix UI を引き継ぎ、[弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) を参考に NetEase Cloud Music のオンライン機能を追加しています。
+弥乐 Miuix は [觅律 Melox](https://github.com/Inefy-03/Melox) のフォークです。再生画面、歌詞、Miuix UI を引き継ぎ、[弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) を参考に NetEase Cloud Music のオンライン機能を追加しています。このブランチはオンライン専用プレイヤーであり、ローカル音源のスキャンや再生は含みません。
 
 アプリケーション ID は `com.milu.music` で、元の Melox と別アプリとして共存できます。
 
 ## 主な機能
 
-- ローカル再生（AAC、ALAC、FLAC、M4A、MP3、MP4、WAV など）
-- NetEase Cloud Music：QR / 電話番号 / Web ログイン、検索、毎日のおすすめ、新曲、ランキング、プレイリスト、プライベートローム、レーダー、ポッドキャスト、ラジオ、ハートモード、類似曲
+- NetEase Cloud Music オンライン再生：QR / 電話番号 / Web ログイン、検索、毎日のおすすめ、新曲、ランキング、プレイリスト、プライベートローム、レーダー、ポッドキャスト、ラジオ、ハートモード、類似曲
 - アルバム詳細とアーティストページ（人気曲、アルバム、全曲のページング読み込み）
 - クラウドプレイリスト管理、プレイリスト選択
-- ローカル・クラウド歌詞（逐語歌詞、翻訳、ルビ）
+- クラウド歌詞（逐語歌詞、翻訳、ルビ）
 - LX カスタム音源スクリプト
 - Miuix ホーム／再生画面、グラス UI、カスタム背景（性能最適化済み）
 - `arm64-v8a` のみ
@@ -57,7 +56,7 @@ GitHub Actions（`.github/workflows/milu-baseline.yml`）でビルドします�
 
 ## クレジット
 
-- [觅律 Melox](https://github.com/Inefy-03/Melox) - ベースとなるローカルプレイヤーと Miuix UI
+- [觅律 Melox](https://github.com/Inefy-03/Melox) - ベースとなるプレイヤーと Miuix UI
 - [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) - NetEase Cloud Music 連携とホームレイアウトの参考
 - [Miuix](https://github.com/compose-miuix-ui/miuix) - UI コンポーネント
 - [AndroidX Media3](https://developer.android.com/media/media3) - メディア再生

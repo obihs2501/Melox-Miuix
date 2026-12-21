@@ -7,17 +7,13 @@ import com.milu.music.data.playback.PlaybackSnapshotRecord
 import com.milu.music.data.playlist.PlaylistSaveQueue
 import com.milu.music.data.repository.LyricsRequest
 import com.milu.music.data.repository.LyricsReadException
-import com.milu.music.data.repository.hasReusableDocumentProperties
 import com.milu.music.data.repository.readFirstSidecar
-import com.milu.music.data.repository.readScanSource
-import com.milu.music.data.repository.stableDocumentTrackId
 import com.milu.music.model.LocalPlaylist
 import com.milu.music.model.LyricLine
 import com.milu.music.model.LyricsDocument
 import com.milu.music.model.LyricsFormat
 import com.milu.music.model.LyricsSource
 import com.milu.music.model.LyricsUiState
-import com.milu.music.model.MusicTrack
 import com.milu.music.model.PlaybackMode
 import com.milu.music.model.PlaybackQueueItem
 import com.milu.music.model.PlaybackSnapshot
@@ -43,44 +39,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SharedFeatureOptimizationTest {
-    @Test
-    fun emptyScanIsSuccessfulButNullOrFailedSourcesAbortTheScan() {
-        assertEquals(emptyList<String>(), readScanSource("empty") { emptyList<String>() })
-        assertThrows(IOException::class.java) { readScanSource<String>("failed") { null } }
-        val denied = SecurityException("denied")
-        assertSame(denied, assertThrows(SecurityException::class.java) {
-            readScanSource<String>("denied") { throw denied }
-        })
-        val readVolumes = mutableListOf<String>()
-        assertThrows(IOException::class.java) {
-            listOf("primary", "failed", "secondary").flatMap { volume ->
-                readVolumes += volume
-                readScanSource(volume) {
-                    if (volume == "failed") null else listOf(volume)
-                }
-            }
-        }
-        assertEquals(listOf("primary", "failed"), readVolumes)
-    }
-
-    @Test
-    fun safMetadataReuseRequiresPositiveMatchingFreshnessAndAnAlreadyReadFile() {
-        val uri = "content://documents/track"
-        val track = MusicTrack(
-            id = stableDocumentTrackId(uri), title = "Track", artist = null, album = null,
-            durationMs = 1_000L, dateAddedEpochSeconds = 1L, dateModifiedEpochSeconds = 10L,
-            fileName = "track.flac", fileSizeBytes = 100L, contentUri = uri,
-            titleSectionKey = "T", titleSortKey = "track", audioPropertiesScanned = true,
-        )
-        assertTrue(track.hasReusableDocumentProperties(uri, 10L, 100L, "track.flac"))
-        assertFalse(track.hasReusableDocumentProperties(uri, 11L, 100L, "track.flac"))
-        assertFalse(track.hasReusableDocumentProperties(uri, 10L, 101L, "track.flac"))
-        assertFalse(track.hasReusableDocumentProperties("content://documents/other", 10L, 100L, "track.flac"))
-        assertFalse(track.copy(audioPropertiesScanned = false).hasReusableDocumentProperties(uri, 10L, 100L, "track.flac"))
-        assertFalse(track.copy(dateModifiedEpochSeconds = 0L).hasReusableDocumentProperties(uri, 0L, 100L, "track.flac"))
-        assertFalse(track.copy(fileSizeBytes = 0L).hasReusableDocumentProperties(uri, 10L, 0L, "track.flac"))
-    }
-
     @Test
     fun playlistFailuresRetryTheLatestEditAndReportOnlyOnce() = runBlocking {
         val done = CompletableDeferred<Unit>()

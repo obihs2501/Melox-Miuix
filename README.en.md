@@ -19,17 +19,16 @@ Language: [中文](./README.md) | **English** | [日本語](./README.ja.md)
 
 ## About
 
-Melox Miuix is a fork of [Melox (觅律)](https://github.com/Inefy-03/Melox). It keeps local playback, the player/lyrics screens and the Miuix design system, and adds NetEase Cloud Music features inspired by [MeloX (弥乐)](https://github.com/MeloX-Third/MeloX-Android).
+Melox Miuix is a fork of [Melox (觅律)](https://github.com/Inefy-03/Melox). It keeps the player/lyrics screens and the Miuix design system, and adds NetEase Cloud Music features inspired by [MeloX (弥乐)](https://github.com/MeloX-Third/MeloX-Android). This branch is a cloud-only player: it does not scan or play local audio files.
 
 The fork uses its own application ID (`com.milu.music`), so it can be installed alongside the original Melox app without overwriting its data.
 
 ## Features
 
-- Local playback: AAC, ALAC, FLAC, M4A, MP3, MP4, WAV and more
-- NetEase Cloud Music: QR / phone / web login, search, daily recommendations, new songs, charts, playlists, private roam, radar, podcasts, song radio, heart mode and similar songs
+- NetEase Cloud Music streaming: QR / phone / web login, search, daily recommendations, new songs, charts, playlists, private roam, radar, podcasts, song radio, heart mode and similar songs
 - In-app album details and artist profile pages (popular songs, albums, paginated full song list)
 - Cloud playlist management and playlist picker
-- Local and cloud lyrics with word timing, translation and romanization
+- Cloud lyrics with word timing, translation and romanization
 - Custom LX music source scripts
 - Miuix home, player and glass UI with performance-optimized custom backgrounds
 - `arm64-v8a` only
@@ -57,7 +56,7 @@ Release builds require signing entries in `local.properties` and a commit messag
 
 ## Credits
 
-- [Melox (觅律)](https://github.com/Inefy-03/Melox) - base local player and Miuix UI
+- [Melox (觅律)](https://github.com/Inefy-03/Melox) - base player and Miuix UI
 - [MeloX (弥乐)](https://github.com/MeloX-Third/MeloX-Android) - NetEase Cloud Music integration and home layout reference
 - [Miuix](https://github.com/compose-miuix-ui/miuix) - UI components and design system
 - [AndroidX Media3](https://developer.android.com/media/media3) - media playback and system media session

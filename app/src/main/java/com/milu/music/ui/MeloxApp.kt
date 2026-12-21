@@ -84,20 +84,12 @@ import com.milu.music.R
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.cloud.toMusicTrack
 import com.milu.music.ui.component.*
-import com.milu.music.data.library.AlbumGroup
-import com.milu.music.data.library.MusicSortConfig
-import com.milu.music.data.library.MusicSortField
-import com.milu.music.data.library.ArtistGroup
-import com.milu.music.data.library.INTERNAL_STORAGE_ROOT
-import com.milu.music.data.library.internalStorageDirectoryTrail
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import com.milu.music.model.BottomBarStyle
 import com.milu.music.model.normalizeCustomBackgroundDimPercent
-import com.milu.music.model.DefaultHomePage
 import com.milu.music.model.DynamicColorSource
 import com.milu.music.model.PlaybackBackgroundStyle
 import com.milu.music.model.usesDarkPlaybackBackground
-import com.milu.music.model.ScanStatus
 import com.milu.music.model.MusicTrack
 import com.milu.music.ui.component.animation.InteractiveHighlight
 import com.milu.music.ui.component.playback.playerSheetBarAlpha
@@ -129,17 +121,12 @@ import com.milu.music.ui.component.library.LibrarySearchBar
 import com.milu.music.ui.component.library.LibrarySearchButton
 import com.milu.music.ui.component.library.publishLibraryBottomSearchAction
 import com.milu.music.ui.component.LocalAlphabetIndexBottomPadding
-import com.milu.music.ui.component.library.SelectionActionsAnimatedContent
-import com.milu.music.ui.component.library.SelectionNavigationIconAnimatedContent
-import com.milu.music.ui.component.library.ShufflePlayButton
 import com.milu.music.ui.component.library.rememberSearchTopBarScrollBehavior
-import com.milu.music.ui.component.library.AddSelectedTracksActions
 import com.milu.music.ui.component.library.extractArtworkColor
 import com.milu.music.ui.component.library.rememberArtworkBitmap
 import com.milu.music.ui.component.library.normalizeArtworkTargetSize
 import com.milu.music.model.CoverShape
 import com.milu.music.model.DynamicFlowStyle
-import com.milu.music.model.withTrackMetadata
 import com.milu.music.ui.component.playback.rememberPlaybackArtworkTransitions
 import com.milu.music.ui.component.library.handleSongListTrackClick
 import com.milu.music.ui.component.playlist.PlaylistNameDialog
@@ -166,7 +153,6 @@ import com.milu.music.ui.screen.library.LikedSongsHeader
 import com.milu.music.ui.screen.library.rememberCloudLikedSongsState
 import com.milu.music.ui.screen.library.rememberCloudRecentSongsState
 import com.milu.music.ui.navigation.secondaryPageEnterMotion
-import com.milu.music.ui.screen.library.MusicListScreen
 import com.milu.music.ui.screen.discover.DiscoverScreen
 import com.milu.music.ui.screen.discover.rememberDiscoverPlaylistsState
 import com.milu.music.ui.screen.home.HomeAccountChip
@@ -217,9 +203,6 @@ import com.milu.music.ui.theme.rememberPlaybackContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.milu.music.ui.theme.isInDarkTheme
 import com.milu.music.ui.component.library.LocalSongListArtworkVisible
-import com.milu.music.ui.component.library.LocalTrackMutationActions
-import com.milu.music.ui.component.library.TrackMutationActions
-import com.milu.music.ui.component.library.rememberTrackSourceDeletionHandler
 import com.milu.music.ui.component.library.LocalSongListFileNameVisible
 import com.milu.music.ui.component.library.LocalSongListDurationVisible
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -241,10 +224,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val LIBRARY_ALBUMS_TAB_INDEX = 0
-private const val LIBRARY_ARTISTS_TAB_INDEX = 1
-private const val LIBRARY_FOLDERS_TAB_INDEX = 2
-private const val LIBRARY_TAB_COUNT = 3
 private const val ROAM_REFILL_THRESHOLD = 3
 private const val HOT_CHART_PLAYLIST_ID = 3778678L
 private const val HOT_CHART_TRACK_LIMIT = 50
@@ -268,8 +247,6 @@ fun MeloxApp(
     val compactPlayback by compactPlaybackState
     val currentTrackId by viewModel.currentTrackId.collectAsStateWithLifecycle()
     val hasCurrentItem by viewModel.hasCurrentItem.collectAsStateWithLifecycle()
-    val internalStorageHierarchy by viewModel.internalStorageHierarchy.collectAsStateWithLifecycle()
-    val hiddenTrackUris by viewModel.hiddenTrackUris.collectAsStateWithLifecycle()
     val playlistState by viewModel.playlistState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     val context = LocalContext.current
@@ -280,39 +257,12 @@ fun MeloxApp(
         }
     }
     val resources = LocalResources.current
-    LaunchedEffect(viewModel, context, resources) {
-        viewModel.backupToasts.collect { toast ->
-            val message = toast.count?.let { resources.getString(toast.message, it) }
-                ?: resources.getString(toast.message)
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
-    }
     val windowSize = adaptiveWindowSize()
     val playbackErrorText = stringResource(R.string.playback_error)
-    val scanNoChangesText = stringResource(R.string.scan_no_changes)
-    val hiddenFolderSaveErrorText = stringResource(R.string.hidden_folder_save_error)
-    val hiddenTrackSaveErrorText = stringResource(R.string.hidden_song_save_error)
-    val libraryCacheSaveErrorText = stringResource(R.string.music_cache_save_error)
-    val deleteTrackSource = rememberTrackSourceDeletionHandler(viewModel::onTrackSourceDeleted)
     val playlistSaveErrorText = stringResource(R.string.playlist_save_error)
     LaunchedEffect(viewModel, playlistSaveErrorText) {
         viewModel.playlistSaveFailures.collectLatest {
             Toast.makeText(context, playlistSaveErrorText, Toast.LENGTH_SHORT).show()
-        }
-    }
-    LaunchedEffect(viewModel, hiddenFolderSaveErrorText) {
-        viewModel.hiddenFolderSaveFailures.collectLatest {
-            Toast.makeText(context, hiddenFolderSaveErrorText, Toast.LENGTH_SHORT).show()
-        }
-    }
-    LaunchedEffect(viewModel, hiddenTrackSaveErrorText) {
-        viewModel.hiddenTrackSaveFailures.collectLatest {
-            Toast.makeText(context, hiddenTrackSaveErrorText, Toast.LENGTH_SHORT).show()
-        }
-    }
-    LaunchedEffect(viewModel, libraryCacheSaveErrorText) {
-        viewModel.libraryCacheSaveFailures.collectLatest {
-            Toast.makeText(context, libraryCacheSaveErrorText, Toast.LENGTH_LONG).show()
         }
     }
     LaunchedEffect(compactPlayback.errorMessage) {
@@ -320,28 +270,6 @@ fun MeloxApp(
             Toast.makeText(
                 context,
                 playbackErrorText,
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
-    }
-    LaunchedEffect(viewModel, scanNoChangesText) {
-        viewModel.scanNoChangesEvents.collectLatest {
-            Toast.makeText(
-                context,
-                scanNoChangesText,
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
-    }
-    LaunchedEffect(viewModel, context) {
-        viewModel.scanCompletionEvents.collectLatest { songCount ->
-            Toast.makeText(
-                context,
-                context.resources.getQuantityString(
-                    R.plurals.scan_complete,
-                    songCount,
-                    songCount,
-                ),
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -365,15 +293,8 @@ fun MeloxApp(
         settings.bottomBarStyle,
         liquidGlassSupported,
     )
-    val initialRootPage = remember {
-        when (settings.defaultHomePage) {
-            DefaultHomePage.HOME -> HOME_TAB_INDEX
-            DefaultHomePage.SONGS -> SONGS_TAB_INDEX
-            DefaultHomePage.LIBRARY -> LIBRARY_TAB_INDEX
-        }
-    }
     val pagerState = rememberPagerState(
-        initialPage = initialRootPage,
+        initialPage = HOME_TAB_INDEX,
         pageCount = { ROOT_TAB_COUNT },
     )
     var homeRecommendationGestureActive by remember { mutableStateOf(false) }
@@ -460,11 +381,7 @@ fun MeloxApp(
             with(density) { PLAYER_FULL_ARTWORK_REQUEST_SIZE.roundToPx() },
         ))
     }
-    val artworkItem = remember(compactPlayback.currentItem, uiState.tracks) {
-        compactPlayback.currentItem?.let { item ->
-            uiState.tracks.firstOrNull { it.id == item.trackId }?.let(item::withTrackMetadata) ?: item
-        }
-    }
+    val artworkItem = compactPlayback.currentItem
     val keepFullPlayerPrepared = playerTransition.fullPlayerHostMounted
     var playerContentBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val sharedPlayerArtworkEnabled = compactPlayback.currentItem != null && playerTransition.sharedArtworkEnabled
@@ -490,20 +407,10 @@ fun MeloxApp(
     ) { mutableStateOf(AppRoute.ROOT) }
     var showEqualizer by rememberSaveable(currentRoute) { mutableStateOf(false) }
     var returnToPlayerFromEqualizer by rememberSaveable(currentRoute) { mutableStateOf(false) }
-    var standaloneLibraryParent by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
     var sidebarEntryRoute by rememberSaveable { mutableStateOf<AppRoute?>(null) }
     val bottomSearchActions = remember { mutableStateMapOf<Any, BottomSearchAction>() }
     var detailSelectionActive by remember { mutableStateOf(false) }
     var detailSelectionExitRequest by remember { mutableIntStateOf(0) }
-    var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedArtistKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedFolderKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var internalStoragePath by rememberSaveable { mutableStateOf(INTERNAL_STORAGE_ROOT) }
-    LaunchedEffect(internalStorageHierarchy, internalStoragePath, currentRoute) {
-        if (currentRoute == AppRoute.INTERNAL_STORAGE) {
-            internalStoragePath = internalStorageHierarchy.closestDirectoryKey(internalStoragePath)
-        }
-    }
     var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudPlaylistTitle by rememberSaveable { mutableStateOf("") }
     var selectedCloudAlbumId by rememberSaveable { mutableStateOf(0L) }
@@ -512,11 +419,6 @@ fun MeloxApp(
     var playlistPickerTracks by remember { mutableStateOf<List<MusicTrack>?>(null) }
     var playlistPickerOnAdded by remember { mutableStateOf<(() -> Unit)?>(null) }
     var playlistCreateRequest by remember { mutableStateOf<PlaylistCreateRequest?>(null) }
-    var albumParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
-    var albumParentArtistKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var artistParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
-    var artistParentAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val musicSortConfig = MusicSortConfig(field = MusicSortField.TITLE, descending = false)
     val homeTitle = stringResource(R.string.navigation_home)
     val musicTitle = stringResource(R.string.navigation_music)
     val libraryTitle = stringResource(R.string.navigation_library)
@@ -575,14 +477,7 @@ fun MeloxApp(
             playerPagerState.syncPage(page)
         }
     }
-    LaunchedEffect(
-        currentRoute,
-        selectedAlbumKey,
-        selectedArtistKey,
-        selectedFolderKey,
-        internalStoragePath,
-        selectedPlaylistId,
-    ) {
+    LaunchedEffect(currentRoute, selectedPlaylistId) {
         detailSelectionActive = false
     }
     val glassMenus = remember { mutableStateMapOf<Any, GlassMenuEntry>() }
@@ -810,92 +705,6 @@ fun MeloxApp(
                 currentRoute = AppRoute.CLOUD_ARTIST_DETAIL
                 if (playerTransition.targetOpen) closePlayer()
             }
-        }
-        val returnToArtistParentAlbum: (String?) -> Unit = { targetAlbumKey ->
-            artistParentAlbumKey?.let { parentAlbumKey ->
-                selectedAlbumKey = targetAlbumKey ?: parentAlbumKey
-                artistParentRoute = AppRoute.ROOT
-                artistParentAlbumKey = null
-                currentRoute = AppRoute.ALBUM_DETAIL
-            }
-        }
-        val returnToAlbumParentArtist: (String?) -> Unit = { targetArtistKey ->
-            albumParentArtistKey?.let { parentArtistKey ->
-                selectedArtistKey = targetArtistKey ?: parentArtistKey
-                albumParentRoute = AppRoute.ROOT
-                albumParentArtistKey = null
-                currentRoute = AppRoute.ARTIST_DETAIL
-            }
-        }
-        val openAlbumFromArtist: (AlbumGroup) -> Unit = { album ->
-            if (
-                artistParentRoute == AppRoute.ALBUM_DETAIL &&
-                    artistParentAlbumKey != null
-            ) {
-                returnToArtistParentAlbum(album.key)
-            } else {
-                selectedAlbumKey = album.key
-                albumParentRoute = AppRoute.ARTIST_DETAIL
-                albumParentArtistKey = selectedArtistKey
-                currentRoute = AppRoute.ALBUM_DETAIL
-            }
-        }
-        val openTrackAlbum: (MusicTrack) -> Unit = { track ->
-            if (currentRoute !in listOf(
-                    AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS,
-                    AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL,
-                    AppRoute.FOLDER_DETAIL, AppRoute.INTERNAL_STORAGE,
-                )
-            ) {
-                standaloneLibraryParent = currentRoute.takeIf { it == AppRoute.PLAYLIST_DETAIL } ?: AppRoute.ROOT
-            }
-            uiState.albums.firstOrNull { album ->
-                album.tracks.any { it.id == track.id }
-            }?.let { album ->
-                when {
-                    currentRoute == AppRoute.ARTIST_DETAIL -> openAlbumFromArtist(album)
-                    currentRoute == AppRoute.ALBUM_DETAIL && selectedAlbumKey == album.key -> Unit
-                    else -> {
-                        selectedAlbumKey = album.key
-                        albumParentRoute = AppRoute.ROOT
-                        albumParentArtistKey = null
-                        currentRoute = AppRoute.ALBUM_DETAIL
-                    }
-                }
-                if (playerTransition.targetOpen) closePlayer()
-            }
-        }
-        val openTrackArtist: (ArtistGroup) -> Unit = { artist ->
-            if (currentRoute !in listOf(
-                    AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS,
-                    AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL,
-                    AppRoute.FOLDER_DETAIL, AppRoute.INTERNAL_STORAGE,
-                )
-            ) {
-                standaloneLibraryParent = currentRoute.takeIf { it == AppRoute.PLAYLIST_DETAIL } ?: AppRoute.ROOT
-            }
-            if (
-                currentRoute == AppRoute.ALBUM_DETAIL &&
-                    albumParentRoute == AppRoute.ARTIST_DETAIL &&
-                    albumParentArtistKey != null
-            ) {
-                returnToAlbumParentArtist(artist.key)
-            } else {
-                if (currentRoute != AppRoute.ARTIST_DETAIL || selectedArtistKey != artist.key) {
-                    if (currentRoute == AppRoute.ALBUM_DETAIL) {
-                        artistParentRoute = AppRoute.ALBUM_DETAIL
-                        artistParentAlbumKey = selectedAlbumKey
-                    } else {
-                        artistParentRoute = AppRoute.ROOT
-                        artistParentAlbumKey = null
-                        albumParentRoute = AppRoute.ROOT
-                        albumParentArtistKey = null
-                    }
-                }
-                selectedArtistKey = artist.key
-                currentRoute = AppRoute.ARTIST_DETAIL
-            }
-            if (playerTransition.targetOpen) closePlayer()
         }
         val openCurrentPlayer: () -> Unit = {
             playerTransition.open(
@@ -1365,10 +1174,6 @@ fun MeloxApp(
         }
 
         val currentRouteContentKey = when (currentRoute) {
-            AppRoute.ALBUM_DETAIL -> selectedAlbumKey
-            AppRoute.ARTIST_DETAIL -> selectedArtistKey
-            AppRoute.FOLDER_DETAIL -> selectedFolderKey
-            AppRoute.INTERNAL_STORAGE -> INTERNAL_STORAGE_ROOT
             AppRoute.PLAYLIST_DETAIL -> selectedPlaylistId
             AppRoute.CLOUD_ALBUM_DETAIL -> selectedCloudAlbumId.takeIf { it > 0L }?.toString()
             AppRoute.CLOUD_ARTIST_DETAIL -> selectedCloudArtistId.takeIf { it > 0L }?.toString()
@@ -1377,13 +1182,8 @@ fun MeloxApp(
         val baseNavBackStack = remember(
             currentRoute,
             currentRouteContentKey,
-            albumParentRoute,
-            albumParentArtistKey,
-            artistParentRoute,
-            artistParentAlbumKey,
             playlistParentRoute,
             selectedPlaylistId,
-            standaloneLibraryParent,
         ) {
             val root = AppNavDestination(AppRoute.ROOT, depth = 0)
             val playlistStack = buildList {
@@ -1393,79 +1193,8 @@ fun MeloxApp(
                 }
                 add(AppNavDestination(AppRoute.PLAYLIST_DETAIL, selectedPlaylistId, depth = size))
             }
-            val libraryParentStack = when (standaloneLibraryParent) {
-                AppRoute.ROOT -> listOf(root)
-                AppRoute.PLAYLIST_DETAIL -> playlistStack
-                else -> listOf(root, AppNavDestination(standaloneLibraryParent, depth = 1))
-            }
             when {
                 currentRoute == AppRoute.ROOT -> listOf(root)
-                currentRoute == AppRoute.INTERNAL_STORAGE -> buildList {
-                    addAll(libraryParentStack)
-                    add(AppNavDestination(AppRoute.INTERNAL_STORAGE, contentKey = INTERNAL_STORAGE_ROOT, depth = size))
-                }
-                currentRoute == AppRoute.ALBUM_DETAIL &&
-                    albumParentRoute == AppRoute.ARTIST_DETAIL &&
-                    albumParentArtistKey != null -> buildList {
-                    addAll(libraryParentStack)
-                    add(
-                        AppNavDestination(
-                            route = AppRoute.ARTIST_DETAIL,
-                            contentKey = albumParentArtistKey,
-                            depth = size,
-                        ),
-                    )
-                    add(
-                        AppNavDestination(
-                            route = AppRoute.ALBUM_DETAIL,
-                            contentKey = selectedAlbumKey,
-                            depth = size,
-                        ),
-                    )
-                }
-                currentRoute == AppRoute.ARTIST_DETAIL &&
-                    artistParentRoute == AppRoute.ALBUM_DETAIL &&
-                    artistParentAlbumKey != null -> buildList {
-                    addAll(libraryParentStack)
-                    if (
-                        albumParentRoute == AppRoute.ARTIST_DETAIL &&
-                            albumParentArtistKey != null
-                    ) {
-                        add(
-                            AppNavDestination(
-                                route = AppRoute.ARTIST_DETAIL,
-                                contentKey = albumParentArtistKey,
-                                depth = size,
-                            ),
-                        )
-                    }
-                    add(
-                        AppNavDestination(
-                            route = AppRoute.ALBUM_DETAIL,
-                            contentKey = artistParentAlbumKey,
-                            depth = size,
-                        ),
-                    )
-                    add(
-                        AppNavDestination(
-                            route = AppRoute.ARTIST_DETAIL,
-                            contentKey = selectedArtistKey,
-                            depth = size,
-                        ),
-                    )
-                }
-                currentRoute == AppRoute.BLOCKED_FOLDERS ||
-                    currentRoute == AppRoute.HIDDEN_SONGS -> listOf(
-                    root,
-                    AppNavDestination(
-                        route = AppRoute.SCAN_SETTINGS,
-                        depth = 1,
-                    ),
-                    AppNavDestination(
-                        route = currentRoute,
-                        depth = 2,
-                    ),
-                )
                 currentRoute == AppRoute.MAIN_BACKGROUND -> listOf(
                     root,
                     AppNavDestination(AppRoute.THEME_SETTINGS, depth = 1),
@@ -1487,12 +1216,6 @@ fun MeloxApp(
                     AppNavDestination(AppRoute.SPONSOR, depth = 2),
                 )
                 currentRoute == AppRoute.PLAYLIST_DETAIL -> playlistStack
-                currentRoute in listOf(AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL) &&
-                    standaloneLibraryParent != AppRoute.ROOT -> libraryParentStack + AppNavDestination(
-                    route = currentRoute,
-                    contentKey = currentRouteContentKey,
-                    depth = libraryParentStack.size,
-                )
                 else -> listOf(
                     root,
                     AppNavDestination(
@@ -1524,28 +1247,7 @@ fun MeloxApp(
                 return
             }
             val previousRoute = currentRoute
-            if (currentRoute == AppRoute.INTERNAL_STORAGE) {
-                val trail = internalStorageDirectoryTrail(internalStoragePath)
-                val parent = trail.getOrNull(trail.lastIndex - 1)
-                if (parent == null) currentRoute = standaloneLibraryParent else internalStoragePath = parent
-            } else if (
-                currentRoute == AppRoute.ALBUM_DETAIL &&
-                albumParentRoute == AppRoute.ARTIST_DETAIL &&
-                albumParentArtistKey != null
-            ) {
-                returnToAlbumParentArtist(null)
-            } else if (
-                currentRoute == AppRoute.ARTIST_DETAIL &&
-                artistParentRoute == AppRoute.ALBUM_DETAIL &&
-                artistParentAlbumKey != null
-            ) {
-                returnToArtistParentAlbum(null)
-            } else if (
-                currentRoute == AppRoute.BLOCKED_FOLDERS ||
-                currentRoute == AppRoute.HIDDEN_SONGS
-            ) {
-                currentRoute = AppRoute.SCAN_SETTINGS
-            } else if (currentRoute == AppRoute.LYRICS_INTERFACE) {
+            if (currentRoute == AppRoute.LYRICS_INTERFACE) {
                 currentRoute = AppRoute.LYRICS_SETTINGS
             } else if (currentRoute == AppRoute.MAIN_BACKGROUND) {
                 currentRoute = AppRoute.THEME_SETTINGS
@@ -1559,10 +1261,7 @@ fun MeloxApp(
             ) {
                 currentRoute = AppRoute.PLAYLISTS
             } else {
-                currentRoute = when (currentRoute) {
-                    AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL -> standaloneLibraryParent
-                    else -> AppRoute.ROOT
-                }
+                currentRoute = AppRoute.ROOT
             }
             // Miuix consumes the pop synchronously before releasing predictive gesture ownership.
             if (currentRoute != previousRoute && navBackStack.size > 1) {
@@ -1579,11 +1278,6 @@ fun MeloxApp(
                 }
             }
         }
-        val missingLibraryDetails = if (uiState.settingsLoaded && uiState.scanStatus !is ScanStatus.Scanning) {
-            remember(desiredNavBackStack, uiState.albums, uiState.artists, uiState.folders) {
-                desiredNavBackStack.missingLibraryDetailCount(uiState.albums, uiState.artists, uiState.folders)
-            }
-        } else 0
         val hapticFeedback = LocalHapticFeedback.current
         val onNavigationTabSelected: (Int) -> Unit = { selectedTab ->
             val shouldHaptic = shouldTriggerTabSwitchHaptic(
@@ -1631,12 +1325,6 @@ fun MeloxApp(
         val cloudNavigator = remember { CloudNavigator(openCloudAlbum, openCloudArtist) }
         CompositionLocalProvider(
             LocalCloudNavigator provides cloudNavigator,
-            LocalTrackMutationActions provides TrackMutationActions(
-                hiddenContentUris = hiddenTrackUris,
-                onHide = viewModel::hideTrack,
-                onRestore = viewModel::restoreTracks,
-                onDelete = deleteTrackSource,
-            ),
             LocalCustomPageBackground provides customPageBackground,
             LocalCustomBackgroundBlurRadius provides customWallpaperBlurRadius(
                 customBackgroundBlurPreview ?: settings.customBackgroundBlurPercent,
@@ -1872,9 +1560,7 @@ fun MeloxApp(
                                     backEnabled = !playerTransition.isMounted,
                                     menuOwnsBack = { menuOwnsBack },
                                     withinPageBackEnabled = (currentRoute == AppRoute.CLOUD_WEB && webBack.hasLocalBack) ||
-                                        currentSearchAction?.searchOpen?.value == true ||
-                                        (!showEqualizer && currentRoute == AppRoute.INTERNAL_STORAGE &&
-                                        internalStoragePath != INTERNAL_STORAGE_ROOT && !showQueue),
+                                        currentSearchAction?.searchOpen?.value == true,
                                     transitionStyle = settings.navigationTransitionStyle,
                                     isDark = isDark,
                                     onBack = {
@@ -1893,26 +1579,10 @@ fun MeloxApp(
                                         swipeDismiss = when {
                                             menuOwnsBack -> NavSwipeDirection.None
                                             currentRoute == AppRoute.CLOUD_WEB && webBack.hasLocalBack -> NavSwipeDirection.None
-                                            !showEqualizer && currentRoute == AppRoute.INTERNAL_STORAGE &&
-                                                internalStoragePath != INTERNAL_STORAGE_ROOT -> NavSwipeDirection.None
                                             else -> null
                                         },
                                     ) { route ->
                                         val transitionScope = LocalNavTransitionScope.current
-                                        if (missingLibraryDetails > 0 && route == desiredNavBackStack.last()) {
-                                            LaunchedEffect(route, missingLibraryDetails, transitionScope) {
-                                                // Let an active back gesture commit or cancel before popping.
-                                                snapshotFlow {
-                                                    !transitionScope.isRunning && transitionScope.relativeDepth == 0f
-                                                }.first { it }
-                                                Snapshot.withMutableSnapshot {
-                                                    if (currentRoute == route.route && navBackStack.lastOrNull() == route) {
-                                                        detailSelectionActive = false
-                                                        repeat(missingLibraryDetails) { popRoute() }
-                                                    }
-                                                }
-                                            }
-                                        }
                                         LaunchedEffect(route.route, sidebarEntryRoute, transitionScope) {
                                             if (route.route != sidebarEntryRoute) return@LaunchedEffect
                                             snapshotFlow {
@@ -2087,9 +1757,9 @@ fun MeloxApp(
 
                                                     AppRoute.LISTENING_STATISTICS -> {
                                                         ListeningStatisticsScreen(
-                                                            tracks = uiState.tracks,
+                                                            tracks = emptyList(),
                                                             currentUri = compactPlayback.currentItem?.contentUri,
-                                                            hiddenUris = hiddenTrackUris,
+                                                            hiddenUris = emptySet(),
                                                             showDuration = settings.showListeningDuration,
                                                             onShowDurationChange = viewModel::setShowListeningDuration,
                                                             bottomContentPadding = routeBottomPadding,
@@ -2269,11 +1939,11 @@ fun MeloxApp(
                                                                 onSortConfigChange = { config ->
                                                                     viewModel.setPlaylistSortConfig(it.id, config)
                                                                 },
-                                                                libraryTracks = uiState.tracks,
+                                                                libraryTracks = emptyList(),
                                                                 readableContentUris =
                                                                     playlistState.readableContentUris,
                                                                 currentTrackId = currentTrackId,
-                                                                artistGroups = uiState.artists,
+                                                                artistGroups = emptyList(),
                                                                 bottomContentPadding =
                                                                     routeBottomPadding,
                                                                 onBack = navigateBack,
@@ -2294,8 +1964,8 @@ fun MeloxApp(
                                                                 onAddToPlaylist = { track ->
                                                                     openPlaylistPicker(listOf(track))
                                                                 },
-                                                                onGoToAlbum = openTrackAlbum,
-                                                                onGoToArtist = openTrackArtist,
+                                                                onGoToAlbum = { _ -> },
+                                                                onGoToArtist = { _ -> },
                                                                 onExternalEditReturned =
                                                                     viewModel::refreshTrackAfterExternalEdit,
                                                                 showMusicTagEditor = settings.showMusicTagEditor,
@@ -2334,11 +2004,7 @@ fun MeloxApp(
                                                         }
                                                     }
 
-                                                    AppRoute.SCAN_SETTINGS, AppRoute.MUSIC_STATISTICS,
-                                                    AppRoute.BLOCKED_FOLDERS, AppRoute.HIDDEN_SONGS,
-                                                    AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL,
-                                                    AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS, AppRoute.INTERNAL_STORAGE,
-                                                    AppRoute.ROOT, AppRoute.BACKUP -> content(currentRootPadding)
+                                                    else -> content(currentRootPadding)
                                                         }
                                                 }
                                             }
@@ -2377,7 +2043,7 @@ fun MeloxApp(
                             tracks = remember(compactPlayback.currentItem) {
                                 listOfNotNull(compactPlayback.currentItem?.cloudTrackOrNull())
                             },
-                            artistGroups = uiState.artists,
+                            artistGroups = emptyList(),
                             playbackBackgroundStyle =
                                 settings.playbackBackgroundStyle,
                             artworkResource = playbackArtworkResource,
@@ -2432,8 +2098,8 @@ fun MeloxApp(
                             onAddToPlaylist = { track ->
                                 openPlaylistPicker(listOf(track))
                             },
-                            onGoToAlbum = openTrackAlbum,
-                            onGoToArtist = openTrackArtist,
+                            onGoToAlbum = { _ -> },
+                            onGoToArtist = { _ -> },
                             backgroundLayer = fullPlayerBackgroundLayer,
                             contentLayer = fullPlayerContentLayer,
                             frameRecordingGeneration = frameRecordingGeneration,

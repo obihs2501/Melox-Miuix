@@ -3,10 +3,8 @@ package com.milu.music.data.repository
 import kotlin.math.roundToInt
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.PreferencesFileSerializer
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -15,20 +13,9 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.milu.music.data.backup.BackupArchive
-import com.milu.music.data.backup.InvalidBackupException
 import com.milu.music.model.LyricsTranslationLanguage
 import com.milu.music.model.LyricAnimationMode
 import com.milu.music.model.resolveLyricAnimationMode
-import com.milu.music.data.library.AlbumSortConfig
-import com.milu.music.data.library.AlbumSortField
-import com.milu.music.data.library.AlbumGridStyle
-import com.milu.music.data.library.ArtistSortConfig
-import com.milu.music.data.library.ArtistSortField
-import com.milu.music.data.library.FolderSortConfig
-import com.milu.music.data.library.FolderSortField
-import com.milu.music.data.library.MusicSortConfig
-import com.milu.music.data.library.MusicSortField
 import com.milu.music.model.AppSettings
 import com.milu.music.model.TrackTransitionMode
 import com.milu.music.model.TrackTransitionSettings
@@ -46,7 +33,6 @@ import com.milu.music.model.resolveStoredNavigationStyle
 import android.os.Build
 import com.milu.music.model.availableBottomBarStyle
 import com.milu.music.model.BottomBarStyle
-import com.milu.music.model.DefaultHomePage
 import com.milu.music.model.DynamicColorSource
 import com.milu.music.model.CoverShape
 import com.milu.music.model.DynamicFlowStyle
@@ -57,14 +43,9 @@ import com.milu.music.model.PlaybackBackgroundStyle
 import com.milu.music.model.normalizePlaybackSpeed
 import com.milu.music.model.DEFAULT_REPLAY_GAIN_ENABLED
 import com.milu.music.model.ThemeMode
-import java.io.File
 import java.io.IOException
-import java.util.UUID
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -73,14 +54,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import com.milu.music.data.backup.BackupRollbackException
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "melox_settings",
 )
-
-internal fun Flow<AppSettings>.playbackExclusionUpdates(): Flow<Set<String>> =
-    map { it.hiddenTrackUris }.distinctUntilChanged()
 
 /**
  * Persists appearance choices for the whole application.
@@ -90,13 +67,8 @@ internal fun Flow<AppSettings>.playbackExclusionUpdates(): Flow<Set<String>> =
  */
 class SettingsRepository(context: Context) {
     private val dataStore = context.applicationContext.settingsDataStore
-    private val contentResolver = context.applicationContext.contentResolver
     private val customBackgroundRepository = CustomBackgroundRepository(context)
     private val backgroundImageMutex = Mutex()
-    private val playbackExclusionRestoreMutex = Mutex()
-    private val playbackExclusionSnapshot = MutableStateFlow(PlaybackExclusionSnapshot())
-
-    private class PlaybackExclusionSnapshot(val frozenUris: Set<String>? = null)
 
     val settings: Flow<AppSettings> = dataStore.data
         .catch { exception ->
@@ -109,36 +81,10 @@ class SettingsRepository(context: Context) {
         }
         .map(::decodeSettings)
 
-    internal val playbackHiddenTrackUris: Flow<Set<String>> = combine(
-        settings.playbackExclusionUpdates(),
-        playbackExclusionSnapshot,
-    ) { _, _ -> loadPlaybackHiddenTrackUris() }.distinctUntilChanged()
+    internal val playbackHiddenTrackUris: Flow<Set<String>> =
+        settings.map { it.hiddenTrackUris }.distinctUntilChanged()
 
-    internal suspend fun loadPlaybackHiddenTrackUris(): Set<String> {
-        // A DataStore read may span a restore. Retry if the committed view changed.
-        while (true) {
-            val snapshot = playbackExclusionSnapshot.value
-            val uris = snapshot.frozenUris ?: loadSettings().hiddenTrackUris
-            if (snapshot === playbackExclusionSnapshot.value) return uris
-        }
-    }
-
-    internal suspend fun <T> withFrozenPlaybackExclusions(
-        restore: suspend () -> T,
-    ): T = playbackExclusionRestoreMutex.withLock {
-        val previous = playbackExclusionSnapshot.value.frozenUris
-        playbackExclusionSnapshot.value = PlaybackExclusionSnapshot(previous ?: loadSettings().hiddenTrackUris)
-        var rollbackFailed = false
-        try {
-            restore()
-        } catch (failure: BackupRollbackException) {
-            rollbackFailed = true
-            throw failure
-        } finally {
-            // An unresolved journal must not publish uncommitted exclusions in this process.
-            if (!rollbackFailed) playbackExclusionSnapshot.value = PlaybackExclusionSnapshot(previous)
-        }
-    }
+    internal suspend fun loadPlaybackHiddenTrackUris(): Set<String> = loadSettings().hiddenTrackUris
 
     private fun decodeSettings(preferences: Preferences): AppSettings =
         AppSettings(
@@ -274,179 +220,13 @@ class SettingsRepository(context: Context) {
                 }
                 ?: NavigationTransitionStyle.MIUIX,
             hapticFeedbackEnabled = preferences[Keys.TabSwitchHapticsEnabled] ?: false,
-            songListPullToRefresh = preferences[Keys.SongListPullToRefresh] ?: true,
-            refreshLibraryOnStart = preferences[Keys.RefreshLibraryOnStart] ?: false,
-            skipShortAudio = preferences[Keys.SkipShortAudio] ?: false,
-            customFolderUris = preferences[Keys.CustomFolderUris]
-                ?.toList()
-                ?.sorted()
-                ?: emptyList(),
-            blockedFolderPaths = preferences[Keys.BlockedFolderPaths]
-                ?.toList()
-                ?.mapNotNull { it.trim().takeIf(String::isNotEmpty) }
-                ?.distinctBy { it.lowercase() }
-                ?.sorted()
-                ?: emptyList(),
             hiddenTrackUris = preferences[Keys.HiddenTrackUris].orEmpty(),
-            musicSortFieldOrdinal = preferences[Keys.MusicSortField]
-                ?.coerceIn(MusicSortField.entries.indices)
-                ?: MusicSortField.TITLE.ordinal,
-            musicSortDescending = preferences[Keys.MusicSortDescending] ?: false,
-            librarySplitView = preferences[Keys.LibrarySplitView] ?: false,
-            albumSortFieldOrdinal = preferences[Keys.AlbumSortField]
-                ?.coerceIn(AlbumSortField.entries.indices)
-                ?: AlbumSortField.ALBUM.ordinal,
-            albumSortDescending = preferences[Keys.AlbumSortDescending] ?: false,
-            albumGridStyleOrdinal = resolveAlbumGridStyleOrdinal(
-                storedStyleOrdinal = preferences[Keys.AlbumGridStyle],
-                legacyColumns = preferences[Keys.AlbumGridColumns],
-            ),
-            artistSortFieldOrdinal = preferences[Keys.ArtistSortField]
-                ?.coerceIn(ArtistSortField.entries.indices)
-                ?: ArtistSortField.NAME.ordinal,
-            artistSortDescending = preferences[Keys.ArtistSortDescending] ?: false,
-            folderSortFieldOrdinal = preferences[Keys.FolderSortField]
-                ?.coerceIn(FolderSortField.entries.indices)
-                ?: FolderSortField.NAME.ordinal,
-            folderSortDescending = preferences[Keys.FolderSortDescending] ?: false,
-            folderTrackSortConfigs = decodeFolderTrackSortConfigs(
-                preferences[Keys.FolderTrackSortConfigs].orEmpty(),
-            ),
             playlistSortConfigs = decodePlaylistSortConfigs(
                 preferences[Keys.PlaylistSortConfigs].orEmpty(),
             ),
-            defaultHomePage = preferences[Keys.DefaultHomePage]
-                ?.let { storedValue ->
-                    enumValueOrDefault(storedValue, DefaultHomePage.HOME)
-                }
-                ?: DefaultHomePage.HOME,
         )
 
     suspend fun loadSettings(): AppSettings = settings.first()
-
-    internal suspend fun writeBackup(directory: File, portableUri: ((String) -> String)? = null) = backgroundImageMutex.withLock {
-        withContext(Dispatchers.IO) {
-            val preferences = dataStore.data.first().toMutablePreferences()
-            if (portableUri != null && preferences.contains(Keys.HiddenTrackUris)) {
-                preferences[Keys.HiddenTrackUris] = preferences[Keys.HiddenTrackUris].orEmpty().mapTo(HashSet(), portableUri)
-            }
-            val background = preferences[Keys.CustomBackgroundId]?.let(customBackgroundRepository::imageFile)
-            if (background?.isFile == true) {
-                background.copyTo(directory.resolve(BackupArchive.BACKGROUND))
-            } else {
-                preferences.remove(Keys.CustomBackgroundId)
-            }
-            directory.resolve(BackupArchive.SETTINGS).outputStream().use {
-                PreferencesFileSerializer.writeTo(preferences, it)
-            }
-        }
-    }
-
-    internal suspend fun readBackup(directory: File): Preferences {
-        val preferences = directory.resolve(BackupArchive.SETTINGS).inputStream().use { PreferencesFileSerializer.readFrom(it) }
-        if (preferences.asMap().values.any { it is Float && !it.isFinite() }) throw InvalidBackupException()
-        val settings = decodeSettings(preferences)
-        val background = directory.resolve(BackupArchive.BACKGROUND)
-        if (background.isFile != (settings.customBackgroundId != null)) throw InvalidBackupException()
-        if (background.isFile) validateBackupImage(background, CUSTOM_BACKGROUND_MAX_EDGE_PX)
-        return preferences
-    }
-
-    internal fun unavailableFolders(preferences: Preferences): Set<String> {
-        val folders = preferences[Keys.CustomFolderUris].orEmpty()
-        return folders - availableBackupFoldersOnIo(folders)
-    }
-
-    internal suspend fun availableBackupFolders(folders: Set<String>): Set<String> = withContext(Dispatchers.IO) {
-        availableBackupFoldersOnIo(folders)
-    }
-
-    internal fun prepareBackupSettings(
-        preferences: Preferences,
-        current: AppSettings,
-        replacements: Map<String, String>,
-        resolveSong: (String) -> String,
-        restorePlaylists: Boolean,
-        playlistSorts: Set<String>?,
-    ): Preferences = preferences.toMutablePreferences().apply {
-        val folders = preferences[Keys.CustomFolderUris].orEmpty()
-        val requestedFolders = folders.mapTo(HashSet()) { replacements[it] ?: it }
-        val granted = availableBackupFoldersOnIo(requestedFolders)
-        if (folders.isNotEmpty()) {
-            val restored = folders.mapNotNullTo(linkedSetOf()) { folder ->
-                (replacements[folder] ?: folder).takeIf(granted::contains)
-            }
-            // A missing grant must not turn a restricted scan into a whole-device scan.
-            this[Keys.CustomFolderUris] = restored.ifEmpty { current.customFolderUris.toSet() }
-        }
-        this[Keys.HiddenTrackUris] = preferences[Keys.HiddenTrackUris].orEmpty().mapTo(HashSet(), resolveSong)
-        if (!restorePlaylists) this[Keys.PlaylistSortConfigs] = encodePlaylistSortConfigs(current.playlistSortConfigs)
-        else if (playlistSorts != null) this[Keys.PlaylistSortConfigs] = playlistSorts
-    }
-
-    private fun availableBackupFoldersOnIo(folders: Set<String>): Set<String> {
-        if (folders.isEmpty()) return emptySet()
-        val grants = contentResolver.persistedUriPermissions.filter { it.isReadPermission }
-        return grants.asSequence().map { it.uri }.filter { uri ->
-            uri.toString() in folders && runCatching {
-                val document = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
-                contentResolver.query(document, arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)
-                    ?.use { it.moveToFirst() && it.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR } == true
-            }.getOrDefault(false)
-        }.mapTo(HashSet()) { it.toString() }
-    }
-
-    internal suspend fun writePlaylistSortBackup(directory: File, playlistIds: Set<String>) {
-        val configs = loadSettings().playlistSortConfigs.filterKeys(playlistIds::contains)
-        directory.resolve(BackupArchive.PLAYLIST_SORT).writeText(encodePlaylistSortConfigs(configs).joinToString("\n"))
-    }
-
-    internal suspend fun readPlaylistSortBackup(directory: File, playlistIds: Set<String>): Set<String>? {
-        val file = directory.resolve(BackupArchive.PLAYLIST_SORT)
-        val legacySettings = directory.resolve(BackupArchive.SETTINGS)
-        val stored = when {
-            file.isFile -> file.readLines().filter(String::isNotBlank).toSet()
-            legacySettings.isFile -> legacySettings.inputStream().use {
-                PreferencesFileSerializer.readFrom(it)[Keys.PlaylistSortConfigs].orEmpty()
-            }
-            else -> return null
-        }
-        val configs = decodePlaylistSortConfigs(stored)
-        return encodePlaylistSortConfigs(configs.filterKeys(playlistIds::contains))
-    }
-
-    internal suspend fun replacePlaylistSorts(config: Set<String>) {
-        dataStore.edit { it[Keys.PlaylistSortConfigs] = config }
-    }
-
-    internal suspend fun replaceFromBackup(directory: File, preferences: Preferences): AppSettings =
-        backgroundImageMutex.withLock {
-            withContext(Dispatchers.IO) {
-                val restored = preferences.toMutablePreferences()
-                val image = directory.resolve(BackupArchive.BACKGROUND)
-                val id = if (image.isFile) UUID.randomUUID().toString() else null
-                val destination = id?.let(customBackgroundRepository::imageFile)
-                val previous = try {
-                    if (destination != null) {
-                        image.copyTo(destination)
-                        restored[Keys.CustomBackgroundId] = id
-                    } else {
-                        restored.remove(Keys.CustomBackgroundId)
-                    }
-                    var previousId: String? = null
-                    dataStore.updateData { current ->
-                        previousId = current[Keys.CustomBackgroundId]
-                        restored
-                    }
-                    previousId
-                } catch (failure: Exception) {
-                    destination?.delete()
-                    throw failure
-                }
-                previous?.let { customBackgroundRepository.imageFile(it)?.delete() }
-                decodeSettings(restored)
-            }
-        }
 
     suspend fun setCustomBackground(uri: Uri): Boolean = backgroundImageMutex.withLock {
         val id = customBackgroundRepository.importImage(uri) ?: return@withLock false
@@ -827,103 +607,6 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    suspend fun setSongListPullToRefresh(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.SongListPullToRefresh] = enabled
-        }
-    }
-
-    suspend fun setRefreshLibraryOnStart(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.RefreshLibraryOnStart] = enabled
-        }
-    }
-
-    suspend fun setSkipShortAudio(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.SkipShortAudio] = enabled
-        }
-    }
-
-    suspend fun addCustomFolderUri(uri: String) {
-        dataStore.edit { preferences ->
-            preferences[Keys.CustomFolderUris] =
-                preferences[Keys.CustomFolderUris].orEmpty() + uri
-        }
-    }
-
-    suspend fun removeCustomFolderUri(uri: String) {
-        dataStore.edit { preferences ->
-            preferences[Keys.CustomFolderUris] =
-                preferences[Keys.CustomFolderUris].orEmpty() - uri
-        }
-    }
-
-    suspend fun setBlockedFolderPaths(paths: List<String>) {
-        dataStore.edit { preferences ->
-            preferences[Keys.BlockedFolderPaths] = paths.toSet()
-        }
-    }
-
-    suspend fun setHiddenTrackUris(contentUris: Set<String>) {
-        dataStore.edit { preferences ->
-            preferences[Keys.HiddenTrackUris] = contentUris
-        }
-    }
-
-    suspend fun setDefaultHomePage(defaultHomePage: DefaultHomePage) {
-        dataStore.edit { preferences ->
-            preferences[Keys.DefaultHomePage] = defaultHomePage.name
-        }
-    }
-
-    suspend fun setMusicSortConfig(config: MusicSortConfig) {
-        dataStore.edit { preferences ->
-            preferences[Keys.MusicSortField] = config.field.ordinal
-            preferences[Keys.MusicSortDescending] = config.descending
-        }
-    }
-
-    suspend fun setLibrarySplitView(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.LibrarySplitView] = enabled
-        }
-    }
-
-    suspend fun setAlbumSortConfig(config: AlbumSortConfig) {
-        dataStore.edit { preferences ->
-            preferences[Keys.AlbumSortField] = config.field.ordinal
-            preferences[Keys.AlbumSortDescending] = config.descending
-            preferences[Keys.AlbumGridStyle] = config.gridStyle.ordinal
-            preferences[Keys.AlbumGridColumns] = config.gridStyle.columns
-        }
-    }
-
-    suspend fun setArtistSortConfig(config: ArtistSortConfig) {
-        dataStore.edit { preferences ->
-            preferences[Keys.ArtistSortField] = config.field.ordinal
-            preferences[Keys.ArtistSortDescending] = config.descending
-        }
-    }
-
-    suspend fun setFolderSortConfig(config: FolderSortConfig) {
-        dataStore.edit { preferences ->
-            preferences[Keys.FolderSortField] = config.field.ordinal
-            preferences[Keys.FolderSortDescending] = config.descending
-        }
-    }
-
-    suspend fun setFolderTrackSortConfig(folderKey: String, config: MusicSortConfig) {
-        dataStore.edit { preferences ->
-            val configs = decodeFolderTrackSortConfigs(
-                preferences[Keys.FolderTrackSortConfigs].orEmpty(),
-            ).toMutableMap()
-            if (config == MusicSortConfig()) configs.remove(folderKey)
-            else configs[folderKey] = config
-            preferences[Keys.FolderTrackSortConfigs] = encodeFolderTrackSortConfigs(configs)
-        }
-    }
-
     suspend fun setPlaylistSortConfig(playlistId: String, config: PlaylistSortConfig) {
         dataStore.edit { preferences ->
             val configs = decodePlaylistSortConfigs(
@@ -1014,43 +697,10 @@ class SettingsRepository(context: Context) {
         val PredictiveBackEnabled = booleanPreferencesKey("predictive_back_enabled")
         val NavigationTransitionStyle = stringPreferencesKey("navigation_transition_style")
         val TabSwitchHapticsEnabled = booleanPreferencesKey("bottom_bar_switch_haptics_enabled")
-        val SongListPullToRefresh = booleanPreferencesKey("song_list_pull_to_refresh")
-        val RefreshLibraryOnStart = booleanPreferencesKey("refresh_library_on_start")
-        val SkipShortAudio = booleanPreferencesKey("skip_short_audio")
-        val CustomFolderUris = stringSetPreferencesKey("custom_folder_uris")
-        val BlockedFolderPaths = stringSetPreferencesKey("blocked_folder_paths")
         val HiddenTrackUris = stringSetPreferencesKey("hidden_track_uris")
-        val DefaultHomePage = stringPreferencesKey("default_home_page")
-        val MusicSortField = intPreferencesKey("music_sort_field")
-        val MusicSortDescending = booleanPreferencesKey("music_sort_descending")
-        val LibrarySplitView = booleanPreferencesKey("library_split_view")
-        val AlbumSortField = intPreferencesKey("album_sort_field")
-        val AlbumSortDescending = booleanPreferencesKey("album_sort_descending")
-        val AlbumGridStyle = intPreferencesKey("album_grid_style")
-        val AlbumGridColumns = intPreferencesKey("album_grid_columns")
-        val ArtistSortField = intPreferencesKey("artist_sort_field")
-        val ArtistSortDescending = booleanPreferencesKey("artist_sort_descending")
-        val FolderSortField = intPreferencesKey("folder_sort_field")
-        val FolderSortDescending = booleanPreferencesKey("folder_sort_descending")
-        val FolderTrackSortConfigs = stringSetPreferencesKey("folder_track_sort_configs")
         val PlaylistSortConfigs = stringSetPreferencesKey("playlist_sort_configs")
     }
 }
-
-internal fun encodeFolderTrackSortConfigs(configs: Map<String, MusicSortConfig>): Set<String> =
-    configs.mapTo(mutableSetOf()) { (key, config) ->
-        "${config.field.name}|${config.descending}|$key"
-    }
-
-internal fun decodeFolderTrackSortConfigs(stored: Set<String>): Map<String, MusicSortConfig> =
-    stored.mapNotNull { value ->
-        val parts = value.split('|', limit = 3)
-        if (parts.size != 3) return@mapNotNull null
-        val field = MusicSortField.entries.firstOrNull { it.name == parts[0] }
-            ?: return@mapNotNull null
-        val descending = parts[1].toBooleanStrictOrNull() ?: return@mapNotNull null
-        parts[2] to MusicSortConfig(field, descending)
-    }.toMap()
 
 internal fun encodePlaylistSortConfigs(configs: Map<String, PlaylistSortConfig>): Set<String> =
     configs.mapTo(mutableSetOf()) { (id, config) ->
@@ -1070,17 +720,6 @@ internal fun decodePlaylistSortConfigs(stored: Set<String>): Map<String, Playlis
 private inline fun <reified T : Enum<T>> enumValueOrDefault(value: String, default: T): T =
     enumValues<T>().firstOrNull { enumValue -> enumValue.name == value } ?: default
 
-internal fun resolveAlbumGridStyleOrdinal(
-    storedStyleOrdinal: Int?,
-    legacyColumns: Int?,
-): Int = when {
-    storedStyleOrdinal == AlbumGridStyle.TWO_SMALL.ordinal -> AlbumGridStyle.TWO_SMALL.ordinal
-    storedStyleOrdinal == LEGACY_ALBUM_GRID_THREE_ORDINAL -> AlbumGridStyle.THREE.ordinal
-    legacyColumns == AlbumGridStyle.THREE.columns -> AlbumGridStyle.THREE.ordinal
-    legacyColumns == AlbumGridStyle.TWO_SMALL.columns -> AlbumGridStyle.TWO_SMALL.ordinal
-    else -> AlbumGridStyle.THREE.ordinal
-}
-
 internal fun migrateLegacyLyricFontScale(storedScale: Float): Float =
     (storedScale / LEGACY_LYRIC_FONT_BASE_SCALE).coerceIn(
         MIN_LYRIC_FONT_SCALE,
@@ -1091,8 +730,6 @@ internal fun normalizeLyricFontWeight(weight: Int): Int =
     ((weight.coerceIn(MIN_LYRIC_FONT_WEIGHT, MAX_LYRIC_FONT_WEIGHT) +
         LYRICS_FONT_WEIGHT_STEP / 2) / LYRICS_FONT_WEIGHT_STEP) * LYRICS_FONT_WEIGHT_STEP
 
-private const val LIBRARY_TAB_COUNT = 3
-private const val LEGACY_ALBUM_GRID_THREE_ORDINAL = 2
 private const val LEGACY_LYRIC_FONT_BASE_SCALE = 0.8f
 private const val MIN_LYRIC_FONT_SCALE = 0.6666667f
 private const val MAX_LYRIC_FONT_SCALE = 2f

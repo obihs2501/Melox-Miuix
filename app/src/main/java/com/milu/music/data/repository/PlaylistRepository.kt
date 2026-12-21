@@ -2,13 +2,10 @@ package com.milu.music.data.repository
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.AtomicFile
 import android.util.Log
-import com.milu.music.data.backup.BackupArchive
-import com.milu.music.data.backup.InvalidBackupException
 import com.milu.music.data.playlist.PlaylistSnapshotCodec
 import com.milu.music.model.LocalPlaylist
 import java.io.File
@@ -104,77 +101,10 @@ internal class PlaylistRepository(context: Context) {
         }
     }
 
-    suspend fun writeBackup(directory: File, playlists: List<LocalPlaylist>) = coverMutex.withLock {
-        withContext(Dispatchers.IO) {
-            directory.resolve(BackupArchive.PLAYLISTS).outputStream().use { PlaylistSnapshotCodec.write(it, playlists) }
-            for (playlist in playlists) {
-                val file = playlistCoverFile(applicationContext, playlist.id)
-                if (file.isFile) file.copyTo(directory.resolve(BackupArchive.COVERS).resolve(file.name))
-            }
-        }
-    }
-
-    fun readBackup(directory: File): List<LocalPlaylist> {
-        val playlists = directory.resolve(BackupArchive.PLAYLISTS).inputStream().use(PlaylistSnapshotCodec::read)
-        val coverNames = playlists.mapTo(HashSet()) { playlistCoverFile(applicationContext, it.id).name }
-        directory.resolve(BackupArchive.COVERS).listFiles().orEmpty().forEach { file ->
-            if (file.name !in coverNames) throw InvalidBackupException()
-            validateBackupImage(file, PLAYLIST_COVER_MAX_EDGE_PX)
-        }
-        return playlists
-    }
-
-    suspend fun replaceFromBackup(directory: File, playlists: List<LocalPlaylist>) = coverMutex.withLock {
-        withContext(Dispatchers.IO) {
-            val covers = directory.resolve(BackupArchive.COVERS)
-            for (playlist in playlists) {
-                val destination = playlistCoverFile(applicationContext, playlist.id)
-                val source = covers.resolve(destination.name)
-                val target = AtomicFile(destination)
-                if (!source.isFile) {
-                    target.delete()
-                    if (destination.exists()) throw IOException("Could not clear playlist cover")
-                    continue
-                }
-                val output = target.startWrite()
-                try {
-                    source.inputStream().use { it.copyTo(output) }
-                    target.finishWrite(output)
-                } catch (failure: Exception) {
-                    target.failWrite(output)
-                    throw failure
-                }
-            }
-            save(playlists)
-        }
-    }
-
-    suspend fun readableContentUris(contentUris: Collection<String>): Set<String> =
-        withContext(Dispatchers.IO) {
-            contentUris.asSequence()
-                .distinct()
-                .filterTo(mutableSetOf()) { contentUri ->
-                    runCatching {
-                        applicationContext.contentResolver
-                            .openFileDescriptor(Uri.parse(contentUri), "r")
-                            ?.use { true }
-                            ?: false
-                    }.getOrDefault(false)
-                }
-        }
-
     private companion object {
         const val TAG = "PlaylistRepository"
         const val FILE_NAME = "local_playlists.bin"
         const val MAX_SNAPSHOT_BYTES = 64L * 1024L * 1024L
-    }
-}
-
-internal fun validateBackupImage(file: File, maxEdge: Int) {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outMimeType != "image/png" || bounds.outWidth !in 1..maxEdge || bounds.outHeight !in 1..maxEdge) {
-        throw InvalidBackupException()
     }
 }
 
