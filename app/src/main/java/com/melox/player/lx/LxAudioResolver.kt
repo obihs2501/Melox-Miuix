@@ -2,6 +2,7 @@ package com.melox.player.lx
 
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import com.melox.cloud.api.AudioQuality
 import com.melox.cloud.api.CloudAudioError
 import com.melox.cloud.api.CloudAudioResolver
@@ -26,23 +27,44 @@ internal class LxAudioResolver(
     override suspend fun resolve(trackId: Long, quality: AudioQuality, autoSwitch: Boolean): CloudAudioResult {
         if (trackId <= 0L) return CloudAudioResult.Failure(CloudAudioError.NoMatch)
         val entries = store.enabledSources()
-        if (entries.isEmpty()) return CloudAudioResult.Failure(CloudAudioError.NoMatch)
-        val musicInfo = buildMusicInfo(trackId, trackDetail(trackId))
+        if (entries.isEmpty()) {
+            Log.i(TAG, "LX resolve skipped for $trackId: no enabled sources")
+            return CloudAudioResult.Failure(CloudAudioError.NoMatch)
+        }
+        val detail = trackDetail(trackId)
+        if (detail == null) Log.w(TAG, "LX resolve for $trackId has no track metadata")
+        val musicInfo = buildMusicInfo(trackId, detail)
         val candidates = qualityCandidates(quality)
+        Log.i(TAG, "LX resolve track=$trackId quality=$quality sources=${entries.size} candidates=$candidates")
         val deadline = SystemClock.elapsedRealtime() + TOTAL_RESOLVE_TIMEOUT_MS
         for (entry in entries) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= MIN_ATTEMPT_MS) break
             val info = withTimeoutOrNull(remaining) {
                 engine.loadScript(entry.id, entry.name, entry.code)
-            } ?: continue
-            val capability = info.sources[LX_SOURCE_WY] ?: continue
-            if (capability.actions.isNotEmpty() && capability.actions.none { it == "musicUrl" }) continue
+            }
+            if (info == null) {
+                Log.w(TAG, "LX resolve: script ${entry.name} unavailable or timed out")
+                continue
+            }
+            val capability = info.sources[LX_SOURCE_WY]
+            if (capability == null) {
+                Log.w(TAG, "LX resolve: script ${entry.name} has no wy source (${info.sources.keys})")
+                continue
+            }
+            if (capability.actions.isNotEmpty() && capability.actions.none { it == "musicUrl" }) {
+                Log.w(TAG, "LX resolve: script ${entry.name} has no musicUrl action (${capability.actions})")
+                continue
+            }
             val declared = capability.qualitys.map { it.lowercase() }
             val type = if (declared.isEmpty()) {
                 candidates.first()
             } else {
-                candidates.firstOrNull { it in declared } ?: continue
+                candidates.firstOrNull { it in declared }
+            }
+            if (type == null) {
+                Log.w(TAG, "LX resolve: script ${entry.name} lacks qualities $declared for $candidates")
+                continue
             }
             val timeout = minOf(deadline - SystemClock.elapsedRealtime(), SCRIPT_REQUEST_TIMEOUT_MS)
             if (timeout <= MIN_ATTEMPT_MS) break
@@ -51,9 +73,14 @@ internal class LxAudioResolver(
                 .orEmpty()
             if (!url.startsWith("http://", ignoreCase = true) &&
                 !url.startsWith("https://", ignoreCase = true)
-            ) continue
+            ) {
+                Log.w(TAG, "LX resolve: script ${entry.name} returned no usable url")
+                continue
+            }
+            Log.i(TAG, "LX resolve ok: track=$trackId via ${entry.name} type=$type")
             return CloudAudioResult.Stream(url, mapResultQuality(type, quality), headersFor(url))
         }
+        Log.w(TAG, "LX resolve failed for $trackId")
         return CloudAudioResult.Failure(CloudAudioError.NoMatch)
     }
 
@@ -61,7 +88,8 @@ internal class LxAudioResolver(
         detailCache[trackId]?.let { return it }
         val detail = try {
             music().trackDetails(trackId)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.w(TAG, "LX track detail failed for $trackId: ${error.javaClass.simpleName}")
             null
         } ?: return null
         if (detailCache.size >= DETAIL_CACHE_LIMIT) detailCache.clear()
@@ -128,10 +156,11 @@ internal class LxAudioResolver(
     }
 
     private companion object {
+        const val TAG = "MeloxLx"
         const val LX_SOURCE_WY = "wy"
         const val DETAIL_CACHE_LIMIT = 256
         const val MIN_ATTEMPT_MS = 800L
-        const val SCRIPT_REQUEST_TIMEOUT_MS = 40_000L
-        const val TOTAL_RESOLVE_TIMEOUT_MS = 60_000L
+        const val SCRIPT_REQUEST_TIMEOUT_MS = 50_000L
+        const val TOTAL_RESOLVE_TIMEOUT_MS = 65_000L
     }
 }

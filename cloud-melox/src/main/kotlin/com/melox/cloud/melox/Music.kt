@@ -206,7 +206,25 @@ internal class Music(
                 )
             }
         }
-        val response = api.call(path, params, revision)
+        val response = try {
+            api.call(path, params, revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            // /api/playlist/list is risk-controlled on some networks; the high-quality
+            // endpoint accepts the same category and is not gated.
+            if (error.error == CloudError.StaleSession || cat in FIXED_EXPLORE_CATEGORIES) throw error
+            api.call(
+                "/api/playlist/highquality/list",
+                linkedMapOf(
+                    "cat" to cat,
+                    "limit" to capped.toString(),
+                    "lasttime" to "0",
+                    "total" to "true",
+                ),
+                revision,
+            )
+        }
         val rows = when (cat) {
             "推荐歌单" -> response.optJSONArray("result")
             "排行榜" -> response.optJSONArray("list")
@@ -243,7 +261,7 @@ internal class Music(
         val revision = auth.state.value.revision
         // The public web search route caps a page at 20 even when a larger limit is sent.
         val pageSize = minOf(limit, SEARCH_PAGE_CAP)
-        val page = try {
+        val web = try {
             webSearch(keyword, offset, pageSize, revision)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -252,7 +270,19 @@ internal class Music(
             null
         } catch (_: JSONException) {
             null
-        } ?: mobileSearch(keyword, offset, pageSize, revision)
+        }
+        val page = web ?: (
+            try {
+                mobileSearch(keyword, offset, pageSize, revision)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: CloudException) {
+                if (error.error == CloudError.StaleSession) throw error
+                null
+            } catch (_: JSONException) {
+                null
+            }
+            ) ?: legacySearch(keyword, offset, pageSize, revision)
 
         // Artwork is resolved separately for visible rows, never on the search critical path.
         return page
@@ -362,15 +392,20 @@ internal class Music(
     override suspend fun similarSongs(songId: Long, limit: Int): List<CloudTrack> {
         if (songId <= 0L || limit <= 0) throw CloudException(CloudError.InvalidInput)
         val capped = limit.coerceAtMost(SIMILAR_SONG_LIMIT)
-        val response = api.call(
-            "/api/v1/discovery/simiSong",
-            linkedMapOf(
-                "songid" to songId.toString(),
-                "limit" to capped.toString(),
-                "offset" to "0",
-            ),
-            auth.state.value.revision,
+        val revision = auth.state.value.revision
+        val params = linkedMapOf(
+            "songid" to songId.toString(),
+            "limit" to capped.toString(),
+            "offset" to "0",
         )
+        val response = try {
+            api.call("/api/v1/discovery/simiSong", params, revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            if (error.error == CloudError.StaleSession) throw error
+            api.call("/api/discovery/simiSong", params, revision)
+        }
         val rows = response.optJSONArray("songs") ?: throw CloudException(CloudError.InvalidResponse)
         return parseTracks(rows).distinctBy(CloudTrack::id).take(capped)
     }
@@ -481,19 +516,44 @@ internal class Music(
         offset: Int,
         pageSize: Int,
     ): JSONObject {
-        val response = api.call(
-            "/api/cloudsearch/pc",
+        val revision = auth.state.value.revision
+        val modern = try {
+            val response = api.call(
+                "/api/cloudsearch/pc",
+                linkedMapOf(
+                    "s" to keyword,
+                    "type" to type.toString(),
+                    "limit" to pageSize.toString(),
+                    "offset" to offset.toString(),
+                    "total" to "true",
+                ),
+                revision,
+            )
+            if (response.optInt("code", 200) != 200) throw CloudException(CloudError.InvalidResponse)
+            response.optJSONObject("result") ?: throw CloudException(CloudError.InvalidResponse)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            if (error.error == CloudError.StaleSession) throw error
+            null
+        } catch (_: JSONException) {
+            null
+        }
+        if (modern != null) return modern
+        // /api/v1/search/get is the legacy route. It is not risk-controlled and still
+        // returns songs (1), artists (100), playlists (1000) and MVs (1004).
+        val legacy = api.call(
+            "/api/v1/search/get",
             linkedMapOf(
                 "s" to keyword,
                 "type" to type.toString(),
                 "limit" to pageSize.toString(),
                 "offset" to offset.toString(),
-                "total" to "true",
             ),
-            auth.state.value.revision,
+            revision,
         )
-        if (response.optInt("code", 200) != 200) throw CloudException(CloudError.InvalidResponse)
-        return response.optJSONObject("result") ?: throw CloudException(CloudError.InvalidResponse)
+        if (legacy.optInt("code", 200) != 200) throw CloudException(CloudError.InvalidResponse)
+        return legacy.optJSONObject("result") ?: throw CloudException(CloudError.InvalidResponse)
     }
 
     private fun parsePlaylistSummaries(rows: JSONArray?): List<CloudPlaylist> {
@@ -571,16 +631,24 @@ internal class Music(
     override suspend fun playlist(id: Long, offset: Int, limit: Int): CloudPage<CloudTrack> {
         if (id <= 0L || offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
         val revision = auth.state.value.revision
-        val response = api.call(
-            "/api/v6/playlist/detail",
-            linkedMapOf(
-                "id" to id.toString(),
-                "n" to "1000",
-                "s" to "8",
-            ),
-            revision,
-        )
-        val playlist = response.optJSONObject("playlist")
+        val response = try {
+            api.call(
+                "/api/v6/playlist/detail",
+                linkedMapOf(
+                    "id" to id.toString(),
+                    "n" to "1000",
+                    "s" to "8",
+                ),
+                revision,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            if (error.error == CloudError.StaleSession) throw error
+            // Legacy route: returns the full track objects under "result" and is not risk-controlled.
+            api.call("/api/playlist/detail", linkedMapOf("id" to id.toString()), revision)
+        }
+        val playlist = response.optJSONObject("playlist") ?: response.optJSONObject("result")
             ?: throw CloudException(CloudError.InvalidResponse)
         val embeddedRows = playlist.optJSONArray("tracks")
         val embedded = LinkedHashMap<Long, CloudTrack>()
@@ -752,6 +820,36 @@ internal class Music(
         return CloudPage(tracks, next)
     }
 
+    private suspend fun legacySearch(
+        keyword: String,
+        offset: Int,
+        pageSize: Int,
+        revision: Long,
+    ): CloudPage<CloudTrack> {
+        val response = api.call(
+            "/api/v1/search/get",
+            linkedMapOf(
+                "s" to keyword,
+                "type" to "1",
+                "limit" to pageSize.toString(),
+                "offset" to offset.toString(),
+            ),
+            revision,
+        )
+        if (response.optInt("code", 200) != 200) throw CloudException(CloudError.InvalidResponse)
+        val result = response.optJSONObject("result") ?: throw CloudException(CloudError.InvalidResponse)
+        val total = result.optLong("songCount", -1L).takeIf { it >= 0L }
+        val rows = result.optJSONArray("songs")
+        if (rows == null && total != 0L) throw CloudException(CloudError.InvalidResponse)
+        val tracks = parseTracks(rows).distinctBy(CloudTrack::id)
+        val end = offset.toLong() + pageSize
+        val hasMore = tracks.isNotEmpty() && (
+            total?.let { end < it } ?: result.optBoolean("hasMore", tracks.size >= pageSize)
+            )
+        val next = if (hasMore) nextOffset(offset, pageSize) else null
+        return CloudPage(tracks, next)
+    }
+
     private suspend fun mobileSearch(
         keyword: String,
         offset: Int,
@@ -798,12 +896,21 @@ internal class Music(
         val descriptors = JSONArray().apply {
             ids.forEach { put(JSONObject().put("id", it)) }
         }
-        val response = api.call(
-            "/api/v3/song/detail",
-            linkedMapOf("c" to descriptors.toString()),
-            revision,
-        )
-        val songs = response.optJSONArray("songs") ?: JSONArray()
+        val songs = try {
+            val response = api.call(
+                "/api/v3/song/detail",
+                linkedMapOf("c" to descriptors.toString()),
+                revision,
+            )
+            response.optJSONArray("songs") ?: JSONArray()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            if (error.error == CloudError.StaleSession) throw error
+            legacySongDetails(ids, revision)
+        } catch (_: JSONException) {
+            legacySongDetails(ids, revision)
+        }
         if (isTruncatedSongDetailResponse(requested = ids.size, returned = songs.length())) {
             val midpoint = ids.size / 2
             return songDetails(ids.take(midpoint), revision) +
@@ -814,6 +921,18 @@ internal class Music(
                 parseTrack(songs.optJSONObject(index))?.let(::add)
             }
         }
+    }
+
+    private suspend fun legacySongDetails(ids: List<Long>, revision: Long): JSONArray {
+        val response = api.call(
+            "/api/song/detail",
+            linkedMapOf(
+                "id" to ids.first().toString(),
+                "ids" to JSONArray(ids).toString(),
+            ),
+            revision,
+        )
+        return response.optJSONArray("songs") ?: JSONArray()
     }
 
     private fun parseTracks(values: JSONArray?): List<CloudTrack> {
@@ -886,6 +1005,7 @@ internal class Music(
         const val SONG_DETAIL_PAGE_SIZE = 100
         const val SONG_DETAIL_RESPONSE_CAP = 100
         const val LIKED_IDS_MAX_PAGES = 200
+        val FIXED_EXPLORE_CATEGORIES = setOf("推荐歌单", "排行榜", "精品歌单")
 
         fun isTruncatedSongDetailResponse(
             requested: Int,

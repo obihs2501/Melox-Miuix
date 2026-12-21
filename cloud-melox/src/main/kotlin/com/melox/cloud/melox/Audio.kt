@@ -36,9 +36,14 @@ internal class Audio(
             })
         }
         if (sessions.state.value.revision != revision) return Failure(NoMatch)
-        if (!autoSwitch || backup == null || primary != Failure(NoCopyrightOrVip)) return primary
+        if (!autoSwitch || backup == null || primary !is Failure) return primary
+        // Keep sign-in and connectivity errors: the backup script uses the same network.
+        if (primary.error == LoginExpired || primary.error == NetworkError) return primary
+        // Any other official failure (copyright/VIP, risk control, missing match) may still
+        // be resolvable by an imported LX Music source.
         val other = backup.resolve(trackId, quality, false)
-        return if (sessions.state.value.revision == revision) other else Failure(NoMatch)
+        if (sessions.state.value.revision != revision) return Failure(NoMatch)
+        return if (other is Stream) other else primary
     }
 
     private suspend fun official(id: Long, quality: AudioQuality, revision: Long): CloudAudioResult {

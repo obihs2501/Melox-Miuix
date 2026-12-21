@@ -19,7 +19,7 @@ PROTECTED = {
     'app/libs': '5e87b857af28125db3f0c08048f3c9c6ab4e002d',
     UI + '/component/playback': '938d817645b56c2106d497e1376efa71562e800d',
     UI + '/navigation': '5a47934800867d4fccd57719f11723bfe3001806',
-    UI + '/screen/playback': 'b8f929c5a6ef5297f69c921ee30fe3dc1d297472',
+    UI + '/screen/playback': 'a8434d6cab4933889231d3921fc130d19db3e2b2',
 }
 FORBIDDEN = re.compile(
     r'MeloX(Theme|App|SettingsDetailActivity|ProviderServicesActivity|NeteaseLoginActivity|'

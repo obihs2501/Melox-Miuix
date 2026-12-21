@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -107,7 +109,8 @@ internal fun PlayerDetails(
     onSeek: (Long) -> Unit,
     onPreviewPositionChange: (Long?) -> Unit,
     onCyclePlaybackMode: () -> Unit,
-    onOpenAudioSettings: () -> Unit,
+    onOpenQualitySettings: () -> Unit,
+    qualityLabel: String,
     onOpenSleepTimer: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenTrackActions: () -> Unit,
@@ -228,14 +231,17 @@ internal fun PlayerDetails(
                     )
                 }
                 PlayerFunctionButton(
-                    onClick = onOpenAudioSettings,
+                    onClick = onOpenQualitySettings,
                     enabled = !immersiveMode,
                 ) {
-                    Icon(
-                        imageVector = MiuixIcons.Symbol.Audio.toImageVector(),
-                        contentDescription = stringResource(R.string.playback_audio_settings),
-                        modifier = Modifier.size(28.dp),
-                        tint = secondaryControlColor,
+                    Text(
+                        text = qualityLabel,
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Medium,
+                        color = secondaryControlColor,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 PlayerIconButton(

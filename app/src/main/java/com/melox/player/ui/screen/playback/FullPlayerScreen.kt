@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
+import com.melox.player.cloud.CloudPlaybackPreferences
 import com.melox.player.model.LyricsTranslationLanguage
 import com.melox.player.model.LyricAnimationMode
 import com.melox.player.R
@@ -293,6 +294,9 @@ internal fun FullPlayerScreen(
         currentTrack?.let(queueItem::withTrackMetadata) ?: queueItem
     }
     val context = LocalContext.current
+    val qualityPreferences = remember(context) { CloudPlaybackPreferences(context) }
+    var selectedQuality by remember { mutableStateOf(qualityPreferences.quality) }
+    val qualityLabel = stringResource(selectedQuality.shortLabelRes())
     val density = LocalDensity.current
     val artworkBlend = artworkState.toArtworkBlend()
     val songLyricPalette = if (immersiveBackdrops != null && item != null) {
@@ -452,6 +456,7 @@ internal fun FullPlayerScreen(
     var showTrackActions by remember { mutableStateOf(false) }
     var showLyricsSettings by remember { mutableStateOf(false) }
     var showAudioSettings by remember { mutableStateOf(false) }
+    var showQualitySettings by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
     var showTranslationSettings by remember { mutableStateOf(false) }
     var showTimerInterruption by remember { mutableStateOf(false) }
@@ -985,7 +990,8 @@ internal fun FullPlayerScreen(
                                         onSeek = onSeekFromPlayer,
                                         onPreviewPositionChange = onPreviewSeekFromPlayer,
                                         onCyclePlaybackMode = onCyclePlaybackMode,
-                                        onOpenAudioSettings = { showAudioSettings = true },
+                                        onOpenQualitySettings = { showQualitySettings = true },
+                                        qualityLabel = qualityLabel,
                                         onOpenSleepTimer = { showSleepTimer = true },
                                         onOpenQueue = onOpenQueue,
                                         onOpenTrackActions = {
@@ -1255,7 +1261,8 @@ internal fun FullPlayerScreen(
                                             onSeek = onSeekFromPlayer,
                                             onPreviewPositionChange = onPreviewSeekFromPlayer,
                                             onCyclePlaybackMode = onCyclePlaybackMode,
-                                            onOpenAudioSettings = { showAudioSettings = true },
+                                            onOpenQualitySettings = { showQualitySettings = true },
+                                            qualityLabel = qualityLabel,
                                             onOpenSleepTimer = { showSleepTimer = true },
                                             onOpenQueue = onOpenQueue,
                                             onOpenTrackActions = {
@@ -1473,7 +1480,8 @@ internal fun FullPlayerScreen(
                                         onSeek = onSeekFromPlayer,
                                         onPreviewPositionChange = onPreviewSeekFromPlayer,
                                         onCyclePlaybackMode = onCyclePlaybackMode,
-                                        onOpenAudioSettings = { showAudioSettings = true },
+                                        onOpenQualitySettings = { showQualitySettings = true },
+                                        qualityLabel = qualityLabel,
                                         onOpenSleepTimer = { showSleepTimer = true },
                                         onOpenQueue = onOpenQueue,
                                         onOpenTrackActions = {
@@ -1551,6 +1559,7 @@ internal fun FullPlayerScreen(
                     onDismiss = { showTrackActions = false },
                     onAddToQueue = onAddToQueue,
                     onAddToPlaylist = onAddToPlaylist,
+                    onOpenAudioSettings = { showAudioSettings = true },
                     onGoToAlbum = onGoToAlbum,
                     artistGroups = artistGroups,
                     onGoToArtist = onGoToArtist,
@@ -1663,6 +1672,15 @@ internal fun FullPlayerScreen(
                     trackTransitionPreferences = trackTransitionPreferences,
                     onDismiss = { showAudioSettings = false },
                     onPlaybackSpeedChange = onPlaybackSpeedChange,
+                )
+                QualitySettingsSheet(
+                    show = showQualitySettings,
+                    selected = selectedQuality,
+                    onSelect = { quality ->
+                        selectedQuality = quality
+                        qualityPreferences.quality = quality
+                    },
+                    onDismiss = { showQualitySettings = false },
                 )
                 OverlayDialog(
                     show = showTimerInterruption,

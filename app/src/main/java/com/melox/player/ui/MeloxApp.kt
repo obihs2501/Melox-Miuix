@@ -1100,8 +1100,12 @@ fun MeloxApp(
                 },
             ) {
             // Each page owns its top bar so the title moves with the Pager, like the Miuix demo.
-            val rootPageNestedScroll = if (requestedBottomBarStyle == BottomBarStyle.GLASS && !landscape) {
+            val rootPageNestedScroll = if ((requestedBottomBarStyle == BottomBarStyle.GLASS && !landscape) ||
+                playerPagerState.selectedPage == HOME_TAB_INDEX
+            ) {
                 // Let the root scrollable settle edge drags handed off by its preview rows.
+                // Home owns several horizontal rows/pagers, so their edge drags must never
+                // be handed off to the root pager and switch tabs.
                 remember { object : NestedScrollConnection { } }
             } else {
                 PagerDefaults.pageNestedScrollConnection(pagerState, Orientation.Horizontal)

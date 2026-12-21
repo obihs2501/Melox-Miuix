@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.melox.cloud.api.CloudAuthRepository
+import com.melox.cloud.api.CloudError
 import com.melox.cloud.api.CloudException
 import com.melox.player.R
 import kotlinx.coroutines.launch
@@ -58,6 +59,7 @@ internal fun CloudWebScreen(auth: CloudAuthRepository, back: WebBackState, botto
     var progress by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     var rejected by remember { mutableStateOf(false) }
+    var verificationRequired by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val cookies = remember { CookieManager.getInstance() }
     val close by rememberUpdatedState(onBack)
@@ -158,8 +160,11 @@ internal fun CloudWebScreen(auth: CloudAuthRepository, back: WebBackState, botto
                     },
                 )
                 if (failed || rejected) {
-                    Text(text = stringResource(if (failed) R.string.cloud_web_load_error else R.string.cloud_web_error),
-                        modifier = Modifier.padding(vertical = 8.dp))
+                    Text(text = stringResource(when {
+                        failed -> R.string.cloud_web_load_error
+                        verificationRequired -> R.string.cloud_web_error_verification
+                        else -> R.string.cloud_web_error
+                    }), modifier = Modifier.padding(vertical = 8.dp))
                 }
                 Button(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !busy, onClick = {
                     if (failed) {
@@ -168,12 +173,14 @@ internal fun CloudWebScreen(auth: CloudAuthRepository, back: WebBackState, botto
                     } else if (!busy) {
                         busy = true
                         rejected = false
+                        verificationRequired = false
                         scope.launch {
                             try {
                                 auth.authorizeWeb(cookies.getCookie(ORIGIN).orEmpty())
                                 close()
-                            } catch (_: CloudException) {
+                            } catch (e: CloudException) {
                                 rejected = true
+                                verificationRequired = e.error == CloudError.VerificationRequired
                             } finally { busy = false }
                         }
                     }

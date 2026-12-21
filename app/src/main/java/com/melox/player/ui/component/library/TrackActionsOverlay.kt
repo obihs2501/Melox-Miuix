@@ -75,6 +75,7 @@ fun TrackActionsOverlay(
     onDismiss: () -> Unit,
     onAddToQueue: (List<MusicTrack>, QueueInsertion, () -> Unit) -> Unit,
     onAddToPlaylist: (MusicTrack) -> Unit,
+    onOpenAudioSettings: (() -> Unit)? = null,
     onGoToAlbum: ((MusicTrack) -> Unit)? = null,
     artistGroups: List<ArtistGroup> = emptyList(),
     onGoToArtist: ((ArtistGroup) -> Unit)? = null,
@@ -87,7 +88,13 @@ fun TrackActionsOverlay(
 ) {
     val context = LocalContext.current
     if (track?.contentUri?.cloudSongId() != null) {
-        com.melox.player.ui.screen.playlist.CloudTrackActionsOverlay(track, onDismiss, onAddToQueue, onAddToPlaylist)
+        com.melox.player.ui.screen.playlist.CloudTrackActionsOverlay(
+            track,
+            onDismiss,
+            onAddToQueue,
+            onAddToPlaylist,
+            onOpenAudioSettings,
+        )
         return
     }
     val mutations = LocalTrackMutationActions.current
@@ -400,6 +407,16 @@ fun TrackActionsOverlay(
                             }
                         },
                     )
+                    onOpenAudioSettings?.let { openAudioSettings ->
+                        TrackAction(
+                            icon = MiuixIcons.Symbol.Tune.toImageVector(),
+                            text = stringResource(R.string.playback_audio_settings),
+                            onClick = {
+                                onDismiss()
+                                openAudioSettings()
+                            },
+                        )
+                    }
                     TrackAction(
                         icon = MiuixIcons.Symbol.Info.toImageVector(),
                         text = stringResource(R.string.music_song_info),

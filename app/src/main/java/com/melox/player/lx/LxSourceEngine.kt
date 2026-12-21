@@ -79,7 +79,7 @@ internal class LxSourceEngine(private val context: Context) {
         @JavascriptInterface
         fun log(id: String, level: String, message: String) {
             if (message.length > 400) return
-            Log.d(TAG, "[$id][$level] $message")
+            Log.i(TAG, "[$id][$level] $message")
         }
 
         @JavascriptInterface
@@ -130,9 +130,12 @@ internal class LxSourceEngine(private val context: Context) {
             runCatching { runtime.loadDeferred.await() }.getOrNull()
         }
         if (loaded == null) {
+            Log.w(TAG, "LX source $id did not report inited within ${SCRIPT_INIT_TIMEOUT_MS}ms")
             withContext(Dispatchers.Main) {
                 if (runtimes[id] === runtime) runtimes.remove(id)
             }
+        } else {
+            Log.i(TAG, "LX source $id loaded: ${loaded.sources.keys.joinToString(",")}")
         }
         return loaded
     }
@@ -157,17 +160,38 @@ internal class LxSourceEngine(private val context: Context) {
                 "${JSONObject.quote(scriptId)}, $requestId, ${JSONObject.quote(payload)});"
             view.evaluateJavascript(call, null)
         }
+        Log.i(TAG, "LX request start: source=$source quality=$quality timeout=${timeoutMs}ms info=${musicInfoJson.take(200)}")
         return try {
             val result = withTimeoutOrNull(timeoutMs) { deferred.await() }
+            if (result == null) {
+                Log.w(TAG, "LX request timed out after ${timeoutMs}ms (source=$source quality=$quality)")
+            } else if (result.first) {
+                Log.i(TAG, "LX request ok: source=$source quality=$quality url=${logSafeUrl(result.second)}")
+            } else {
+                Log.w(TAG, "LX request failed: source=$source quality=$quality error=${result.second.take(300)}")
+            }
             result?.takeIf { it.first }?.second
         } finally {
             pendingUrlRequests.remove(requestId)
         }
     }
 
+    private fun logSafeUrl(url: String): String = runCatching {
+        val parsed = URL(url)
+        "${parsed.protocol}://${parsed.host}${parsed.path.take(80)}"
+    }.getOrDefault(url.take(120))
+
     private fun handleInited(id: String, payloadJson: String) {
         val runtime = runtimes[id] ?: return
         val info = runCatching { parseInited(payloadJson) }.getOrNull()
+        if (info == null) {
+            Log.w(TAG, "LX source $id inited payload rejected: ${payloadJson.take(300)}")
+        } else {
+            val meta = runCatching { JSONObject(payloadJson).optJSONObject("meta") }.getOrNull()
+            if (meta != null) {
+                Log.i(TAG, "LX source $id meta: ${meta.toString().take(500)}")
+            }
+        }
         if (!runtime.loadDeferred.isCompleted) runtime.loadDeferred.complete(info)
         if (info == null) runtimes.remove(id)
     }
@@ -355,8 +379,12 @@ internal class LxSourceEngine(private val context: Context) {
             }
         } catch (failure: Throwable) {
             error = failure.message ?: failure.javaClass.simpleName
+            Log.w(TAG, "LX http error: ${rawUrl.take(160)} -> $error")
         } finally {
             runCatching { connection?.disconnect() }
+        }
+        if (status != 0 && (status < 200 || status >= 400)) {
+            Log.i(TAG, "LX http status $status: ${rawUrl.take(160)}")
         }
         val js = buildString {
             append("window.__lxHttpCallback && window.__lxHttpCallback(")

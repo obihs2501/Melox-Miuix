@@ -390,6 +390,7 @@ private fun QrOverlay(content: @Composable () -> Unit) {
 
 private fun cloudQrErrorMessage(error: CloudError?): Int = when (error) {
     CloudError.NetworkError -> R.string.cloud_qr_error_network
+    CloudError.VerificationRequired -> R.string.cloud_qr_error_verification
     CloudError.RateLimited -> R.string.cloud_qr_error_rate_limited
     CloudError.Unavailable -> R.string.cloud_qr_error_unavailable
     CloudError.LoginExpired, CloudError.StaleSession -> R.string.cloud_qr_error_session

@@ -21,6 +21,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
 internal fun interface NeteaseApi {
     suspend fun call(path: String, params: Map<String, String>, revision: Long): JSONObject
 }
@@ -42,6 +46,8 @@ internal fun JSONObject.checked(): JSONObject {
     val error = when (optInt("code", -1)) {
         200 -> return this
         301, 401, 302 -> CloudError.LoginExpired
+        // -462 is NetEase risk control asking for an interactive captcha (verifyUrl).
+        -462 -> CloudError.VerificationRequired
         400, 502, 503, 504 -> CloudError.VerificationFailed
         405, 415, 429, 509 -> CloudError.RateLimited
         403, 404, 451 -> CloudError.Unavailable
@@ -92,6 +98,8 @@ internal class WebTransport : Transport {
             val payload = JSONObject(params).put("csrf_token", sessionFields(cookie)["__csrf"].orEmpty())
             val request = Request.Builder().url("https://music.163.com/weapi/" + path.removePrefix("/api/"))
                 .header("Referer", "https://music.163.com/")
+                .header("User-Agent", DESKTOP_USER_AGENT)
+                .header("Accept", "*/*")
                 .apply { if (cookie.isNotEmpty()) header("Cookie", cookie.normalized()) }
                 .post(envelope(payload)).build()
             client.newCall(request).execute().use { response ->

@@ -1,42 +1,59 @@
 package com.melox.player.ui.screen.playlist
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import com.melox.player.MeloxApplication
+import com.melox.player.R
 import com.melox.player.cloud.cloudSongId
+import com.melox.player.model.MusicTrack
+import com.melox.player.model.QueueInsertion
+import com.melox.player.ui.component.Icon
+import com.melox.player.ui.component.OverlayBottomSheet
 import com.melox.player.ui.component.OverlayDialog
+import com.melox.player.ui.component.OverlayDropdownMenu
+import com.melox.player.ui.component.library.MusicTrackSummary
+import com.melox.player.ui.component.library.queueInsertionMenuItems
+import com.melox.player.ui.component.overScrollVertical
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import com.melox.player.R
-import com.melox.player.model.MusicTrack
-import com.melox.player.model.QueueInsertion
-import com.melox.player.ui.component.OverlayBottomSheet
-import com.melox.player.ui.component.OverlayDropdownMenu
-import com.melox.player.ui.component.PageCard
-import com.melox.player.ui.component.library.queueInsertionMenuItems
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.glass.GlassCard as Card
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.*
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val CloudActionIconSize = 24.dp
+private val CloudActionSummaryArtworkSize = 56.dp
+private val CloudActionSummaryArtworkCornerRadius = 8.dp
 
 @Composable
 internal fun CloudTrackActionsOverlay(
@@ -44,6 +61,7 @@ internal fun CloudTrackActionsOverlay(
     onDismiss: () -> Unit,
     onAddToQueue: (List<MusicTrack>, QueueInsertion, () -> Unit) -> Unit,
     onAddToPlaylist: (MusicTrack) -> Unit,
+    onOpenAudioSettings: (() -> Unit)? = null,
 ) {
     var retainedTrack by remember { mutableStateOf<MusicTrack?>(null) }
     LaunchedEffect(track) {
@@ -58,6 +76,10 @@ internal fun CloudTrackActionsOverlay(
         .collectAsStateWithLifecycle(initialValue = likes.liked(id))
     var info by remember(id) { mutableStateOf(false) }
     val scope = androidx.compose.runtime.key(id) { rememberCoroutineScope() }
+    val navigationBarBottomPadding = WindowInsets.navigationBars
+        .asPaddingValues()
+        .calculateBottomPadding()
+    val actionsScrollState = rememberScrollState()
     fun openDetails(album: Boolean) {
         scope.launch {
             try {
@@ -86,72 +108,161 @@ internal fun CloudTrackActionsOverlay(
     }
     OverlayBottomSheet(
         show = track != null,
-        title = displayedTrack?.title ?: stringResource(R.string.music_unknown_title),
         enableWindowDim = true,
+        progressiveBlur = true,
+        scrollOffset = { actionsScrollState.value.toFloat() },
+        headerBottomContent = {
+            displayedTrack?.let { selected ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                ) {
+                    MusicTrackSummary(
+                        track = selected,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, top = 12.dp, end = 16.dp, bottom = 12.dp),
+                        artworkSize = CloudActionSummaryArtworkSize,
+                        artworkCornerRadius = CloudActionSummaryArtworkCornerRadius,
+                    )
+                }
+            }
+        },
         onDismissRequest = onDismiss,
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            PageCard(modifier = Modifier.fillMaxWidth()) {
-                BasicComponent(
-                    title = stringResource(if (liked) R.string.cloud_unlike else R.string.cloud_like),
-                    onClick = { likes.toggle(id) },
-                )
-                OverlayDropdownMenu(
-                    title = stringResource(R.string.music_add_to_queue),
-                    modifier = Modifier.fillMaxWidth(),
-                    entry = DropdownEntry(
-                        items = queueInsertionMenuItems { position ->
-                            displayedTrack?.let { selected ->
-                                onAddToQueue(listOf(selected), position, onDismiss)
-                            }
+        onDismissFinished = {
+            actionsScrollState.dispatchRawDelta(-actionsScrollState.value.toFloat())
+            retainedTrack = null
+        },
+    ) { headerPadding ->
+        displayedTrack?.let { selected ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .overScrollVertical(isEnabled = { actionsScrollState.maxValue > 0 })
+                    .verticalScroll(actionsScrollState, overscrollEffect = null)
+                    .padding(headerPadding)
+                    .padding(bottom = navigationBarBottomPadding + 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                ) {
+                    CloudAction(
+                        icon = if (liked) {
+                            MiuixIcons.Symbol.FavoritesFill.toImageVector()
+                        } else {
+                            MiuixIcons.Symbol.Favorites.toImageVector()
                         },
-                    ),
-                )
-                BasicComponent(
-                    title = stringResource(R.string.song_info_album),
-                    summary = displayedTrack?.album,
-                    onClick = { openDetails(true) },
-                )
-                BasicComponent(
-                    title = stringResource(R.string.song_info_artist),
-                    summary = displayedTrack?.artist,
-                    onClick = { openDetails(false) },
-                )
-                BasicComponent(
-                    title = stringResource(R.string.music_song_info),
-                    onClick = { info = true },
-                )
-                BasicComponent(
-                    title = stringResource(R.string.music_share),
-                    onClick = {
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "https://music.163.com/song?id=$id")
-                        }
-                        try {
-                            context.startActivity(Intent.createChooser(share, context.getString(R.string.music_share)))
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            Toast.makeText(context, R.string.cloud_details_failed, Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                )
-                BasicComponent(
-                    title = stringResource(R.string.playlist_add_to),
-                    onClick = {
-                        displayedTrack?.let { selected ->
+                        text = stringResource(if (liked) R.string.cloud_unlike else R.string.cloud_like),
+                        tint = if (liked) MiuixTheme.colorScheme.primary else null,
+                        onClick = { likes.toggle(id) },
+                    )
+                    OverlayDropdownMenu(
+                        title = stringResource(R.string.music_add_to_queue),
+                        modifier = Modifier.fillMaxWidth(),
+                        startAction = {
+                            CloudActionIcon(MiuixIcons.Symbol.AddCircle.toImageVector())
+                        },
+                        entry = DropdownEntry(
+                            items = queueInsertionMenuItems { position ->
+                                onAddToQueue(listOf(selected), position, onDismiss)
+                            },
+                        ),
+                    )
+                    CloudAction(
+                        icon = MiuixIcons.Symbol.Album2.toImageVector(),
+                        text = stringResource(R.string.song_info_album),
+                        summary = selected.album,
+                        onClick = { openDetails(true) },
+                    )
+                    CloudAction(
+                        icon = MiuixIcons.Symbol.AccountsSync.toImageVector(),
+                        text = stringResource(R.string.song_info_artist),
+                        summary = selected.artist,
+                        onClick = { openDetails(false) },
+                    )
+                    CloudAction(
+                        icon = MiuixIcons.Symbol.CopyEditPoint.toImageVector(),
+                        text = stringResource(R.string.playlist_add_to),
+                        onClick = {
                             onAddToPlaylist(selected)
                             onDismiss()
-                        }
-                    },
-                )
+                        },
+                    )
+                    CloudAction(
+                        icon = MiuixIcons.Symbol.Info.toImageVector(),
+                        text = stringResource(R.string.music_song_info),
+                        onClick = { info = true },
+                    )
+                    CloudAction(
+                        icon = MiuixIcons.Symbol.Share.toImageVector(),
+                        text = stringResource(R.string.music_share),
+                        onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "https://music.163.com/song?id=$id")
+                            }
+                            try {
+                                context.startActivity(Intent.createChooser(share, context.getString(R.string.music_share)))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                Toast.makeText(context, R.string.cloud_details_failed, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                    onOpenAudioSettings?.let { openAudioSettings ->
+                        CloudAction(
+                            icon = MiuixIcons.Symbol.Tune.toImageVector(),
+                            text = stringResource(R.string.playback_audio_settings),
+                            onClick = {
+                                onDismiss()
+                                openAudioSettings()
+                            },
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun CloudActionIcon(
+    icon: ImageVector,
+    tint: Color? = null,
+) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = Modifier.size(CloudActionIconSize),
+        tint = tint ?: MiuixTheme.colorScheme.onSurfaceVariantActions,
+    )
+}
+
+@Composable
+private fun CloudAction(
+    icon: ImageVector,
+    text: String,
+    summary: String? = null,
+    tint: Color? = null,
+    onClick: () -> Unit,
+) {
+    if (summary != null) {
+        BasicComponent(
+            title = text,
+            summary = summary,
+            startAction = { CloudActionIcon(icon, tint) },
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        BasicComponent(
+            title = text,
+            startAction = { CloudActionIcon(icon, tint) },
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

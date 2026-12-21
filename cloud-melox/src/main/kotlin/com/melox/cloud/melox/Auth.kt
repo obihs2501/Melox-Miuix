@@ -65,6 +65,7 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
                 801 -> return@withLock QrStatus.WaitingForScan
                 802 -> return@withLock QrStatus.WaitingForConfirmation
                 803 -> qrConfirmed = true
+                -462 -> throw CloudException(CloudError.VerificationRequired)
                 else -> throw CloudException(CloudError.InvalidResponse)
             }
         }
@@ -86,7 +87,8 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
     }
 
     private suspend fun profile(cookie: String): CloudAccount {
-        val response = transport.post("/api/w/nuser/account/get", emptyMap(), cookie).body.checked()
+        // The legacy account route is not risk-controlled on restricted networks.
+        val response = transport.post("/api/nuser/account/get", emptyMap(), cookie).body.checked()
         val user = response.optJSONObject("profile") ?: throw CloudException(CloudError.LoginExpired)
         val id = user.optLong("userId")
         if (id <= 0) throw CloudException(CloudError.InvalidResponse)

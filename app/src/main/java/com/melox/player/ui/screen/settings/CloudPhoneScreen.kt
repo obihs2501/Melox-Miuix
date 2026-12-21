@@ -53,6 +53,7 @@ private enum class PhoneLoginError {
     InvalidCode,
     InvalidInput,
     VerificationFailed,
+    VerificationRequired,
     RateLimited,
     Network,
     Unavailable,
@@ -319,6 +320,7 @@ private fun PhoneLoginError.messageRes(): Int = when (this) {
     PhoneLoginError.InvalidCode -> R.string.cloud_phone_error_invalid_code
     PhoneLoginError.InvalidInput -> R.string.cloud_phone_error_invalid_input
     PhoneLoginError.VerificationFailed -> R.string.cloud_phone_error_verification_failed
+    PhoneLoginError.VerificationRequired -> R.string.cloud_phone_error_verification_required
     PhoneLoginError.RateLimited -> R.string.cloud_phone_error_rate_limited
     PhoneLoginError.Network -> R.string.cloud_phone_error_network
     PhoneLoginError.Unavailable -> R.string.cloud_phone_error_unavailable
@@ -328,6 +330,7 @@ private fun PhoneLoginError.messageRes(): Int = when (this) {
 private fun CloudError.toPhoneLoginError(): PhoneLoginError = when (this) {
     CloudError.InvalidInput -> PhoneLoginError.InvalidInput
     CloudError.VerificationFailed -> PhoneLoginError.VerificationFailed
+    CloudError.VerificationRequired -> PhoneLoginError.VerificationRequired
     CloudError.RateLimited -> PhoneLoginError.RateLimited
     CloudError.NetworkError -> PhoneLoginError.Network
     CloudError.Unavailable -> PhoneLoginError.Unavailable

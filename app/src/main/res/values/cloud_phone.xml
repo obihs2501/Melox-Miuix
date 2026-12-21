@@ -15,6 +15,7 @@
     <string name="cloud_phone_error_invalid_input">Check the phone number and verification code</string>
     <string name="cloud_phone_error_verification_failed">Incorrect or expired verification code</string>
     <string name="cloud_phone_error_rate_limited">Too many attempts. Security verification was triggered. Please try again later.</string>
+    <string name="cloud_phone_error_verification_required">NetEase security verification blocked this network. Turn off VPN/proxy or switch networks, then try again.</string>
     <string name="cloud_phone_error_network">Network error. Please try again.</string>
     <string name="cloud_phone_error_unavailable">Service unavailable. Please try again.</string>
     <string name="cloud_phone_error_generic">Sign-in failed. Please try again.</string>

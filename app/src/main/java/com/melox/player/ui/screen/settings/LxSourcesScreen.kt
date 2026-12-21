@@ -21,6 +21,8 @@ import com.melox.player.R
 import com.melox.player.cloud.CloudPlaybackPreferences
 import com.melox.player.lx.LxImportResult
 import com.melox.player.lx.LxSourceStore
+import com.melox.player.ui.component.Icon
+import com.melox.player.ui.component.IconButton
 import com.melox.player.ui.component.OverlayDialog
 import com.melox.player.ui.component.OverlayDialogActions
 import kotlinx.coroutines.Dispatchers
@@ -29,8 +31,12 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun LxSourcesScreen(
@@ -105,11 +111,18 @@ internal fun LxSourcesScreen(
                             ),
                             checked = entry.enabled,
                             onCheckedChange = { store.setEnabled(entry.id, it) },
-                        )
-                        ArrowPreference(
-                            title = stringResource(R.string.lx_sources_delete),
-                            summary = entry.name,
-                            onClick = { store.remove(entry.id) },
+                            endActions = {
+                                IconButton(
+                                    onClick = { store.remove(entry.id) },
+                                    glassEnabled = false,
+                                ) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
+                                        contentDescription = stringResource(R.string.lx_sources_delete),
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                }
+                            },
                         )
                     }
                 }

@@ -10,7 +10,7 @@ data class CloudAccountState(
     val revision: Long = 0,
 )
 
-enum class CloudError { InvalidInput, VerificationFailed, RateLimited, LoginExpired, NetworkError, InvalidResponse, Unavailable, StaleSession }
+enum class CloudError { InvalidInput, VerificationFailed, VerificationRequired, RateLimited, LoginExpired, NetworkError, InvalidResponse, Unavailable, StaleSession }
 class CloudException(val error: CloudError) : Exception(error.name)
 
 /** Ephemeral, never saved in route state. */

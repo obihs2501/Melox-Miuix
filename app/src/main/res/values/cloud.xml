@@ -19,10 +19,19 @@
         <item>Standard</item><item>High</item><item>Lossless</item><item>Hi-Res</item>
         <item>HD surround</item><item>Immersive surround</item><item>Studio master</item><item>Dolby Atmos</item>
     </string-array>
+    <string name="playback_quality_short_standard">Standard</string>
+    <string name="playback_quality_short_high">High</string>
+    <string name="playback_quality_short_lossless">Lossless</string>
+    <string name="playback_quality_short_hires">Hi-Res</string>
+    <string name="playback_quality_short_surround">Surround</string>
+    <string name="playback_quality_short_immersive">Immersive</string>
+    <string name="playback_quality_short_master">Master</string>
+    <string name="playback_quality_short_dolby">Dolby</string>
     <string name="cloud_auto_switch">Automatically switch sources</string>
     <string name="cloud_auto_hint">歌曲受版权或会员限制时，自动使用已导入的 LX 音源解析播放地址。</string>
     <string name="cloud_web_done">Confirm sign-in</string>
     <string name="cloud_web_retry">Reload page</string>
     <string name="cloud_web_error">Sign-in could not be verified. Complete sign-in on the official page and try again.</string>
+    <string name="cloud_web_error_verification">NetEase security verification blocked this network. Turn off VPN/proxy or switch networks, then try again.</string>
     <string name="cloud_web_load_error">Unable to open the official page. Check your connection.</string>
 </resources>

@@ -20,4 +20,5 @@
     <string name="cloud_qr_error_rate_limited">Too many requests. Please try again later.</string>
     <string name="cloud_qr_error_unavailable">Service unavailable. Please try again.</string>
     <string name="cloud_qr_error_session">Session expired. Please try again.</string>
+    <string name="cloud_qr_error_verification">NetEase security verification blocked this network. Turn off VPN/proxy or switch networks, then try again.</string>
 </resources>
