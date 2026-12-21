@@ -60,6 +60,7 @@ internal enum class AppRoute {
     HIDDEN_SONGS,
     SPONSOR,
     CLOUD,
+    LX_SOURCES,
     CLOUD_PHONE,
     CLOUD_QR,
     CLOUD_WEB,

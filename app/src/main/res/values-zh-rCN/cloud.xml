@@ -20,7 +20,7 @@
         <item>高清环绕声</item><item>沉浸环绕声</item><item>超清母带</item><item>杜比全景声</item>
     </string-array>
     <string name="cloud_auto_switch">自动换源</string>
-    <string name="cloud_auto_hint">仅当歌曲受版权或会员限制时尝试已授权的备用源。当前尚未接入备用源。</string>
+    <string name="cloud_auto_hint">歌曲受版权或会员限制时，自动使用已导入的 LX 音源解析播放地址。</string>
     <string name="cloud_web_done">确认登录</string>
     <string name="cloud_web_retry">重新加载</string>
     <string name="cloud_web_error">未能验证登录状态，请在官方页面完成登录后重试。</string>

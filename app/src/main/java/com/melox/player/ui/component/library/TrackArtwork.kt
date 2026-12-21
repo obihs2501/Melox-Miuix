@@ -943,7 +943,7 @@ private fun loadCloudArtworkFromUrl(
 ): ArtworkExtractionResult {
     if (parseCloudArtworkUrl(rawUrl) == null) return ArtworkExtractionResult.Missing
     return try {
-        val bytes = downloadCloudArtwork(rawUrl) ?: return ArtworkExtractionResult.Missing
+        val bytes = downloadCloudArtwork(rawUrl, targetSizePx) ?: return ArtworkExtractionResult.Missing
         val bitmap = decodeCloudArtwork(bytes, targetSizePx)
             ?: return ArtworkExtractionResult.Failed
         ArtworkExtractionResult.Loaded(bitmap)
@@ -954,8 +954,8 @@ private fun loadCloudArtworkFromUrl(
     }
 }
 
-private fun downloadCloudArtwork(rawUrl: String): ByteArray? {
-    var current: URI = parseCloudArtworkUrl(rawUrl) ?: return null
+private fun downloadCloudArtwork(rawUrl: String, targetSizePx: Int): ByteArray? {
+    var current: URI = parseCloudArtworkUrl(cloudArtworkUrlWithSize(rawUrl, targetSizePx)) ?: return null
     repeat(MAX_CLOUD_ARTWORK_REDIRECTS + 1) { hop ->
         val connection = (current.toURL().openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
@@ -1168,7 +1168,7 @@ private object ArtworkCache {
     private val inFlight = ConcurrentHashMap<String, Request>()
     private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Decoding and encoding share the original three-worker budget. Disk hits bypass it.
-    private val artworkWorkers = Dispatchers.IO.limitedParallelism(3)
+    private val artworkWorkers = Dispatchers.IO.limitedParallelism(6)
     private val decodeLimiter = ArtworkDecodeLimiter()
 
     @Synchronized

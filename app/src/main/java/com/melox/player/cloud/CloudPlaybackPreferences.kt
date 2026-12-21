@@ -9,6 +9,6 @@ internal class CloudPlaybackPreferences(context: Context) {
         get() = AudioQuality.entries.firstOrNull { it.name == prefs.getString("quality", null) } ?: AudioQuality.Standard
         set(value) { prefs.edit().putString("quality", value.name).apply() }
     var autoSwitch: Boolean
-        get() = prefs.getBoolean("autoSwitch", false)
+        get() = prefs.getBoolean("autoSwitch", true)
         set(value) { prefs.edit().putBoolean("autoSwitch", value).apply() }
 }

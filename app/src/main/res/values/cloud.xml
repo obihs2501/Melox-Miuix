@@ -20,7 +20,7 @@
         <item>HD surround</item><item>Immersive surround</item><item>Studio master</item><item>Dolby Atmos</item>
     </string-array>
     <string name="cloud_auto_switch">Automatically switch sources</string>
-    <string name="cloud_auto_hint">Applies only if the track is restricted and an authorized alternative is configured. No alternative is connected yet.</string>
+    <string name="cloud_auto_hint">歌曲受版权或会员限制时，自动使用已导入的 LX 音源解析播放地址。</string>
     <string name="cloud_web_done">Confirm sign-in</string>
     <string name="cloud_web_retry">Reload page</string>
     <string name="cloud_web_error">Sign-in could not be verified. Complete sign-in on the official page and try again.</string>

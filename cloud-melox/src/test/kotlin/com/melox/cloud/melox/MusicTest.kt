@@ -197,7 +197,7 @@ class MusicTest {
                         assertEquals("0", params["lasttime"])
                         JSONObject().put("playlists", JSONArray().put(playlist(3L, "精品")))
                     }
-                    "/api/top/playlist" -> {
+                    "/api/playlist/list" -> {
                         assertEquals("华语", params["cat"])
                         assertEquals("hot", params["order"])
                         assertEquals("100", params["limit"])
@@ -220,6 +220,125 @@ class MusicTest {
             assertEquals(listOf(3L), music.explorePlaylists("精品歌单").map { it.id })
             assertEquals(listOf(4L), music.explorePlaylists("华语", limit = 500).map { it.id })
             assertEquals(CloudError.InvalidInput, expectCloudError { music.explorePlaylists("华语", limit = 0) })
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun cloudSearchTypesAndHomeEndpointsParseResults() = runBlocking {
+        val scope = testScope()
+        try {
+            val api = RecordingApi { path, params, _ ->
+                when (path) {
+                    "/api/song/like/get" -> JSONObject().put("ids", JSONArray())
+                    "/api/cloudsearch/pc" -> when (params["type"]) {
+                        "100" -> JSONObject().put("code", 200).put(
+                            "result",
+                            JSONObject()
+                                .put("artistCount", 1)
+                                .put(
+                                    "artists",
+                                    JSONArray().put(
+                                        JSONObject()
+                                            .put("id", 11L)
+                                            .put("name", "歌手")
+                                            .put("picUrl", "http://p1.music.126.net/a.jpg")
+                                            .put("musicSize", 42),
+                                    ),
+                                ),
+                        )
+                        "1000" -> JSONObject().put("code", 200).put(
+                            "result",
+                            JSONObject()
+                                .put("playlistCount", 1)
+                                .put(
+                                    "playlists",
+                                    JSONArray().put(
+                                        JSONObject()
+                                            .put("id", 22L)
+                                            .put("name", "歌单")
+                                            .put("coverImgUrl", "http://p1.music.126.net/p.jpg")
+                                            .put("trackCount", 7),
+                                    ),
+                                ),
+                        )
+                        "1004" -> JSONObject().put("code", 200).put(
+                            "result",
+                            JSONObject()
+                                .put("mvCount", 1)
+                                .put(
+                                    "mvs",
+                                    JSONArray().put(
+                                        JSONObject()
+                                            .put("id", 33L)
+                                            .put("name", "MV")
+                                            .put("cover", "http://p1.music.126.net/m.jpg")
+                                            .put("artistName", "歌手")
+                                            .put("duration", 210_000L),
+                                    ),
+                                ),
+                        )
+                        else -> throw AssertionError("Unexpected search type: ${params["type"]}")
+                    }
+                    "/api/v1/discovery/simiSong" -> {
+                        assertEquals("55", params["songid"])
+                        JSONObject().put("songs", JSONArray().put(song(56L)))
+                    }
+                    "/api/personalized/newsong" -> JSONObject().put(
+                        "result",
+                        JSONArray().put(JSONObject().put("song", song(57L))),
+                    )
+                    "/api/program/recommend/v1" -> JSONObject().put(
+                        "programs",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("name", "节目")
+                                .put("coverUrl", "http://p1.music.126.net/prog.jpg")
+                                .put("mainSong", song(58L))
+                                .put(
+                                    "radio",
+                                    JSONObject()
+                                        .put("id", 99L)
+                                        .put("name", "电台")
+                                        .put("picUrl", "http://p1.music.126.net/r.jpg"),
+                                )
+                                .put("dj", JSONObject().put("nickname", "主播")),
+                        ),
+                    )
+                    "/api/playmode/intelligence/list" -> {
+                        assertEquals("55", params["songId"])
+                        JSONObject().put("data", JSONArray().put(JSONObject().put("id", 56L)))
+                    }
+                    "/api/v3/song/detail" -> JSONObject().put("songs", JSONArray().put(song(56L)))
+                    else -> throw AssertionError("Unexpected path: $path")
+                }
+            }
+            val account = CloudAccount(1L, "用户")
+            val auth = FakeAuth(CloudAccountState(accounts = listOf(account), active = account, revision = 1L))
+            val music = Music(api, auth, scope)
+
+            val artist = music.searchArtists("歌手").items.single()
+            assertEquals(11L, artist.id)
+            assertEquals("https://p1.music.126.net/a.jpg", artist.avatar)
+            assertEquals(42, artist.songCount)
+
+            val playlist = music.searchPlaylists("歌单").items.single()
+            assertEquals(22L, playlist.id)
+            assertEquals(7, playlist.count)
+
+            val mv = music.searchMvs("MV").items.single()
+            assertEquals(33L, mv.id)
+            assertEquals("歌手", mv.artistName)
+
+            assertEquals(listOf(56L), music.similarSongs(55L).map { it.id })
+            assertEquals(listOf(57L), music.newSongs().map { it.id })
+
+            val podcast = music.podcasts().single()
+            assertEquals(58L, podcast.id)
+            assertEquals("节目", podcast.title)
+            assertEquals(listOf("主播"), podcast.artists)
+            assertEquals("https://p1.music.126.net/prog.jpg", podcast.artwork)
+
+            assertEquals(listOf(56L), music.intelligenceSongs(55L, 77L).map { it.id })
         } finally { scope.cancel() }
     }
 

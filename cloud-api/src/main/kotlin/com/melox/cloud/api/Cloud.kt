@@ -34,6 +34,8 @@ data class CloudTrack(
     val artistIds: List<Long> = emptyList(),
 )
 data class CloudPlaylist(val id: Long, val title: String, val cover: String?, val count: Int, val liked: Boolean)
+data class CloudArtist(val id: Long, val name: String, val avatar: String?, val description: String = "", val songCount: Int = 0)
+data class CloudMv(val id: Long, val title: String, val cover: String?, val artistName: String, val durationMs: Long = 0)
 data class CloudPage<T>(val items: List<T>, val nextOffset: Int?)
 enum class RecommendationType { NewChineseSongs, Daily }
 data class Recommendations(val type: RecommendationType, val tracks: List<CloudTrack>)
@@ -48,6 +50,13 @@ interface CloudMusicRepository {
     suspend fun recommendedPlaylists(): List<CloudPlaylist>
     suspend fun explorePlaylists(category: String, limit: Int = 50): List<CloudPlaylist> = emptyList()
     suspend fun search(query: String, offset: Int = 0, limit: Int = 30): CloudPage<CloudTrack>
+    suspend fun searchArtists(query: String, offset: Int = 0, limit: Int = 20): CloudPage<CloudArtist> = CloudPage(emptyList(), null)
+    suspend fun searchPlaylists(query: String, offset: Int = 0, limit: Int = 20): CloudPage<CloudPlaylist> = CloudPage(emptyList(), null)
+    suspend fun searchMvs(query: String, offset: Int = 0, limit: Int = 20): CloudPage<CloudMv> = CloudPage(emptyList(), null)
+    suspend fun similarSongs(songId: Long, limit: Int = 50): List<CloudTrack> = emptyList()
+    suspend fun intelligenceSongs(seedSongId: Long, playlistId: Long): List<CloudTrack> = emptyList()
+    suspend fun newSongs(limit: Int = 12): List<CloudTrack> = emptyList()
+    suspend fun podcasts(limit: Int = 12): List<CloudTrack> = emptyList()
     suspend fun playlists(offset: Int = 0, limit: Int = 30): CloudPage<CloudPlaylist>
     suspend fun playlist(id: Long, offset: Int = 0, limit: Int = 50): CloudPage<CloudTrack>
     suspend fun refreshLikes()

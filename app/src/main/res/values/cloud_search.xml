@@ -1,14 +1,24 @@
 <resources>
-    <string name="cloud_home_new_chinese_songs">New Chinese songs</string>
-    <string name="cloud_home_daily_recommendations">Daily recommendations</string>
-    <string name="cloud_home_retry">Retry</string>
-    <string name="cloud_home_error_title">Online recommendations unavailable</string>
-    <string name="cloud_home_error_description">Check your connection and try again</string>
-    <string name="cloud_home_fallback_notice">Showing local recommendations</string>
-    <string name="cloud_search_home_hint">Search songs, artists, albums</string>
-    <string name="cloud_search_history_title">Recent searches</string>
-    <string name="cloud_search_history_clear">Clear</string>
-    <string name="cloud_search_load_failed">Could not load online results</string>
-    <string name="cloud_search_retry">Retry</string>
-    <string name="cloud_search_empty">No matching songs</string>
+    <string name="cloud_home_new_chinese_songs">新歌速递</string>
+    <string name="cloud_home_daily_recommendations">每日推荐</string>
+    <string name="cloud_home_retry">重试</string>
+    <string name="cloud_home_error_title">在线推荐暂时不可用</string>
+    <string name="cloud_home_error_description">请检查网络连接后重试</string>
+    <string name="cloud_home_fallback_notice">当前显示本地推荐</string>
+    <string name="cloud_search_home_hint">搜索歌曲、歌手、歌单</string>
+    <string name="cloud_search_history_title">最近搜索</string>
+    <string name="cloud_search_history_clear">清空</string>
+    <string name="cloud_search_load_failed">在线结果加载失败</string>
+    <string name="cloud_search_retry">重试</string>
+    <string name="cloud_search_empty">没有找到相关歌曲</string>
+    <string name="cloud_search_tab_songs">单曲</string>
+    <string name="cloud_search_tab_artists">歌手</string>
+    <string name="cloud_search_tab_playlists">歌单</string>
+    <string name="cloud_search_tab_mvs">MV</string>
+    <string name="cloud_search_artists_empty">没有找到相关歌手</string>
+    <string name="cloud_search_playlists_empty">没有找到相关歌单</string>
+    <string name="cloud_search_mvs_empty">没有找到相关 MV</string>
+    <string name="cloud_search_artist_back">返回</string>
+    <string name="cloud_search_artist_top_songs">%1$s 的热门歌曲</string>
+    <string name="cloud_search_mv_open_failed">无法打开 MV</string>
 </resources>

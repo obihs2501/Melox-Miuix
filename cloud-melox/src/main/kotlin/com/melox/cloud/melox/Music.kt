@@ -1,9 +1,11 @@
 package com.melox.cloud.melox
 
 import com.melox.cloud.api.CloudAccountState
+import com.melox.cloud.api.CloudArtist
 import com.melox.cloud.api.CloudAuthRepository
 import com.melox.cloud.api.CloudError
 import com.melox.cloud.api.CloudException
+import com.melox.cloud.api.CloudMv
 import com.melox.cloud.api.CloudMusicRepository
 import com.melox.cloud.api.CloudPage
 import com.melox.cloud.api.CloudPlaylist
@@ -194,7 +196,7 @@ internal class Music(
                 )
             }
             else -> {
-                path = "/api/top/playlist"
+                path = "/api/playlist/list"
                 params = linkedMapOf(
                     "cat" to cat,
                     "order" to "hot",
@@ -254,6 +256,270 @@ internal class Music(
 
         // Artwork is resolved separately for visible rows, never on the search critical path.
         return page
+    }
+
+    override suspend fun searchArtists(query: String, offset: Int, limit: Int): CloudPage<CloudArtist> {
+        if (offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val keyword = query.trim()
+        if (keyword.isEmpty()) return CloudPage(emptyList(), null)
+        val pageSize = minOf(limit, SEARCH_PAGE_CAP)
+        val result = cloudSearch(keyword, type = 100, offset = offset, pageSize = pageSize)
+        val rows = result.optJSONArray("artists")
+        val total = result.optLong("artistCount", -1L).takeIf { it >= 0L }
+        if (rows == null && total != 0L) throw CloudException(CloudError.InvalidResponse)
+        val artists = buildList {
+            if (rows != null) {
+                for (index in 0 until rows.length()) {
+                    val value = rows.optJSONObject(index) ?: continue
+                    val id = value.optLong("id", -1L)
+                    if (id <= 0L) continue
+                    val name = value.optCleanString("name") ?: continue
+                    val avatar = sequenceOf("picUrl", "img1v1Url", "cover")
+                        .mapNotNull { value.optCleanString(it) }
+                        .firstOrNull()
+                        ?.let(::secureUrl)
+                    val alias = value.optJSONArray("alias")?.let { aliases ->
+                        (0 until aliases.length()).mapNotNull { aliasIndex ->
+                            aliases.optString(aliasIndex).trim().takeIf { it.isNotEmpty() }
+                        }.joinToString(" / ")
+                    }.orEmpty()
+                    val description = value.optCleanString("briefDesc")
+                        ?: alias.takeIf { it.isNotEmpty() }
+                        ?: value.optCleanString("trans")
+                        ?: ""
+                    add(
+                        CloudArtist(
+                            id = id,
+                            name = name,
+                            avatar = avatar,
+                            description = description,
+                            songCount = value.optInt("musicSize", value.optInt("songSize", 0)).coerceAtLeast(0),
+                        ),
+                    )
+                }
+            }
+        }.distinctBy(CloudArtist::id)
+        val hasMore = artists.isNotEmpty() && (
+            total?.let { offset.toLong() + pageSize < it } ?: (artists.size >= pageSize)
+            )
+        return CloudPage(artists, if (hasMore) nextOffset(offset, pageSize) else null)
+    }
+
+    override suspend fun searchPlaylists(query: String, offset: Int, limit: Int): CloudPage<CloudPlaylist> {
+        if (offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val keyword = query.trim()
+        if (keyword.isEmpty()) return CloudPage(emptyList(), null)
+        val pageSize = minOf(limit, SEARCH_PAGE_CAP)
+        val result = cloudSearch(keyword, type = 1000, offset = offset, pageSize = pageSize)
+        val rows = result.optJSONArray("playlists")
+        val total = result.optLong("playlistCount", -1L).takeIf { it >= 0L }
+        if (rows == null && total != 0L) throw CloudException(CloudError.InvalidResponse)
+        val playlists = parsePlaylistSummaries(rows).take(pageSize)
+        val hasMore = playlists.isNotEmpty() && (
+            total?.let { offset.toLong() + pageSize < it } ?: (playlists.size >= pageSize)
+            )
+        return CloudPage(playlists, if (hasMore) nextOffset(offset, pageSize) else null)
+    }
+
+    override suspend fun searchMvs(query: String, offset: Int, limit: Int): CloudPage<CloudMv> {
+        if (offset < 0 || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val keyword = query.trim()
+        if (keyword.isEmpty()) return CloudPage(emptyList(), null)
+        val pageSize = minOf(limit, SEARCH_PAGE_CAP)
+        val result = cloudSearch(keyword, type = 1004, offset = offset, pageSize = pageSize)
+        val rows = result.optJSONArray("mvs")
+        val total = result.optLong("mvCount", -1L).takeIf { it >= 0L }
+        if (rows == null && total != 0L) throw CloudException(CloudError.InvalidResponse)
+        val mvs = buildList {
+            if (rows != null) {
+                for (index in 0 until rows.length()) {
+                    val value = rows.optJSONObject(index) ?: continue
+                    val id = value.optLong("id", -1L)
+                    if (id <= 0L) continue
+                    val title = value.optCleanString("name") ?: continue
+                    val cover = sequenceOf("cover", "coverUrl", "imgurl")
+                        .mapNotNull { value.optCleanString(it) }
+                        .firstOrNull()
+                        ?.let(::secureUrl)
+                    add(
+                        CloudMv(
+                            id = id,
+                            title = title,
+                            cover = cover,
+                            artistName = value.optCleanString("artistName").orEmpty(),
+                            durationMs = value.optLong("duration", 0L).coerceAtLeast(0L),
+                        ),
+                    )
+                }
+            }
+        }.distinctBy(CloudMv::id).take(pageSize)
+        val hasMore = mvs.isNotEmpty() && (
+            total?.let { offset.toLong() + pageSize < it } ?: (mvs.size >= pageSize)
+            )
+        return CloudPage(mvs, if (hasMore) nextOffset(offset, pageSize) else null)
+    }
+
+    override suspend fun similarSongs(songId: Long, limit: Int): List<CloudTrack> {
+        if (songId <= 0L || limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val capped = limit.coerceAtMost(SIMILAR_SONG_LIMIT)
+        val response = api.call(
+            "/api/v1/discovery/simiSong",
+            linkedMapOf(
+                "songid" to songId.toString(),
+                "limit" to capped.toString(),
+                "offset" to "0",
+            ),
+            auth.state.value.revision,
+        )
+        val rows = response.optJSONArray("songs") ?: throw CloudException(CloudError.InvalidResponse)
+        return parseTracks(rows).distinctBy(CloudTrack::id).take(capped)
+    }
+
+    override suspend fun intelligenceSongs(seedSongId: Long, playlistId: Long): List<CloudTrack> {
+        if (seedSongId <= 0L || playlistId <= 0L) throw CloudException(CloudError.InvalidInput)
+        val state = auth.state.value
+        if (state.active == null) throw CloudException(CloudError.LoginExpired)
+        val response = api.call(
+            "/api/playmode/intelligence/list",
+            linkedMapOf(
+                "songId" to seedSongId.toString(),
+                "type" to "fromPlayOne",
+                "playlistId" to playlistId.toString(),
+                "startMusicId" to seedSongId.toString(),
+                "count" to "1",
+            ),
+            state.revision,
+        )
+        val data = response.optJSONArray("data") ?: throw CloudException(CloudError.InvalidResponse)
+        val ids = buildList {
+            for (index in 0 until data.length()) {
+                data.optJSONObject(index)?.optLong("id", -1L)?.takeIf { it > 0L }?.let(::add)
+            }
+        }.distinct()
+        if (ids.isEmpty()) return emptyList()
+        val byId = songDetails(ids, state.revision).associateBy(CloudTrack::id)
+        return ids.mapNotNull(byId::get)
+    }
+
+    override suspend fun newSongs(limit: Int): List<CloudTrack> {
+        if (limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val capped = limit.coerceAtMost(HOME_SONG_LIMIT)
+        val revision = auth.state.value.revision
+        val response = try {
+            api.call(
+                "/api/personalized/newsong",
+                linkedMapOf(
+                    "type" to "recommend",
+                    "limit" to capped.toString(),
+                    "areaId" to "7",
+                ),
+                revision,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            if (error.error == CloudError.StaleSession) throw error
+            api.call(
+                "/api/v1/discovery/new/songs",
+                linkedMapOf("areaId" to "7", "total" to "true"),
+                revision,
+            )
+        }
+        val rows = response.optJSONArray("result") ?: response.optJSONArray("data")
+            ?: throw CloudException(CloudError.InvalidResponse)
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val item = rows.optJSONObject(index) ?: continue
+                parseTrack(item.optJSONObject("song") ?: item)?.let(::add)
+            }
+        }.distinctBy(CloudTrack::id).take(capped)
+    }
+
+    override suspend fun podcasts(limit: Int): List<CloudTrack> {
+        if (limit <= 0) throw CloudException(CloudError.InvalidInput)
+        val capped = limit.coerceAtMost(HOME_SONG_LIMIT)
+        val response = api.call(
+            "/api/program/recommend/v1",
+            linkedMapOf("limit" to capped.toString(), "offset" to "0"),
+            auth.state.value.revision,
+        )
+        val rows = response.optJSONArray("programs") ?: throw CloudException(CloudError.InvalidResponse)
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val program = rows.optJSONObject(index) ?: continue
+                val radio = program.optJSONObject("radio") ?: continue
+                val radioId = radio.optLong("id", -1L)
+                if (radioId <= 0L) continue
+                val programName = program.optCleanString("name")
+                    ?: radio.optCleanString("name")
+                    ?: "播客节目"
+                val cover = sequenceOf("coverUrl", "cover")
+                    .mapNotNull { program.optCleanString(it) }
+                    .firstOrNull()
+                    ?: sequenceOf("picUrl", "coverUrl")
+                        .mapNotNull { radio.optCleanString(it) }
+                        .firstOrNull()
+                val safeCover = cover?.let(::secureUrl)
+                val djName = program.optJSONObject("dj")?.optCleanString("nickname")
+                    ?: radio.optCleanString("name")
+                val mainSong = parseTrack(program.optJSONObject("mainSong")) ?: continue
+                val podcast = mainSong.copy(
+                    title = programName,
+                    artists = listOf(djName ?: "播客"),
+                    album = radio.optCleanString("name").orEmpty(),
+                    artwork = safeCover ?: mainSong.artwork,
+                )
+                safeCover?.let { artwork.remember(podcast.id, it) }
+                add(podcast)
+            }
+        }.distinctBy(CloudTrack::id).take(capped)
+    }
+
+    private suspend fun cloudSearch(
+        keyword: String,
+        type: Int,
+        offset: Int,
+        pageSize: Int,
+    ): JSONObject {
+        val response = api.call(
+            "/api/cloudsearch/pc",
+            linkedMapOf(
+                "s" to keyword,
+                "type" to type.toString(),
+                "limit" to pageSize.toString(),
+                "offset" to offset.toString(),
+                "total" to "true",
+            ),
+            auth.state.value.revision,
+        )
+        if (response.optInt("code", 200) != 200) throw CloudException(CloudError.InvalidResponse)
+        return response.optJSONObject("result") ?: throw CloudException(CloudError.InvalidResponse)
+    }
+
+    private fun parsePlaylistSummaries(rows: JSONArray?): List<CloudPlaylist> {
+        if (rows == null) return emptyList()
+        val result = buildList {
+            val seen = mutableSetOf<Long>()
+            for (index in 0 until rows.length()) {
+                val value = rows.optJSONObject(index) ?: continue
+                val id = value.optLong("id", -1L)
+                if (id <= 0L || !seen.add(id)) continue
+                val cover = sequenceOf("coverImgUrl", "picUrl", "coverUrl")
+                    .mapNotNull { value.optCleanString(it) }
+                    .firstOrNull()
+                    ?.let(::secureUrl)
+                add(
+                    CloudPlaylist(
+                        id = id,
+                        title = value.optCleanString("name") ?: "未命名歌单",
+                        cover = cover,
+                        count = value.optInt("trackCount", 0).coerceAtLeast(0),
+                        liked = false,
+                    ),
+                )
+            }
+        }
+        return result
     }
 
     override suspend fun playlists(offset: Int, limit: Int): CloudPage<CloudPlaylist> {
@@ -613,6 +879,8 @@ internal class Music(
         const val SEARCH_PAGE_CAP = 20
         const val RECENT_SONGS_LIMIT = 200
         const val EXPLORE_PLAYLIST_LIMIT = 100
+        const val SIMILAR_SONG_LIMIT = 50
+        const val HOME_SONG_LIMIT = 30
         const val GUEST_NEW_SONG_LIMIT = 30
         const val DAILY_RECOMMEND_LIMIT = 100
         const val SONG_DETAIL_PAGE_SIZE = 100

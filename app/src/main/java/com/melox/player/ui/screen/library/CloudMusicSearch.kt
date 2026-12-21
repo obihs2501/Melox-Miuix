@@ -23,7 +23,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.melox.cloud.api.CloudArtist
+import com.melox.cloud.api.CloudMv
 import com.melox.cloud.api.CloudMusicRepository
+import com.melox.cloud.api.CloudPage
+import com.melox.cloud.api.CloudPlaylist
 import com.melox.player.MeloxApplication
 import com.melox.player.R
 import com.melox.player.cloud.cloudSongId
@@ -257,6 +261,7 @@ internal class CloudSearchStateHolder(
 internal fun rememberCloudSearchState(
     enabled: Boolean,
     query: String,
+    active: Boolean = true,
 ): CloudSearchStateHolder? {
     if (!enabled) return null
     val context = LocalContext.current.applicationContext
@@ -266,7 +271,181 @@ internal fun rememberCloudSearchState(
     val authState by cloud.auth.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val holder = remember(cloud, authState.revision) { CloudSearchStateHolder(cloud.music, scope) }
-    LaunchedEffect(query, authState.revision, authState.active?.id) {
+    LaunchedEffect(query, authState.revision, authState.active?.id, active) {
+        if (!active) return@LaunchedEffect
+        kotlinx.coroutines.delay(300)
+        holder.search(query, authState.revision)
+    }
+    DisposableEffect(holder) {
+        onDispose { holder.clear() }
+    }
+    return holder
+}
+
+internal enum class CloudSearchKind { ARTISTS, PLAYLISTS, MVS }
+
+/** Paged online search holder shared by artists, playlists and MVs. */
+internal class CloudPagedSearchState<T>(
+    private val music: CloudMusicRepository,
+    private val kind: CloudSearchKind,
+    private val scope: CoroutineScope,
+) {
+    var query by mutableStateOf("")
+        private set
+    var items by mutableStateOf<List<T>>(emptyList())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var loaded by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var loadingMore by mutableStateOf(false)
+        private set
+    var loadMoreFailed by mutableStateOf(false)
+        private set
+    var hasMore by mutableStateOf(false)
+        private set
+    private var activeRevision = 0L
+    private var nextOffset: Int? = null
+    private var generation = 0
+    private var job: Job? = null
+
+    fun clear() {
+        generation++
+        job?.cancel()
+        job = null
+        query = ""
+        activeRevision = 0L
+        items = emptyList()
+        loading = false
+        loaded = false
+        failed = false
+        loadingMore = false
+        loadMoreFailed = false
+        hasMore = false
+        nextOffset = null
+    }
+
+    fun search(newQuery: String, revision: Long) {
+        val normalized = newQuery.trim()
+        if (normalized == query && revision == activeRevision && (loading || loaded)) return
+        generation++
+        job?.cancel()
+        query = normalized
+        activeRevision = revision
+        items = emptyList()
+        loading = normalized.isNotEmpty()
+        loaded = normalized.isEmpty()
+        failed = false
+        loadingMore = false
+        loadMoreFailed = false
+        hasMore = false
+        nextOffset = null
+        if (normalized.isNotEmpty()) request(offset = 0, initial = true)
+    }
+
+    fun retry() {
+        if (query.isEmpty()) return
+        if (items.isEmpty()) {
+            generation++
+            job?.cancel()
+            loading = true
+            loaded = false
+            failed = false
+            loadingMore = false
+            loadMoreFailed = false
+            hasMore = false
+            nextOffset = null
+            request(offset = 0, initial = true)
+        } else {
+            loadMore()
+        }
+    }
+
+    fun loadMore() {
+        if (loading || loadingMore || !hasMore) return
+        val offset = nextOffset ?: return
+        loadMoreFailed = false
+        request(offset = offset, initial = false)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun fetch(requestQuery: String, offset: Int): CloudPage<T> {
+        val page: CloudPage<*> = when (kind) {
+            CloudSearchKind.ARTISTS -> music.searchArtists(requestQuery, offset, CLOUD_SEARCH_PAGE_SIZE)
+            CloudSearchKind.PLAYLISTS -> music.searchPlaylists(requestQuery, offset, CLOUD_SEARCH_PAGE_SIZE)
+            CloudSearchKind.MVS -> music.searchMvs(requestQuery, offset, CLOUD_SEARCH_PAGE_SIZE)
+        }
+        return page as CloudPage<T>
+    }
+
+    private fun request(offset: Int, initial: Boolean) {
+        val requestGeneration = generation
+        val requestQuery = query
+        if (initial) loading = true else loadingMore = true
+        job = scope.launch {
+            try {
+                val page = fetch(requestQuery, offset)
+                if (requestGeneration != generation) return@launch
+                val incoming = page.items
+                items = if (initial) {
+                    incoming.distinctBy { cloudSearchItemKey(it) }
+                } else {
+                    (items + incoming).distinctBy { cloudSearchItemKey(it) }
+                }
+                val next = nextCloudOffset(offset, page.nextOffset)?.takeIf { incoming.isNotEmpty() }
+                nextOffset = next
+                hasMore = next != null
+                loaded = true
+                failed = false
+                loadMoreFailed = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (requestGeneration != generation) return@launch
+                if (initial) {
+                    failed = true
+                    loaded = true
+                } else {
+                    loadMoreFailed = true
+                }
+            } finally {
+                if (requestGeneration == generation) {
+                    loading = false
+                    loadingMore = false
+                }
+            }
+        }
+    }
+}
+
+internal fun cloudSearchItemKey(item: Any?): Long = when (item) {
+    is com.melox.cloud.api.CloudArtist -> item.id
+    is com.melox.cloud.api.CloudPlaylist -> item.id
+    is com.melox.cloud.api.CloudMv -> item.id
+    else -> 0L
+}
+
+@Composable
+internal fun <T> rememberCloudPagedSearchState(
+    kind: CloudSearchKind,
+    enabled: Boolean,
+    active: Boolean,
+    query: String,
+): CloudPagedSearchState<T>? {
+    if (!enabled) return null
+    val context = LocalContext.current.applicationContext
+    val cloud = remember(context) {
+        (context as MeloxApplication).cloud
+    }
+    val authState by cloud.auth.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val holder = remember(cloud, kind, authState.revision) {
+        CloudPagedSearchState<T>(cloud.music, kind, scope)
+    }
+    LaunchedEffect(query, authState.revision, authState.active?.id, active) {
+        if (!active) return@LaunchedEffect
         kotlinx.coroutines.delay(300)
         holder.search(query, authState.revision)
     }

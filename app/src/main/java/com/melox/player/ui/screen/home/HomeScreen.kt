@@ -35,11 +35,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import com.melox.player.ui.component.LazyColumn
 import com.melox.player.ui.component.PageCard
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.melox.player.ui.component.library.TrackArtwork
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -148,14 +151,33 @@ internal fun HomeScreen(
     onPlayQueue: (List<MusicTrack>) -> Unit = {},
     onPlayHotChart: () -> Unit = {},
     hotChartLoading: Boolean = false,
+    onPlayHeartMode: () -> Unit = {},
+    heartLoading: Boolean = false,
+    onPlaySimilar: () -> Unit = {},
+    similarLoading: Boolean = false,
+    onPlayCloudTracks: (List<MusicTrack>, Int) -> Unit = { _, _ -> },
 ) {
     val artworkSize = if (landscape) 240.dp else HomeRecommendationArtworkSize
     val layoutDirection = LocalLayoutDirection.current
     val cloudSongRadioController = rememberCloudSongRadio()
     val cloudPlaylistsController = rememberCloudRecommendedPlaylists()
     val cloudChartPlaylistsController = rememberCloudChartPlaylists()
+    val newSongsController = rememberCloudHomeTrackRow("new_songs") { music ->
+        music.newSongs(HomeTrackRowLimit)
+    }
+    val podcastController = rememberCloudHomeTrackRow("podcasts") { music ->
+        music.podcasts(HomeTrackRowLimit)
+    }
+    val accountNickname = rememberCloudHomeAccountNickname()
     val cloudAccountKey = rememberCloudHomeAccountKey()
     val signedIn = cloudAccountKey.accountId != null
+    val newSongsTracks = (newSongsController.state as? CloudSongRadioState.Loaded)
+        ?.tracks.orEmpty()
+    val podcastTracks = (podcastController.state as? CloudSongRadioState.Loaded)
+        ?.tracks.orEmpty()
+    val radarPlaylists = remember(myCloudPlaylistsState.playlists) {
+        myCloudPlaylistsState.playlists.filter { "雷达" in it.title }
+    }
     val cloudRecommendationState = cloudRecommendationController.state
     val cloudRecommendations = cloudRecommendationState as? CloudHomeRecommendationState.Loaded
     val recommendationTracks = cloudRecommendations?.tracks.orEmpty()
@@ -185,7 +207,10 @@ internal fun HomeScreen(
             overscrollEffect = null,
         ) {
         item(key = "home_greeting", contentType = "greeting") {
-            HomeGreeting()
+            HomeGreeting(
+                nickname = accountNickname,
+                onOpenAccount = onOpenAccount,
+            )
         }
         item(key = "home_search_bar", contentType = "search") {
             HomeSearchBox(onClick = onSearchClick)
@@ -206,6 +231,8 @@ internal fun HomeScreen(
                 },
                 hotLoading = hotChartLoading,
                 onHotClick = onPlayHotChart,
+                heartLoading = heartLoading,
+                onHeartClick = onPlayHeartMode,
                 roamActive = roamActive,
                 roamLoading = radioLoading,
                 onRoamClick = {
@@ -214,6 +241,16 @@ internal fun HomeScreen(
                         !radioLoading -> cloudSongRadioController.refresh()
                     }
                 },
+                onRadarClick = {
+                    val radar = radarPlaylists.firstOrNull()
+                    when {
+                        radar != null -> onCloudPlaylistClick(radar)
+                        !signedIn -> onOpenAccount()
+                        else -> myCloudPlaylistsState.retry()
+                    }
+                },
+                similarLoading = similarLoading,
+                onSimilarClick = onPlaySimilar,
             )
         }
         item(key = "home_recommendation_title") {
@@ -308,6 +345,18 @@ internal fun HomeScreen(
             else -> item(key = "home_recommendation_empty") {
                 HomeCloudSectionMessageCard(
                     title = stringResource(R.string.cloud_home_recommendations_empty),
+                )
+            }
+        }
+
+        if (newSongsTracks.isNotEmpty()) {
+            item(key = "home_new_songs_title") {
+                HomeSectionTitle(R.string.cloud_home_new_songs_title)
+            }
+            item(key = "home_new_songs") {
+                HomeTrackCardRow(
+                    tracks = newSongsTracks,
+                    onTrackClick = onPlayCloudTracks,
                 )
             }
         }
@@ -440,6 +489,30 @@ internal fun HomeScreen(
                         onCloudPlaylistClick = onCloudPlaylistClick,
                     )
                 }
+            }
+        }
+
+        if (signedIn && radarPlaylists.isNotEmpty()) {
+            item(key = "home_radar_title") {
+                HomeSectionTitle(R.string.cloud_home_radar_title)
+            }
+            item(key = "home_radar") {
+                HomeCloudPlaylistRow(
+                    playlists = radarPlaylists,
+                    onCloudPlaylistClick = onCloudPlaylistClick,
+                )
+            }
+        }
+
+        if (podcastTracks.isNotEmpty()) {
+            item(key = "home_podcasts_title") {
+                HomeSectionTitle(R.string.cloud_home_podcasts_title)
+            }
+            item(key = "home_podcasts") {
+                HomeTrackCardRow(
+                    tracks = podcastTracks,
+                    onTrackClick = onPlayCloudTracks,
+                )
             }
         }
     }
@@ -614,22 +687,62 @@ private fun HomeSearchBox(
 }
 
 @Composable
-private fun HomeGreeting(modifier: Modifier = Modifier) {
+private fun HomeGreeting(
+    nickname: String?,
+    onOpenAccount: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val greetingRes = when {
         hour < 12 -> R.string.cloud_home_greeting_morning
         hour < 18 -> R.string.cloud_home_greeting_afternoon
         else -> R.string.cloud_home_greeting_evening
     }
-    Text(
-        text = stringResource(greetingRes),
-        modifier = modifier.padding(start = 28.dp, top = 4.dp, end = 28.dp, bottom = 12.dp),
-        style = MiuixTheme.textStyles.title1,
-        fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 28.dp, top = 4.dp, end = 16.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(greetingRes),
+            modifier = Modifier.weight(1f),
+            style = MiuixTheme.textStyles.title1,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        PageCard(
+            cornerRadius = 18.dp,
+            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+            pressFeedbackType = PressFeedbackType.Sink,
+            onClick = onOpenAccount,
+        ) {
+            Row(
+                modifier = Modifier.widthIn(max = 148.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Profile.toImageVector(),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MiuixTheme.colorScheme.primary,
+                )
+                Text(
+                    text = nickname?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.cloud_home_greeting_login),
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -638,9 +751,14 @@ private fun HomeQuickActionsRow(
     onDailyClick: () -> Unit,
     hotLoading: Boolean,
     onHotClick: () -> Unit,
+    heartLoading: Boolean,
+    onHeartClick: () -> Unit,
     roamActive: Boolean,
     roamLoading: Boolean,
     onRoamClick: () -> Unit,
+    onRadarClick: () -> Unit,
+    similarLoading: Boolean,
+    onSimilarClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyRow(
@@ -653,6 +771,7 @@ private fun HomeQuickActionsRow(
         item(key = "quick_daily", contentType = "quick") {
             HomeQuickActionCard(
                 icon = MiuixIcons.Symbol.DailySelection.toImageVector(),
+                gradient = QuickDailyColors,
                 title = stringResource(R.string.cloud_home_quick_daily),
                 summary = if (dailyLoading) {
                     stringResource(R.string.cloud_home_quick_loading)
@@ -665,6 +784,7 @@ private fun HomeQuickActionsRow(
         item(key = "quick_hot", contentType = "quick") {
             HomeQuickActionCard(
                 icon = MiuixIcons.Symbol.Starred.toImageVector(),
+                gradient = QuickHotColors,
                 title = stringResource(R.string.cloud_home_quick_hot),
                 summary = if (hotLoading) {
                     stringResource(R.string.cloud_home_quick_loading)
@@ -674,9 +794,32 @@ private fun HomeQuickActionsRow(
                 onClick = onHotClick,
             )
         }
+        item(key = "quick_heart", contentType = "quick") {
+            HomeQuickActionCard(
+                icon = MiuixIcons.Symbol.FavoritesFill.toImageVector(),
+                gradient = QuickHeartColors,
+                title = stringResource(R.string.cloud_home_quick_heart),
+                summary = if (heartLoading) {
+                    stringResource(R.string.cloud_home_quick_loading)
+                } else {
+                    stringResource(R.string.cloud_home_quick_heart_summary)
+                },
+                onClick = onHeartClick,
+            )
+        }
+        item(key = "quick_radar", contentType = "quick") {
+            HomeQuickActionCard(
+                icon = MiuixIcons.Symbol.Satellite.toImageVector(),
+                gradient = QuickRadarColors,
+                title = stringResource(R.string.cloud_home_quick_radar),
+                summary = stringResource(R.string.cloud_home_quick_radar_summary),
+                onClick = onRadarClick,
+            )
+        }
         item(key = "quick_roam", contentType = "quick") {
             HomeQuickActionCard(
                 icon = MiuixIcons.Symbol.SoundWave.toImageVector(),
+                gradient = QuickRoamColors,
                 title = stringResource(R.string.cloud_home_quick_roam),
                 summary = when {
                     roamActive -> stringResource(R.string.cloud_home_quick_roam_active)
@@ -687,12 +830,26 @@ private fun HomeQuickActionsRow(
                 onClick = onRoamClick,
             )
         }
+        item(key = "quick_similar", contentType = "quick") {
+            HomeQuickActionCard(
+                icon = MiuixIcons.Symbol.SimilarFilter.toImageVector(),
+                gradient = QuickSimilarColors,
+                title = stringResource(R.string.cloud_home_quick_similar),
+                summary = if (similarLoading) {
+                    stringResource(R.string.cloud_home_quick_loading)
+                } else {
+                    stringResource(R.string.cloud_home_quick_similar_summary)
+                },
+                onClick = onSimilarClick,
+            )
+        }
     }
 }
 
 @Composable
 private fun HomeQuickActionCard(
     icon: ImageVector,
+    gradient: List<Color>,
     title: String,
     summary: String,
     onClick: () -> Unit,
@@ -715,7 +872,7 @@ private fun HomeQuickActionCard(
                 modifier = Modifier
                     .size(36.dp)
                     .background(
-                        color = MiuixTheme.colorScheme.secondaryContainer,
+                        brush = Brush.linearGradient(colors = gradient),
                         shape = RoundedCornerShape(12.dp),
                     ),
                 contentAlignment = Alignment.Center,
@@ -724,7 +881,7 @@ private fun HomeQuickActionCard(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(22.dp),
-                    tint = MiuixTheme.colorScheme.onSecondaryContainer,
+                    tint = Color.White,
                 )
             }
             Text(
@@ -752,6 +909,64 @@ private fun HomeQuickActionCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun HomeTrackCardRow(
+    tracks: List<MusicTrack>,
+    onTrackClick: (List<MusicTrack>, Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = HomeRecommendationSectionBottomSpacing),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        itemsIndexed(
+            items = tracks,
+            key = { index, track -> "${track.contentUri}:$index" },
+        ) { index, track ->
+            val interactionSource = remember { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .width(HomeTrackCardWidth)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onTrackClick(tracks, index) },
+                    ),
+            ) {
+                TrackArtwork(
+                    contentUri = track.contentUri,
+                    dateModifiedEpochSeconds = track.dateModifiedEpochSeconds,
+                    fileSizeBytes = track.fileSizeBytes,
+                    modifier = Modifier.size(HomeTrackCardWidth),
+                    size = HomeTrackCardWidth,
+                    cornerRadius = 16.dp,
+                    showLoadingBackground = true,
+                )
+                Text(
+                    text = track.title ?: stringResource(R.string.music_unknown_title),
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = track.artist ?: stringResource(R.string.music_unknown_artist),
+                    modifier = Modifier.padding(top = 2.dp),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1424,3 +1639,11 @@ private val HomeRecommendationSectionBottomSpacing = 14.dp
 private val HomeEmptyCardContentHeight = 160.dp
 private val HomeCloudPlaylistCardWidth = 148.dp
 private val HomeQuickActionCardWidth = 152.dp
+private val HomeTrackCardWidth = 128.dp
+private const val HomeTrackRowLimit = 12
+private val QuickDailyColors = listOf(Color(0xFFFF5B8A), Color(0xFFFF3147))
+private val QuickHotColors = listOf(Color(0xFFFFA14A), Color(0xFFFF5A36))
+private val QuickHeartColors = listOf(Color(0xFFFF6EAC), Color(0xFF9B5DE5))
+private val QuickRoamColors = listOf(Color(0xFF26C6DA), Color(0xFF4285F4))
+private val QuickRadarColors = listOf(Color(0xFF6B7BFF), Color(0xFF8C52FF))
+private val QuickSimilarColors = listOf(Color(0xFF58C9A3), Color(0xFF159D9A))

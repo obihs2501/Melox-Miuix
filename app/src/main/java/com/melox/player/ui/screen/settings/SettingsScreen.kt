@@ -37,6 +37,7 @@ fun SettingsScreen(
     onOpenAudioOutput: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenCloud: () -> Unit,
+    onOpenLxSources: () -> Unit,
     onOpenListeningStatistics: () -> Unit,
     scrollBehavior: ScrollBehavior,
     modifier: Modifier = Modifier,
@@ -93,6 +94,11 @@ fun SettingsScreen(
         item(key = "cloud") {
             SettingsCard {
                 ArrowPreference(title = stringResource(R.string.cloud_title), onClick = onOpenCloud)
+                ArrowPreference(
+                    title = stringResource(R.string.lx_sources_title),
+                    summary = stringResource(R.string.lx_sources_entry_summary),
+                    onClick = onOpenLxSources,
+                )
             }
         }
         item(key = "other_title") {

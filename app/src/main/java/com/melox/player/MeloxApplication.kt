@@ -17,8 +17,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
 class MeloxApplication : Application() {
+    internal val lxSourceStore by lazy { com.melox.player.lx.LxSourceStore(this) }
+    internal val lxSourceEngine by lazy { com.melox.player.lx.LxSourceEngine(this) }
+    private val lxAudioResolver by lazy {
+        com.melox.player.lx.LxAudioResolver(lxSourceStore, lxSourceEngine) { cloud.music }
+    }
     internal val cloud: com.melox.cloud.api.CloudServices by lazy {
-        com.melox.cloud.melox.createCloudServices(this)
+        com.melox.cloud.melox.createCloudServices(this, lxAudioResolver)
     }
     internal val cloudLoginRequest = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
     internal val cloudLikes by lazy {

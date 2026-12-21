@@ -43,6 +43,7 @@ import com.melox.player.ui.screen.playlist.CloudPlaylistsMessageCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -82,6 +83,7 @@ internal class DiscoverPlaylistsState(
         private set
     var failed by mutableStateOf(false)
         private set
+    private val cache = mutableMapOf<DiscoverCategory, List<CloudPlaylist>>()
     private var generation = 0
     private var job: Job? = null
 
@@ -93,22 +95,47 @@ internal class DiscoverPlaylistsState(
     fun select(target: DiscoverCategory) {
         if (target == category) return
         category = target
-        refresh()
+        val cached = cache[target]
+        if (cached != null) {
+            generation++
+            job?.cancel()
+            playlists = cached
+            loading = false
+            loaded = true
+            failed = false
+            return
+        }
+        // Debounce quick category taps so rapid switching sends one request instead of many.
+        request(debounce = true)
     }
 
-    fun refresh() {
+    fun refresh() = request(debounce = false)
+
+    fun retry() = request(debounce = false)
+
+    private fun request(debounce: Boolean) {
         generation++
         job?.cancel()
         val requestedCategory = category
         val requestGeneration = generation
+        val cached = cache[requestedCategory]
+        if (cached != null) {
+            playlists = cached
+            loading = false
+            loaded = true
+            failed = false
+            return
+        }
         playlists = emptyList()
         loaded = false
         failed = false
         loading = true
         job = scope.launch {
             try {
-                val result = music.explorePlaylists(requestedCategory.apiName, DISCOVER_PLAYLIST_LIMIT)
+                if (debounce) delay(CATEGORY_SWITCH_DEBOUNCE_MS)
+                val result = loadWithRetry(requestedCategory)
                 if (requestGeneration != generation) return@launch
+                cache[requestedCategory] = result
                 playlists = result
                 loaded = true
                 failed = false
@@ -126,10 +153,21 @@ internal class DiscoverPlaylistsState(
         }
     }
 
-    fun retry() = refresh()
+    private suspend fun loadWithRetry(requestedCategory: DiscoverCategory): List<CloudPlaylist> =
+        try {
+            music.explorePlaylists(requestedCategory.apiName, DISCOVER_PLAYLIST_LIMIT)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // NetEase briefly rate-limits bursts; one short backoff usually recovers.
+            delay(FAILURE_RETRY_DELAY_MS)
+            music.explorePlaylists(requestedCategory.apiName, DISCOVER_PLAYLIST_LIMIT)
+        }
 
     private companion object {
         const val DISCOVER_PLAYLIST_LIMIT = 50
+        const val CATEGORY_SWITCH_DEBOUNCE_MS = 250L
+        const val FAILURE_RETRY_DELAY_MS = 700L
     }
 }
 

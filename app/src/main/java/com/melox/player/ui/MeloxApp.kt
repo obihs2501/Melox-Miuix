@@ -81,6 +81,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.melox.player.model.isDuetForMedia
 import com.melox.player.MeloxApplication
 import com.melox.player.R
+import com.melox.player.cloud.cloudSongId
 import com.melox.player.cloud.toMusicTrack
 import com.melox.player.ui.component.*
 import com.melox.player.data.library.AlbumGroup
@@ -189,6 +190,7 @@ import com.melox.player.ui.screen.settings.SettingsScreen
 import com.melox.player.ui.screen.settings.ListeningStatisticsScreen
 import com.melox.player.ui.screen.settings.AboutScreen
 import com.melox.player.ui.screen.settings.CloudAccountScreen
+import com.melox.player.ui.screen.settings.LxSourcesScreen
 import com.melox.player.ui.screen.settings.CloudPhoneScreen
 import com.melox.player.ui.screen.settings.CloudQrScreen
 import com.melox.player.ui.screen.settings.CloudWebScreen
@@ -239,6 +241,7 @@ private const val LIBRARY_TAB_COUNT = 3
 private const val ROAM_REFILL_THRESHOLD = 3
 private const val HOT_CHART_PLAYLIST_ID = 3778678L
 private const val HOT_CHART_TRACK_LIMIT = 50
+private const val SIMILAR_SONG_LIMIT = 30
 
 private data class PlaylistCreateRequest(
     val tracks: List<MusicTrack>,
@@ -929,6 +932,79 @@ fun MeloxApp(
                 }
             }
         }
+        var heartLoading by remember { mutableStateOf(false) }
+        var similarLoading by remember { mutableStateOf(false) }
+        val cloudSeedSongId: () -> Long? = {
+            compactPlayback.currentItem?.contentUri?.cloudSongId()
+                ?: cloudLikedSongs.tracks.firstOrNull()?.contentUri?.cloudSongId()
+        }
+        val showCloudActionToast: (Int) -> Unit = { messageRes ->
+            Toast.makeText(context, messageRes, Toast.LENGTH_SHORT).show()
+        }
+        val playHeartMode: () -> Unit = {
+            if (!heartLoading) {
+                val signedInNow = cloudAccountKey.accountId != null
+                val likedPlaylistId = cloudLikedSongs.likedPlaylistId
+                    ?: cloudPlaylists.playlists.firstOrNull { it.liked }?.id
+                val seed = cloudSeedSongId()
+                when {
+                    !signedInNow || likedPlaylistId == null ->
+                        showCloudActionToast(R.string.cloud_home_action_login_required)
+
+                    seed == null -> showCloudActionToast(R.string.cloud_home_action_no_seed)
+
+                    else -> {
+                        heartLoading = true
+                        rootScope.launch {
+                            try {
+                                val tracks = cloudMusic
+                                    .intelligenceSongs(seed, likedPlaylistId)
+                                    .map { it.toMusicTrack() }
+                                if (tracks.isNotEmpty()) {
+                                    viewModel.playTracks(tracks, 0)
+                                } else {
+                                    showCloudActionToast(R.string.cloud_home_action_empty)
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                showCloudActionToast(R.string.cloud_home_action_heart_failed)
+                            } finally {
+                                heartLoading = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val playSimilarSongs: () -> Unit = {
+            if (!similarLoading) {
+                val seed = cloudSeedSongId()
+                if (seed == null) {
+                    showCloudActionToast(R.string.cloud_home_action_no_seed)
+                } else {
+                    similarLoading = true
+                    rootScope.launch {
+                        try {
+                            val tracks = cloudMusic
+                                .similarSongs(seed, SIMILAR_SONG_LIMIT)
+                                .map { it.toMusicTrack() }
+                            if (tracks.isNotEmpty()) {
+                                viewModel.playTracks(tracks, 0)
+                            } else {
+                                showCloudActionToast(R.string.cloud_home_action_empty)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            showCloudActionToast(R.string.cloud_home_action_similar_failed)
+                        } finally {
+                            similarLoading = false
+                        }
+                    }
+                }
+            }
+        }
         val sidebarRoutes = listOf(AppRoute.PLAYLISTS)
         val libraryContent: @Composable (PaddingValues, AppRoute, () -> Unit) -> Unit =
             { outerPadding, parent, onBack ->
@@ -992,6 +1068,7 @@ fun MeloxApp(
                             onTrackClick = onSongListTrackClick,
                             onAddToQueue = viewModel::insertIntoQueue,
                             onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
+                            onCloudPlaylistClick = { openCloudPlaylist(it, parent) },
                         )
                     } else {
                         LibraryOverviewScreen(
@@ -1090,6 +1167,7 @@ fun MeloxApp(
                                 onTrackClick = onSongListTrackClick,
                                 onAddToQueue = viewModel::insertIntoQueue,
                                 onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
+                                onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
                             )
                         } else {
                             HomeScreen(
@@ -1133,6 +1211,15 @@ fun MeloxApp(
                                 },
                                 onPlayHotChart = playHotChart,
                                 hotChartLoading = hotChartLoading,
+                                onPlayHeartMode = playHeartMode,
+                                heartLoading = heartLoading,
+                                onPlaySimilar = playSimilarSongs,
+                                similarLoading = similarLoading,
+                                onPlayCloudTracks = { tracks, index ->
+                                    if (tracks.isNotEmpty()) {
+                                        viewModel.playTracks(tracks, index)
+                                    }
+                                },
                             )
                         }
                     }
@@ -1186,6 +1273,7 @@ fun MeloxApp(
                                 onTrackClick = onSongListTrackClick,
                                 onAddToQueue = viewModel::insertIntoQueue,
                                 onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
+                                onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
                             )
                         } else {
                             DiscoverScreen(
@@ -1217,6 +1305,7 @@ fun MeloxApp(
                                 currentRoute = AppRoute.LYRICS_SETTINGS
                             },
                             onOpenCloud = { currentRoute = AppRoute.CLOUD },
+                            onOpenLxSources = { currentRoute = AppRoute.LX_SOURCES },
                             onOpenAbout = { currentRoute = AppRoute.ABOUT },
                             onOpenPlaybackBehavior = { currentRoute = AppRoute.PLAYBACK_BEHAVIOR },
                             onOpenAudioOutput = { currentRoute = AppRoute.AUDIO_OUTPUT },
@@ -2021,6 +2110,15 @@ fun MeloxApp(
                                                         onShowNotificationCloseButtonChange =
                                                             viewModel::setShowNotificationCloseButton,
                                                     )
+
+                                                    AppRoute.LX_SOURCES -> {
+                                                        val app = context.applicationContext as com.melox.player.MeloxApplication
+                                                        LxSourcesScreen(
+                                                            store = app.lxSourceStore,
+                                                            bottomContentPadding = routeBottomPadding,
+                                                            onBack = navigateBack,
+                                                        )
+                                                    }
 
                                                     AppRoute.CLOUD, AppRoute.CLOUD_PHONE,
                                                     AppRoute.CLOUD_QR, AppRoute.CLOUD_WEB -> {
