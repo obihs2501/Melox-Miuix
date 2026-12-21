@@ -65,40 +65,30 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
             val quality = preferences.quality
             val autoSwitch = preferences.autoSwitch
             val revision = app.cloud.auth.state.value.revision
-            var cached = streams[id]?.takeIf {
+            val cached = streams[id]?.takeIf {
                 it.quality == quality && it.autoSwitch == autoSwitch &&
                     it.revision == revision && it.expiresAtMs > System.currentTimeMillis()
             }
-            var stream = cached ?: resolveStream(id, quality, autoSwitch).also { resolved ->
-                streams[id] = CachedStream(
-                    url = resolved.url,
-                    headers = resolved.headers,
-                    quality = quality,
-                    autoSwitch = autoSwitch,
-                    revision = revision,
-                    expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_MS,
-                )
-                cached = null
+            var fromCache = cached != null
+            var stream: CloudAudioResult.Stream = if (cached != null) {
+                CloudAudioResult.Stream(cached.url, quality, cached.headers)
+            } else {
+                resolveStream(id, quality, autoSwitch).also {
+                    rememberStream(id, it, quality, autoSwitch, revision)
+                }
             }
             var retried = false
             while (true) {
                 try {
                     return network.open(dataSpec.withUri(Uri.parse(stream.url)).withRequestHeaders(stream.headers))
                 } catch (e: HttpDataSource.InvalidResponseCodeException) {
-                    if (!retried && cached != null && e.responseCode in setOf(401, 403, 404)) {
+                    if (!retried && fromCache && e.responseCode in setOf(401, 403, 404)) {
                         // Signed URLs can expire while a track is paused. Resolve once more.
                         streams.remove(id)
-                        cached = null
+                        fromCache = false
                         retried = true
-                        stream = resolveStream(id, quality, autoSwitch).also { resolved ->
-                            streams[id] = CachedStream(
-                                url = resolved.url,
-                                headers = resolved.headers,
-                                quality = quality,
-                                autoSwitch = autoSwitch,
-                                revision = revision,
-                                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_MS,
-                            )
+                        stream = resolveStream(id, quality, autoSwitch).also {
+                            rememberStream(id, it, quality, autoSwitch, revision)
                         }
                         continue
                     }
@@ -110,6 +100,23 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
                     throw CloudPlaybackFailure(id, reason)
                 } catch (_: Exception) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
             }
+        }
+
+        private fun rememberStream(
+            id: Long,
+            stream: CloudAudioResult.Stream,
+            quality: AudioQuality,
+            autoSwitch: Boolean,
+            revision: Long,
+        ) {
+            streams[id] = CachedStream(
+                url = stream.url,
+                headers = stream.headers,
+                quality = quality,
+                autoSwitch = autoSwitch,
+                revision = revision,
+                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_MS,
+            )
         }
 
         private fun resolveStream(id: Long, quality: AudioQuality, autoSwitch: Boolean): CloudAudioResult.Stream {
