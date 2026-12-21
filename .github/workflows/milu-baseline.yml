@@ -23,7 +23,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -I tools/verify_milu.py source --tree HEAD | tee "$RUNNER_TEMP/fingerprint.txt"
-          echo "APK_NAME=MiluOnline-${GITHUB_REF_NAME##*/}-${GITHUB_SHA:0:7}-debug" >> "$GITHUB_ENV"
+          echo "APK_NAME=MiluMiuix-${GITHUB_REF_NAME##*/}-${GITHUB_SHA:0:7}-debug" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -115,11 +115,11 @@ jobs:
         if: startsWith(github.event.head_commit.message, '[milu-release] ')
         run: |
           set -euo pipefail
-          name="MiluOnline-${GITHUB_SHA:0:7}-arm64-v8a-release"
+          name="MiluMiuix-${GITHUB_SHA:0:7}-arm64-v8a-release"
           echo "RELEASE_NAME=$name" >> "$GITHUB_ENV"
           mkdir -p app/build/outputs/milu-release
           apk="app/build/outputs/milu-release/$name.apk"
-          cp "app/build/outputs/apk/release/Melox_2.0.1-milu.${GITHUB_SHA:0:7}.apk" "$apk"
+          cp "app/build/outputs/apk/release/MiluMiuix_2.1.0.apk" "$apk"
           apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/release-manifest.xml"
           python3 -I tools/verify_milu.py apk --release --file "$apk" --manifest "$RUNNER_TEMP/release-manifest.xml" | tee "$RUNNER_TEMP/release.txt"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"

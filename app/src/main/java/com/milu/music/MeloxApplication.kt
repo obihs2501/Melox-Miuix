@@ -1,0 +1,92 @@
+package com.milu.music
+
+import android.app.Application
+import android.content.ComponentCallbacks2
+import android.util.Log
+import com.milu.music.data.backup.BackupRepository
+import com.milu.music.data.backup.RESTORE_JOURNAL_DIRECTORY
+import com.milu.music.data.playback.ListeningStatisticsStore
+import com.milu.music.data.repository.PlaylistRepository
+import com.milu.music.data.repository.LyricsRepository
+import com.milu.music.data.repository.SettingsRepository
+import com.milu.music.memory.FairMemoryManager
+import com.milu.music.ui.component.library.trimArtworkMemoryCache
+import com.milu.music.ui.component.playback.trimBlurredArtworkMemoryCache
+import com.milu.music.ui.locale.setAppLanguage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+
+class MeloxApplication : Application() {
+    internal val lxSourceStore by lazy { com.milu.music.lx.LxSourceStore(this) }
+    internal val lxSourceEngine by lazy { com.milu.music.lx.LxSourceEngine(this) }
+    private val lxAudioResolver by lazy {
+        com.milu.music.lx.LxAudioResolver(lxSourceStore, lxSourceEngine) { cloud.music }
+    }
+    internal val cloud: com.milu.cloud.api.CloudServices by lazy {
+        com.milu.cloud.music.createCloudServices(this, lxAudioResolver)
+    }
+    internal val cloudLoginRequest = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+    internal val cloudLikes by lazy {
+        com.milu.music.cloud.CloudLikes(
+            cloud.auth.state, cloud.music, kotlinx.coroutines.MainScope(),
+            onFailure = { _, signIn ->
+                val message = if (signIn) R.string.cloud_like_sign_in else R.string.cloud_like_failed
+                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    internal val listeningStatistics by lazy { ListeningStatisticsStore(this) }
+    internal val playlistRepository by lazy { PlaylistRepository(this) }
+    internal val lyricsRepository by lazy { LyricsRepository(this) }
+    internal val settingsRepository by lazy { SettingsRepository(this) }
+    internal val backupRepository by lazy { BackupRepository(this, playlistRepository, settingsRepository) { listeningStatistics } }
+    internal var checkpointListening: (() -> Unit)? = null
+    internal var backupRecoveryFailed = false
+        private set
+
+    internal lateinit var fairMemoryManager: FairMemoryManager
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        if (noBackupFilesDir.resolve(RESTORE_JOURNAL_DIRECTORY).isDirectory) {
+            try {
+                val language = runBlocking(Dispatchers.IO) { backupRepository.recoverInterruptedRestore() }
+                if (language != null) {
+                    setAppLanguage(this, language)
+                    runBlocking { backupRepository.finishRestoreLanguage() }
+                }
+            } catch (failure: Exception) {
+                backupRecoveryFailed = true
+                Log.e("MeloxBackup", "Could not recover interrupted restore", failure)
+            }
+        }
+        fairMemoryManager = FairMemoryManager(::trimImageCaches)
+        fairMemoryManager.register(this)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        when (level) {
+            ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                trimArtworkMemoryCache(severe = false)
+                trimBlurredArtworkMemoryCache()
+            }
+            else -> trimImageCaches()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        trimImageCaches()
+    }
+
+    private fun trimImageCaches() {
+        trimArtworkMemoryCache()
+        trimBlurredArtworkMemoryCache()
+    }
+}

@@ -1,16 +1,15 @@
 <div align="center">
 
-<img src="assets/Melox-icon.png" alt="Melox アプリアイコン" width="96"><br>
+<img src="assets/Melox-icon.png" alt="弥乐 Miuix アイコン" width="96"><br>
 
-# [Melox](https://github.com/Inefy-03/Melox)
+# 弥乐 Miuix
 
-#### <a href="https://github.com/compose-miuix-ui/miuix">Miuix</a> をベースにした Android 向けローカル音楽プレーヤー
+#### <a href="https://github.com/Inefy-03/Melox">觅律 Melox</a> をベースにした Android 音楽プレイヤー（<a href="https://github.com/compose-miuix-ui/miuix">Miuix</a> デザイン、NetEase Cloud Music 連携）
 
 ![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat&logo=android&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-1.13.0-blue?style=flat)
 ![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-4F6BED?style=flat)
 ![Media3](https://img.shields.io/badge/Media3-1.12.0--rc01-4F6BED?style=flat)
-![FFmpeg](https://img.shields.io/badge/FFmpeg-9.1-4F6BED?style=flat)
 
 Language: [中文](./README.md) | [English](./README.en.md) | **日本語**
 
@@ -20,88 +19,50 @@ Language: [中文](./README.md) | [English](./README.en.md) | **日本語**
 
 ## 概要
 
-Melox は、Jetpack Compose、Miuix、AndroidX Media3 を使用した Android 向けローカル音楽プレーヤーです。一部の画面は HyperOS のシステムアプリのデザインを忠実に再現しています。
+弥乐 Miuix は [觅律 Melox](https://github.com/Inefy-03/Melox) のフォークです。ローカル再生、再生画面、歌詞、Miuix UI を引き継ぎ、[弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) を参考に NetEase Cloud Music のオンライン機能を追加しています。
 
-## 画面プレビュー
+アプリケーション ID は `com.milu.music` で、元の Melox と別アプリとして共存できます。
 
-### メイン画面
-<table>
-  <tr>
-    <td><img src="./screenshot/1.png" width="200" alt="01"></td>
-    <td><img src="./screenshot/2.png" width="200" alt="02"></td>
-    <td><img src="./screenshot/3.png" width="200" alt="03"></td>
-    <td><img src="./screenshot/4.png" width="200" alt="04"></td>
-  </tr>
-  <tr>
-    <td><img src="./screenshot/5.png" width="200" alt="05"></td>
-    <td><img src="./screenshot/6.png" width="200" alt="06"></td>
-    <td><img src="./screenshot/7.png" width="200" alt="07"></td>
-    <td><img src="./screenshot/8.png" width="200" alt="08"></td>
-  </tr>
-  <tr>
-    <td><img src="./screenshot/9.png" width="200" alt="09"></td>
-    <td><img src="./screenshot/10.png" width="200" alt="10"></td>
-    <td><img src="./screenshot/11.png" width="200" alt="11"></td>
-    <td><img src="./screenshot/12.png" width="200" alt="12"></td>
-  </tr>
-</table>
+## 主な機能
 
-### プレーヤーと歌詞
+- ローカル再生（AAC、ALAC、FLAC、M4A、MP3、MP4、WAV など）
+- NetEase Cloud Music：QR / 電話番号 / Web ログイン、検索、毎日のおすすめ、新曲、ランキング、プレイリスト、プライベートローム、レーダー、ポッドキャスト、ラジオ、ハートモード、類似曲
+- アルバム詳細とアーティストページ（人気曲、アルバム、全曲のページング読み込み）
+- クラウドプレイリスト管理、プレイリスト選択
+- ローカル・クラウド歌詞（逐語歌詞、翻訳、ルビ）
+- LX カスタム音源スクリプト
+- Miuix ホーム／再生画面、グラス UI、カスタム背景（性能最適化済み）
+- `arm64-v8a` のみ
 
-<table>
-  <tr>
-    <td><img src="./screenshot/13.png" width="200" alt="01"></td>
-    <td><img src="./screenshot/14.png" width="200" alt="02"></td>
-    <td><img src="./screenshot/15.png" width="200" alt="03"></td>
-  </tr>
-  <tr>
-    <td><img src="./screenshot/16.png" width="200" alt="05"></td>
-    <td><img src="./screenshot/17.png" width="200" alt="04"></td>
-    <td><img src="./screenshot/18.png" width="200" alt="06"></td>
-  </tr>
-</table>
+## 動作環境
 
-<table>
-  <tr>
-    <td><img src="./screenshot/19.jpg" width="400" alt="01"></td>
-    <td><img src="./screenshot/20.jpg" width="400" alt="02"></td>
-    <td><img src="./screenshot/21.jpg" width="400" alt="03"></td>
-  </tr>
-  <tr>
-    <td><img src="./screenshot/22.jpg" width="400" alt="04"></td>
-    <td><img src="./screenshot/23.jpg" width="400" alt="05"></td>
-    <td><img src="./screenshot/24.jpg" width="400" alt="06"></td>
-  </tr>
-</table>
+- Android 9（API 28）以上
+- グラス効果には Android 13 以上
 
+## ダウンロード
 
+- [Releases](https://github.com/obihs2501/Melox-Miuix/releases)
+- APK 名：`MiluMiuix-<バージョン>-arm64-v8a-release.apk`
+- 現在のバージョン：`2.1.0`
 
-## 動作要件
+## ビルド
 
-- Android 9（API 28）以降
-- リキッドガラスなどのリアルタイム視覚効果には Android 13 以降が必要です
+GitHub Actions（`.github/workflows/milu-baseline.yml`）でビルドします。ローカルでは Android SDK 37.2、NDK 30.0.16248370、JDK 21 を用意して：
 
-## 対応形式と権限
+```bash
+./gradlew :app:assembleDebug
+```
 
-- AAC、ALAC、FLAC、M4A、MP3、MP4、WAV などの一般的なローカル音声形式に対応
-- 初回スキャンには音楽へのアクセス権限が必要です。Android 13 以降では「音楽と音声」、Android 12 以前ではストレージの読み取り権限を許可してください
-- カスタムフォルダーを使用する場合は、システムのフォルダー選択画面で対象フォルダーとそのサブフォルダーへのアクセスを許可してください
-- 現在、APK は `arm64-v8a` 向けのみ提供しています
+リリースビルドには `local.properties` の署名設定と、`[milu-release] ` で始まるコミットメッセージが必要です。
 
-## ダウンロードとインストール
+## クレジット
 
-- ダウンロード：[Releases](https://github.com/Inefy-03/Melox/releases) ｜ [Telegram](https://t.me/MeloxPlayer)
+- [觅律 Melox](https://github.com/Inefy-03/Melox) - ベースとなるローカルプレイヤーと Miuix UI
+- [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) - NetEase Cloud Music 連携とホームレイアウトの参考
+- [Miuix](https://github.com/compose-miuix-ui/miuix) - UI コンポーネント
+- [AndroidX Media3](https://developer.android.com/media/media3) - メディア再生
+- [Salt Player](https://github.com/Moriafly/SaltPlayerSource)、[Halcyon](https://github.com/Kifranei/Halcyon)、[MeiloX](https://github.com/MeiloX/MeiloX) / [Bell](https://github.com/6xingyv/bell)、[accompanist-lyrics-ui](https://github.com/6xingyv/accompanist-lyrics-ui) - UI・再生の参考
 
-## 謝辞
+## ライセンス
 
-- [Miuix](https://github.com/compose-miuix-ui/miuix) - UI コンポーネントとデザインシステム
-- [AndroidX Media3](https://developer.android.com/media/media3) - ローカル再生とシステムメディアセッション
-
-Melox の画面、操作、機能の実装では、以下のプロジェクトを参考にしています。すべての貢献者の皆様に感謝します。
-
-- [Salt Player](https://github.com/Moriafly/SaltPlayerSource) - プレーヤー画面と操作の参考
-- [Halcyon](https://github.com/Kifranei/Halcyon) - プレーヤーの流れる背景とプログレスバーの光彩の参考
-- [MeiloX](https://github.com/MeiloX/MeiloX) / [Bell](https://github.com/6xingyv/bell) - スマートトランジションのミックス機能の参考
-- [accompanist-lyrics-ui](https://github.com/6xingyv/accompanist-lyrics-ui) - 歌詞画面と描画の参考
-
-Melox は現在も開発中です。不具合は [Issues](https://github.com/Inefy-03/Melox/issues) に報告するか、[Pull Request](https://github.com/Inefy-03/Melox/pulls) を送ってください。
+GPLv3（[LICENSE](./LICENSE)）。本プロジェクトは派生フォークであり、上流の公式リリースではありません。

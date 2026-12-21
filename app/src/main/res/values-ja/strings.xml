@@ -22,7 +22,7 @@
     <string name="playlist_remove_selected_message">選択した %1$d 曲をこのプレイリストから削除しますか？</string>
     <string name="playlist_remove_selected_cancel">キャンセル</string>
     <string name="playlist_remove_selected_confirm">確認</string>
-    <string name="app_name">Melox</string>
+    <string name="app_name">弥乐 Miuix</string>
 
     <string name="navigation_home">ホーム</string>
     <string name="navigation_music">曲</string>
@@ -192,7 +192,7 @@
 
     <string name="no_track_selected">曲が選択されていません</string>
     <string name="player_time_unavailable">--:--</string>
-    <string name="mini_player_title">Melox</string>
+    <string name="mini_player_title">弥乐 Miuix</string>
     <string name="mini_player_empty">再生中の曲はありません</string>
     <string name="play">再生</string>
     <string name="pause">一時停止</string>
@@ -496,6 +496,7 @@
     <string name="settings_background_dim">壁紙の暗さ</string>
     <string name="settings_background_card_blur">カードのぼかし</string>
     <string name="settings_background_card_blur_disabled_summary">ぼかしがオフになっています</string>
+    <string name="settings_background_card_blur_static_summary">動作を軽くするため、カードは半透明素材を使用します</string>
     <string name="settings_background_card_opacity">カードの不透明度</string>
     <string name="settings_background_delete">画像を削除</string>
     <string name="settings_background_delete_title">使用中の画像を削除</string>

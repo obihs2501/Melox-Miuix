@@ -22,7 +22,7 @@
     <string name="playlist_remove_selected_message">确定移除已选的%1$d首歌曲吗?</string>
     <string name="playlist_remove_selected_cancel">取消</string>
     <string name="playlist_remove_selected_confirm">确认</string>
-    <string name="app_name">Melox</string>
+    <string name="app_name">弥乐 Miuix</string>
 
     <string name="navigation_home">首页</string>
     <string name="navigation_music">发现</string>
@@ -192,7 +192,7 @@
 
     <string name="no_track_selected">未选择歌曲</string>
     <string name="player_time_unavailable">--:--</string>
-    <string name="mini_player_title">Melox</string>
+    <string name="mini_player_title">弥乐 Miuix</string>
     <string name="mini_player_empty">暂无播放音乐</string>
     <string name="play">播放</string>
     <string name="pause">暂停</string>
@@ -496,6 +496,7 @@
     <string name="settings_background_dim">壁纸压暗</string>
     <string name="settings_background_card_blur">Card模糊</string>
     <string name="settings_background_card_blur_disabled_summary">模糊未开启</string>
+    <string name="settings_background_card_blur_static_summary">为保证流畅，卡片使用半透明材质</string>
     <string name="settings_background_card_opacity">Card不透明度</string>
     <string name="settings_background_delete">删除图片</string>
     <string name="settings_background_delete_title">删除当前图片</string>

@@ -22,7 +22,7 @@
     <string name="playlist_remove_selected_message">Remove the selected %1$d songs from this playlist?</string>
     <string name="playlist_remove_selected_cancel">Cancel</string>
     <string name="playlist_remove_selected_confirm">Confirm</string>
-    <string name="app_name">Melox</string>
+    <string name="app_name">弥乐 Miuix</string>
 
     <string name="navigation_home">Home</string>
     <string name="navigation_music">发现</string>
@@ -200,7 +200,7 @@
 
     <string name="no_track_selected">No track selected</string>
     <string name="player_time_unavailable">--:--</string>
-    <string name="mini_player_title">Melox</string>
+    <string name="mini_player_title">弥乐 Miuix</string>
     <string name="mini_player_empty">No music playing</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
@@ -516,6 +516,7 @@
     <string name="settings_background_dim">Wallpaper dimming</string>
     <string name="settings_background_card_blur">Card blur</string>
     <string name="settings_background_card_blur_disabled_summary">Blur is not enabled</string>
+    <string name="settings_background_card_blur_static_summary">Disabled for performance; cards use a translucent material</string>
     <string name="settings_background_card_opacity">Card opacity</string>
     <string name="settings_background_delete">Delete image</string>
     <string name="settings_background_delete_title">Delete current image</string>

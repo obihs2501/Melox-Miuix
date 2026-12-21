@@ -6,4 +6,13 @@
     <string name="cloud_details_failed">无法打开歌曲详情，请重试</string>
     <string name="cloud_playlist_add_failed">添加到网易云歌单失败，请重试</string>
     <string name="cloud_track_info">%1$s\n%2$s\n%3$s\n%4$s\n网易云音乐 · %5$d</string>
+    <string name="cloud_artist_hot_songs">热门歌曲</string>
+    <string name="cloud_artist_albums">专辑</string>
+    <string name="cloud_artist_all_songs">全部歌曲</string>
+    <string name="cloud_artist_stats">%1$d 首歌曲 · %2$d 张专辑</string>
+    <string name="cloud_artist_intro_expand">展开</string>
+    <string name="cloud_artist_intro_collapse">收起</string>
+    <string name="cloud_artist_empty">暂无歌曲</string>
+    <string name="cloud_artist_load_failed">歌手信息加载失败</string>
+    <string name="cloud_artist_unknown">未知歌手</string>
 </resources>

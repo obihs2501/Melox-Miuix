@@ -23,7 +23,7 @@
     <string name="playlist_remove_selected_message">Xóa %1$d bài hát đã chọn khỏi danh sách phát này?</string>
     <string name="playlist_remove_selected_cancel">Hủy</string>
     <string name="playlist_remove_selected_confirm">Xác nhận</string>
-    <string name="app_name">Melox</string>
+    <string name="app_name">弥乐 Miuix</string>
 
     <string name="navigation_home">Trang chủ</string>
     <string name="navigation_music">Bài hát</string>
@@ -201,7 +201,7 @@
 
     <string name="no_track_selected">Chưa chọn bài hát</string>
     <string name="player_time_unavailable">--:--</string>
-    <string name="mini_player_title">Melox</string>
+    <string name="mini_player_title">弥乐 Miuix</string>
     <string name="mini_player_empty">Không có nhạc đang phát</string>
     <string name="play">Phát</string>
     <string name="pause">Tạm dừng</string>
@@ -511,6 +511,7 @@
     <string name="settings_background_dim">Độ tối hình nền</string>
     <string name="settings_background_card_blur">Làm mờ thẻ</string>
     <string name="settings_background_card_blur_disabled_summary">Chưa bật hiệu ứng làm mờ</string>
+    <string name="settings_background_card_blur_static_summary">Đã tắt để đảm bảo mượt mà; thẻ dùng chất liệu trong mờ</string>
     <string name="settings_background_card_opacity">Độ đục của thẻ</string>
     <string name="settings_background_delete">Xóa ảnh</string>
     <string name="settings_background_delete_title">Xóa ảnh hiện tại</string>

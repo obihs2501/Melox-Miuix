@@ -1,7 +1,7 @@
 plugins { id("com.android.library") }
 
 android {
-    namespace = "com.melox.cloud.melox"
+    namespace = "com.milu.cloud.music"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig { minSdk = 28 }
     compileOptions {

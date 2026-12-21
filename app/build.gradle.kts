@@ -52,8 +52,8 @@ val gitBranch = providers.environmentVariable("GITHUB_REF_NAME").orNull ?: gitRe
 val branchLabel = gitBranch.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "-")
 val buildTime = ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX"))
-val appVersionName = "2.0.1-milu.${gitSha.take(7)}"
-val debugApkName = "MiluOnline-$branchLabel-${gitSha.take(7)}-debug.apk"
+val appVersionName = "2.1.0"
+val debugApkName = "MiluMiuix-$branchLabel-${gitSha.take(7)}-debug.apk"
 val releaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
     taskName.equals("assemble", ignoreCase = true) ||
         taskName.endsWith(":assemble", ignoreCase = true) ||
@@ -94,16 +94,16 @@ android {
         "../third_party/miuix/glass/src/top/yukonga/miuix/kmp/upstream/glass",
     ))
 
-    namespace = "com.melox.player"
+    namespace = "com.milu.music"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "com.melox.player"
+        applicationId = "com.milu.music"
         minSdk = 28
         targetSdk = 37
-        versionCode = 11
+        versionCode = 12
         versionName = appVersionName
         buildConfigField("String", "GIT_BRANCH", "\"${gitBranch.replace("\"", "\\\"")}\"")
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
@@ -174,12 +174,12 @@ abstract class RenameReleaseApkTask : DefaultTask() {
     @TaskAction
     fun copyVersionedApk() {
         val outputDirectory = apkDirectory.get().asFile
-        val targetFile = outputDirectory.resolve("Melox_${versionName.get()}.apk")
+        val targetFile = outputDirectory.resolve("MiluMiuix_${versionName.get()}.apk")
         val sourceFile = outputDirectory
             .listFiles { candidate ->
                 candidate.isFile &&
                     candidate.extension == "apk" &&
-                    !candidate.name.startsWith("Melox_")
+                    !candidate.name.startsWith("MiluMiuix_")
             }
             ?.maxByOrNull { candidate -> candidate.lastModified() }
 

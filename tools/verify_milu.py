@@ -8,18 +8,20 @@ import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 
-UI = 'app/src/main/java/com/melox/player/ui'
+UI = 'app/src/main/java/com/milu/music/ui'
 GLASS = 'third_party/miuix/glass/src/'
 BUILD = Path('app/build')
-PACKAGE = 'com.melox.player'
+PACKAGE = 'com.milu.music'
+VERSION_NAME = '2.1.0'
+VERSION_CODE = '12'
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 EXOPLAYER = 'androidx.media3:media3-exoplayer:1.12.0-rc01-melox'
 PROTECTED = {
-    'third_party': '95c00f51c86be5e9933cb04001c17930b95458a6',
+    'third_party': 'a72e5159e6e553c138b0621ffca0b166218a10a7',
     'app/libs': '5e87b857af28125db3f0c08048f3c9c6ab4e002d',
-    UI + '/component/playback': '938d817645b56c2106d497e1376efa71562e800d',
-    UI + '/navigation': '5a47934800867d4fccd57719f11723bfe3001806',
-    UI + '/screen/playback': 'a8434d6cab4933889231d3921fc130d19db3e2b2',
+    UI + '/component/playback': '52964e8e703be080d95b1a7bc5f4cf132c499ea3',
+    UI + '/navigation': '65a4012a9be205036699f3d0f8a17194508a80e0',
+    UI + '/screen/playback': '402bd4b2bf43776de2535daec2019f0a6d709c41',
 }
 FORBIDDEN = re.compile(
     r'MeloX(Theme|App|SettingsDetailActivity|ProviderServicesActivity|NeteaseLoginActivity|'
@@ -74,10 +76,9 @@ def manifest(path, packaged=False, release=False):
     check(package == expected, f'Unexpected package: {package}')
     if release:
         check(root.find('application').get(ANDROID + 'debuggable', 'false') == 'false', 'Debuggable release')
-        check(root.get(ANDROID + 'versionCode') == '11', 'Release version code mismatch')
+        check(root.get(ANDROID + 'versionCode') == VERSION_CODE, 'Release version code mismatch')
     if packaged:
-        check(root.get(ANDROID + 'versionName') == '2.0.1-milu.' + os.environ['GITHUB_SHA'][:7],
-              'Version mismatch')
+        check(root.get(ANDROID + 'versionName') == VERSION_NAME, 'Version mismatch')
     permissions = {p.get(ANDROID + 'name') for p in root if p.tag.startswith('uses-permission')}
     check(not permissions.intersection({'android.permission.READ_MEDIA_AUDIO', 'android.permission.READ_EXTERNAL_STORAGE'}),
           'Unexpected local audio permissions')
@@ -135,14 +136,14 @@ def apk(file, printed_manifest, release=False):
     sha = os.environ['GITHUB_SHA']
     branch = os.environ['GITHUB_REF_NAME']
     variant = 'release' if release else 'debug'
-    expected = (f'MiluOnline-{sha[:7]}-arm64-v8a-release.apk' if release else
-                f'MiluOnline-{branch.split("/")[-1]}-{sha[:7]}-debug.apk')
+    expected = (f'MiluMiuix-{sha[:7]}-arm64-v8a-release.apk' if release else
+                f'MiluMiuix-{branch.split("/")[-1]}-{sha[:7]}-debug.apk')
     check(file.name == expected, 'APK name mismatch')
     manifest(printed_manifest, packaged=True, release=release)
     with zipfile.ZipFile(file) as archive:
         abis = {p.split('/')[1] for p in archive.namelist() if p.startswith('lib/') and p.endswith('.so')}
         check(abis == {'arm64-v8a'}, f'Unexpected ABIs: {abis}')
-    configs = [p for p in (BUILD / 'generated').rglob('com/melox/player/BuildConfig.java') if variant in p.parts]
+    configs = [p for p in (BUILD / 'generated').rglob('com/milu/music/BuildConfig.java') if variant in p.parts]
     check(len(configs) == 1, f'Expected one generated {variant} BuildConfig, found {configs}')
     fields = dict(re.findall(r'String (\w+) = "([^"]+)";', configs[0].read_text(encoding='utf-8')))
     for field, expected in [('GIT_SHA', sha), ('GIT_BRANCH', branch), ('BUILD_TYPE', variant)]:
