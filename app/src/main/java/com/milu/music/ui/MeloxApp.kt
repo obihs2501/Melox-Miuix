@@ -155,6 +155,8 @@ import com.milu.music.ui.screen.library.rememberCloudRecentSongsState
 import com.milu.music.ui.navigation.secondaryPageEnterMotion
 import com.milu.music.ui.screen.discover.DiscoverScreen
 import com.milu.music.ui.screen.discover.rememberDiscoverPlaylistsState
+import com.milu.music.ui.screen.home.CloudHomeListKind
+import com.milu.music.ui.screen.home.CloudHomeListScreen
 import com.milu.music.ui.screen.home.HomeAccountChip
 import com.milu.music.ui.screen.home.HomeScreen
 import com.milu.music.ui.screen.home.homeGreetingRes
@@ -415,6 +417,9 @@ fun MeloxApp(
     var cloudPlaylistTitle by rememberSaveable { mutableStateOf("") }
     var selectedCloudAlbumId by rememberSaveable { mutableStateOf(0L) }
     var selectedCloudArtistId by rememberSaveable { mutableStateOf(0L) }
+    var cloudHomeListKind by rememberSaveable { mutableStateOf(CloudHomeListKind.Recommendations) }
+    var cloudHomeListTitle by rememberSaveable { mutableStateOf("每日推荐") }
+    var cloudHomeListTagId by rememberSaveable { mutableStateOf(0L) }
     var playlistParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
     var playlistPickerTracks by remember { mutableStateOf<List<MusicTrack>?>(null) }
     var playlistPickerOnAdded by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -1068,6 +1073,24 @@ fun MeloxApp(
                                         viewModel.playTracks(tracks, index)
                                     }
                                 },
+                                onOpenRecommendations = {
+                                    cloudHomeListKind = CloudHomeListKind.Recommendations
+                                    cloudHomeListTitle = "每日推荐"
+                                    cloudHomeListTagId = 0L
+                                    currentRoute = AppRoute.CLOUD_HOME_LIST
+                                },
+                                onOpenRadar = {
+                                    cloudHomeListKind = CloudHomeListKind.Radar
+                                    cloudHomeListTitle = "雷达歌单"
+                                    cloudHomeListTagId = 0L
+                                    currentRoute = AppRoute.CLOUD_HOME_LIST
+                                },
+                                onOpenHomeList = { kind, title, tagId ->
+                                    cloudHomeListKind = kind
+                                    cloudHomeListTitle = title
+                                    cloudHomeListTagId = tagId
+                                    currentRoute = AppRoute.CLOUD_HOME_LIST
+                                },
                             )
                         }
                     }
@@ -1177,6 +1200,7 @@ fun MeloxApp(
             AppRoute.PLAYLIST_DETAIL -> selectedPlaylistId
             AppRoute.CLOUD_ALBUM_DETAIL -> selectedCloudAlbumId.takeIf { it > 0L }?.toString()
             AppRoute.CLOUD_ARTIST_DETAIL -> selectedCloudArtistId.takeIf { it > 0L }?.toString()
+            AppRoute.CLOUD_HOME_LIST -> "${cloudHomeListKind.name}:$cloudHomeListTagId"
             else -> null
         }
         val baseNavBackStack = remember(
@@ -1862,6 +1886,23 @@ fun MeloxApp(
 
                                                     AppRoute.PLAYLISTS ->
                                                         libraryContent(currentOuterPadding, AppRoute.PLAYLISTS, navigateBack)
+
+                                                    AppRoute.CLOUD_HOME_LIST -> {
+                                                        CloudHomeListScreen(
+                                                            kind = cloudHomeListKind,
+                                                            title = cloudHomeListTitle,
+                                                            tagId = cloudHomeListTagId,
+                                                            tagName = cloudHomeListTitle,
+                                                            currentTrackId = currentTrackId,
+                                                            currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                                            bottomContentPadding = routeBottomPadding,
+                                                            onBack = navigateBack,
+                                                            onTrackClick = onSongListTrackClick,
+                                                            onCloudPlaylistClick = { playlist ->
+                                                                openCloudPlaylist(playlist, AppRoute.ROOT)
+                                                            },
+                                                        )
+                                                    }
 
                                                     AppRoute.CLOUD_ALBUM_DETAIL -> {
                                                         CloudAlbumDetailScreen(

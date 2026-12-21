@@ -7,11 +7,17 @@ import com.milu.cloud.api.CloudArtist
 import com.milu.cloud.api.CloudArtistDetail
 import com.milu.cloud.api.CloudAuthRepository
 import com.milu.cloud.api.CloudError
+import com.milu.cloud.api.CloudHomeAction
+import com.milu.cloud.api.CloudHomeActionKind
+import com.milu.cloud.api.CloudHomeBlock
+import com.milu.cloud.api.CloudHomeBlockKind
 import com.milu.cloud.api.CloudException
 import com.milu.cloud.api.CloudMv
 import com.milu.cloud.api.CloudMusicRepository
 import com.milu.cloud.api.CloudPage
 import com.milu.cloud.api.CloudPlaylist
+import com.milu.cloud.api.CloudStylePage
+import com.milu.cloud.api.CloudStyleTag
 import com.milu.cloud.api.CloudTrack
 import com.milu.cloud.api.RecommendationType
 import com.milu.cloud.api.Recommendations
@@ -274,6 +280,237 @@ internal class Music(
         return Recommendations(
             RecommendationType.NewChineseSongs,
             parseTracks(values).distinctBy(CloudTrack::id).take(GUEST_NEW_SONG_LIMIT),
+        )
+    }
+
+    override suspend fun homeBlocks(): List<CloudHomeBlock> {
+        val response = api.call(
+            "/api/homepage/block/page",
+            linkedMapOf("refresh" to "false"),
+            auth.state.value.revision,
+        )
+        val data = response.optJSONObject("data") ?: return emptyList()
+        val rows = data.optJSONArray("blocks") ?: return emptyList()
+        return buildList {
+            for (index in 0 until rows.length()) {
+                parseHomeBlock(rows.optJSONObject(index))?.let(::add)
+            }
+        }
+    }
+
+    override suspend fun styleTags(): List<CloudStyleTag> {
+        val response = api.call("/api/tag/list/get", emptyMap(), auth.state.value.revision)
+        val rows = response.optJSONArray("data") ?: return emptyList()
+        return buildList {
+            val seen = mutableSetOf<Long>()
+            for (index in 0 until rows.length()) {
+                val tag = rows.optJSONObject(index) ?: continue
+                val id = tag.optLong("tagId", -1L)
+                val name = tag.optCleanString("tagName") ?: continue
+                if (id > 0L && seen.add(id)) {
+                    add(CloudStyleTag(id, name, tag.optCleanString("picUrl")?.let(::secureUrl)))
+                }
+            }
+        }
+    }
+
+    override suspend fun styleSongs(tagId: Long, cursor: Long, size: Int): CloudStylePage {
+        if (tagId <= 0L || cursor < 0L || size <= 0) throw CloudException(CloudError.InvalidInput)
+        val capped = size.coerceAtMost(STYLE_SONG_PAGE_CAP)
+        val response = api.call(
+            "/api/style-tag/home/song",
+            linkedMapOf(
+                "tagId" to tagId.toString(),
+                "cursor" to cursor.toString(),
+                "size" to capped.toString(),
+                "sort" to "0",
+            ),
+            auth.state.value.revision,
+        )
+        val data = response.optJSONObject("data") ?: throw CloudException(CloudError.InvalidResponse)
+        val tracks = parseTracks(data.optJSONArray("songs")).distinctBy(CloudTrack::id)
+        val page = data.optJSONObject("page")
+        val hasMore = page?.optBoolean("more", false) == true && tracks.isNotEmpty()
+        val next = if (hasMore) cursor + capped else null
+        return CloudStylePage(tracks, next)
+    }
+
+    private fun parseHomeBlock(value: JSONObject?): CloudHomeBlock? {
+        value ?: return null
+        val code = value.optString("blockCode")
+        val showType = value.optString("showType")
+        val ignored = listOf(
+            "BANNER", "HOT_TOPIC", "YUNCUN_PRODUCED", "VIDEO_PLAYLIST", "MUSIC_CALENDAR",
+            "NEW_HOT_COMMENT", "PODCAST24", "VOICEBOOK", "LISTEN_LIVE", "FUN_CLUB", "MUSIC_MLOG",
+        )
+        if (ignored.any { code.contains(it) }) return null
+        val blockUi = value.optJSONObject("uiElement")
+        val blockTitle = blockUi?.optJSONObject("subTitle")?.optCleanString("title")
+        val moreLabel = blockUi?.optJSONObject("button")?.optCleanString("text")
+            ?.takeIf { it.isNotBlank() && it != "播放" }
+        val creatives = value.optJSONArray("creatives") ?: JSONArray()
+        if (code.contains("DRAGON_BALL") || showType == "DRAGON_BALL") {
+            val actions = ArrayList<CloudHomeAction>()
+            val seen = mutableSetOf<String>()
+            for (creativeIndex in 0 until creatives.length()) {
+                val resources = creatives.optJSONObject(creativeIndex)?.optJSONArray("resources") ?: continue
+                for (resourceIndex in 0 until resources.length()) {
+                    val resource = resources.optJSONObject(resourceIndex) ?: continue
+                    val ui = resource.optJSONObject("uiElement")
+                    val title = ui?.optJSONObject("mainTitle")?.optCleanString("title") ?: continue
+                    val action = resource.optCleanString("action")
+                        ?: resource.optCleanString("resourceUrl").orEmpty()
+                    val kind = classifyHomeAction(title, action)
+                    if (kind == CloudHomeActionKind.Other) continue
+                    if (!seen.add("${kind.name}:$title")) continue
+                    val image = ui.optJSONObject("image")?.optCleanString("imageUrl")?.let(::secureUrl)
+                    actions += CloudHomeAction(title = title, image = image, kind = kind)
+                }
+            }
+            if (actions.isEmpty()) return null
+            return CloudHomeBlock(
+                code = code,
+                title = blockTitle,
+                moreLabel = moreLabel,
+                kind = CloudHomeBlockKind.DragonBall,
+                actions = actions,
+            )
+        }
+        val playlists = LinkedHashMap<Long, CloudPlaylist>()
+        val tracks = LinkedHashMap<Long, CloudTrack>()
+        val tags = LinkedHashMap<Long, CloudStyleTag>()
+        var voiceCount = 0
+        for (creativeIndex in 0 until creatives.length()) {
+            val resources = creatives.optJSONObject(creativeIndex)?.optJSONArray("resources") ?: continue
+            for (resourceIndex in 0 until resources.length()) {
+                val resource = resources.optJSONObject(resourceIndex) ?: continue
+                val type = resource.optString("resourceType")
+                val ui = resource.optJSONObject("uiElement")
+                val title = ui?.optJSONObject("mainTitle")?.optCleanString("title")
+                    ?: ui?.optJSONObject("subTitle")?.optCleanString("title")
+                    ?: resource.optCleanString("name")
+                val image = ui?.optJSONObject("image")?.optCleanString("imageUrl")?.let(::secureUrl)
+                val ext = resource.optJSONObject("resourceExtInfo")
+                when {
+                    type == "list" -> {
+                        val id = resource.optCleanString("resourceId")?.toLongOrNull() ?: continue
+                        if (id <= 0L || title == null) continue
+                        playlists[id] = CloudPlaylist(
+                            id = id,
+                            title = title,
+                            cover = image,
+                            count = ext?.optInt("trackCount", 0)?.coerceAtLeast(0) ?: 0,
+                            liked = false,
+                        )
+                    }
+                    type == "song" -> {
+                        val song = ext?.optJSONObject("songData") ?: ext?.optJSONObject("song")
+                        var parsed = parseTrack(song)
+                        if (parsed == null) {
+                            val id = resource.optCleanString("resourceId")?.toLongOrNull()
+                            if (id != null && id > 0L) {
+                                val artists = ext?.optJSONArray("artists")?.let { values ->
+                                    buildList {
+                                        for (i in 0 until values.length()) {
+                                            values.optJSONObject(i)?.optCleanString("name")?.let(::add)
+                                        }
+                                    }
+                                }.orEmpty()
+                                parsed = CloudTrack(
+                                    id = id,
+                                    title = title ?: "未知歌曲",
+                                    artists = artists.ifEmpty { listOf("未知歌手") },
+                                    album = "",
+                                    durationMs = ext?.optLong("duration", 0L)?.coerceAtLeast(0L) ?: 0L,
+                                    artwork = image,
+                                )
+                            }
+                        }
+                        if (parsed != null) tracks[parsed.id] = parsed
+                    }
+                    type == "voice" || type == "program" || type == "djprogram" -> {
+                        val program = ext?.optJSONObject("djProgram") ?: ext?.optJSONObject("program")
+                        val parsed = parseProgramTrack(program, image) ?: continue
+                        tracks[parsed.id] = parsed
+                        voiceCount++
+                    }
+                    type.contains("style", ignoreCase = true) || type.contains("tag", ignoreCase = true) -> {
+                        val id = resource.optCleanString("resourceId")?.toLongOrNull()
+                            ?: ext?.optLong("tagId", -1L)?.takeIf { it > 0L }
+                            ?: continue
+                        if (id <= 0L || title == null) continue
+                        tags[id] = CloudStyleTag(id, title, image)
+                    }
+                }
+            }
+        }
+        val kind: CloudHomeBlockKind
+        when {
+            tags.isNotEmpty() -> kind = CloudHomeBlockKind.Styles
+            playlists.isNotEmpty() -> kind = CloudHomeBlockKind.Playlists
+            tracks.isNotEmpty() -> {
+                val podcastTitle = blockTitle?.contains("播客") == true || blockTitle?.contains("节目") == true ||
+                    blockTitle?.contains("有声") == true
+                kind = if (voiceCount > 0 || podcastTitle) CloudHomeBlockKind.Podcasts else CloudHomeBlockKind.Songs
+            }
+            else -> return null
+        }
+        val firstCreativeTitle = creatives.optJSONObject(0)
+            ?.optJSONObject("uiElement")
+            ?.optJSONObject("mainTitle")
+            ?.optCleanString("title")
+        val title = blockTitle ?: firstCreativeTitle ?: when (kind) {
+            CloudHomeBlockKind.Styles -> "你可能感兴趣的风格"
+            CloudHomeBlockKind.Playlists -> "推荐歌单"
+            CloudHomeBlockKind.Podcasts -> "热门播客"
+            else -> null
+        }
+        return CloudHomeBlock(
+            code = code,
+            title = title,
+            moreLabel = moreLabel,
+            kind = kind,
+            playlists = playlists.values.toList(),
+            tracks = tracks.values.toList(),
+            tags = tags.values.toList(),
+        )
+    }
+
+    private fun classifyHomeAction(title: String, action: String): CloudHomeActionKind {
+        val text = title.replace(" ", "")
+        return when {
+            action.contains("songrcmd", ignoreCase = true) || text.contains("每日推荐") -> CloudHomeActionKind.Daily
+            action.contains("privatefm", ignoreCase = true) || text.contains("漫游") ||
+                text.contains("私人FM") -> CloudHomeActionKind.Roam
+            text.contains("雷达") -> CloudHomeActionKind.Radar
+            text.contains("心动") -> CloudHomeActionKind.Heart
+            text.contains("相似") -> CloudHomeActionKind.Similar
+            action.contains("playlistCollection", ignoreCase = true) || text.contains("歌单") -> CloudHomeActionKind.Playlists
+            action.contains("ranklist", ignoreCase = true) || text.contains("排行榜") ||
+                text.contains("榜单") -> CloudHomeActionKind.Charts
+            else -> CloudHomeActionKind.Other
+        }
+    }
+
+    private fun parseProgramTrack(program: JSONObject?, fallbackCover: String?): CloudTrack? {
+        program ?: return null
+        val mainSong = program.optJSONObject("mainSong") ?: return null
+        val base = parseTrack(mainSong) ?: return null
+        val radio = program.optJSONObject("radio")
+        val dj = program.optJSONObject("dj")
+        val cover = sequenceOf(
+            program.optCleanString("coverUrl"),
+            radio?.optCleanString("picUrl"),
+            radio?.optCleanString("coverUrl"),
+        ).mapNotNull { it }.firstOrNull()?.let(::secureUrl) ?: fallbackCover
+        val name = program.optCleanString("name") ?: base.title
+        val djName = dj?.optCleanString("nickname") ?: radio?.optCleanString("name") ?: "播客"
+        val radioName = radio?.optCleanString("name").orEmpty()
+        return base.copy(
+            title = name,
+            artists = listOf(djName),
+            album = radioName,
+            artwork = cover ?: base.artwork,
         )
     }
 
@@ -1145,6 +1382,7 @@ internal class Music(
         const val ARTIST_ALBUMS_PAGE_CAP = 50
         const val RECENT_SONGS_LIMIT = 200
         const val EXPLORE_PLAYLIST_LIMIT = 100
+        const val STYLE_SONG_PAGE_CAP = 100
         const val SIMILAR_SONG_LIMIT = 50
         const val HOME_SONG_LIMIT = 30
         const val GUEST_NEW_SONG_LIMIT = 30

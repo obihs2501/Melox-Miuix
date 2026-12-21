@@ -3,9 +3,14 @@ package com.milu.music.ui.screen.home
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.toImageVector
+import com.milu.cloud.api.CloudHomeAction
+import com.milu.cloud.api.CloudHomeActionKind
+import com.milu.cloud.api.CloudHomeBlockKind
 import com.milu.cloud.api.CloudPlaylist
+import com.milu.cloud.api.CloudStyleTag
 import com.milu.cloud.api.RecommendationType
 import com.milu.music.R
+import com.milu.music.cloud.toMusicTrack
 import com.milu.music.model.MusicTrack
 import com.milu.music.ui.PlayerPagerNavigationSpringSpec
 import androidx.compose.runtime.getValue
@@ -131,24 +136,16 @@ internal fun HomeScreen(
     onPlaySimilar: () -> Unit = {},
     similarLoading: Boolean = false,
     onPlayCloudTracks: (List<MusicTrack>, Int) -> Unit = { _, _ -> },
+    onOpenRecommendations: () -> Unit = {},
+    onOpenRadar: () -> Unit = {},
+    onOpenHomeList: (CloudHomeListKind, String, Long) -> Unit = { _, _, _ -> },
 ) {
+    val homeBlocksController = rememberCloudHomeBlocks()
     val cloudSongRadioController = rememberCloudSongRadio()
     val cloudPlaylistsController = rememberCloudRecommendedPlaylists()
     val cloudChartPlaylistsController = rememberCloudChartPlaylists()
-    val newSongsController = rememberCloudHomeTrackRow("new_songs") { music ->
-        music.newSongs(HomeTrackRowLimit)
-    }
     val podcastController = rememberCloudHomeTrackRow("podcasts") { music ->
         music.podcasts(HomeTrackRowLimit)
-    }
-    val cloudAccountKey = rememberCloudHomeAccountKey()
-    val signedIn = cloudAccountKey.accountId != null
-    val newSongsTracks = (newSongsController.state as? CloudSongRadioState.Loaded)
-        ?.tracks.orEmpty()
-    val podcastTracks = (podcastController.state as? CloudSongRadioState.Loaded)
-        ?.tracks.orEmpty()
-    val radarPlaylists = remember(myCloudPlaylistsState.playlists) {
-        myCloudPlaylistsState.playlists.filter { "雷达" in it.title }
     }
     val cloudRecommendationState = cloudRecommendationController.state
     val cloudRecommendations = cloudRecommendationState as? CloudHomeRecommendationState.Loaded
@@ -158,9 +155,17 @@ internal fun HomeScreen(
         RecommendationType.Daily -> R.string.cloud_home_daily_recommendations
         null -> R.string.home_recommendation_title
     }
-    val currentOnRecommendationGestureActiveChanged by rememberUpdatedState(
-        onRecommendationGestureActiveChanged,
-    )
+    val radioState = cloudSongRadioController.state
+    val radioTracks = (radioState as? CloudSongRadioState.Loaded)?.tracks.orEmpty()
+    val radioLoading = radioState is CloudSongRadioState.Loading
+    val podcastTracks = (podcastController.state as? CloudSongRadioState.Loaded)
+        ?.tracks.orEmpty()
+    val startRoam: () -> Unit = {
+        when {
+            radioTracks.isNotEmpty() -> onRoamStart(radioTracks)
+            !radioLoading -> cloudSongRadioController.refresh()
+        }
+    }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -175,254 +180,588 @@ internal fun HomeScreen(
             ),
             overscrollEffect = null,
         ) {
-            item(key = "home_quick_actions", contentType = "quick_actions") {
-                val radioTracks = (cloudSongRadioController.state as? CloudSongRadioState.Loaded)
-                    ?.tracks.orEmpty()
-                val radioLoading = cloudSongRadioController.state is CloudSongRadioState.Loading
-                val dailyLoading = cloudRecommendationState is CloudHomeRecommendationState.Loading
-                HomeQuickActionsPager(
-                    dailyLoading = dailyLoading,
-                    onDailyClick = {
-                        when {
-                            recommendationTracks.isNotEmpty() -> onPlayQueue(recommendationTracks)
-                            cloudRecommendationState is CloudHomeRecommendationState.Failed ->
-                                cloudRecommendationController.retry()
-                        }
-                    },
-                    hotLoading = hotChartLoading,
-                    onHotClick = onPlayHotChart,
-                    heartLoading = heartLoading,
-                    onHeartClick = onPlayHeartMode,
+            item(key = "home_hero", contentType = "hero") {
+                HomeHeroCards(
                     roamActive = roamActive,
                     roamLoading = radioLoading,
-                    onRoamClick = {
-                        when {
-                            radioTracks.isNotEmpty() -> onRoamStart(radioTracks)
-                            !radioLoading -> cloudSongRadioController.refresh()
-                        }
-                    },
-                    onRadarClick = {
-                        val radar = radarPlaylists.firstOrNull()
-                        when {
-                            radar != null -> onCloudPlaylistClick(radar)
-                            !signedIn -> onOpenAccount()
-                            else -> myCloudPlaylistsState.retry()
-                        }
-                    },
-                    similarLoading = similarLoading,
-                    onSimilarClick = onPlaySimilar,
-                    onGestureActiveChanged = { active ->
-                        currentOnRecommendationGestureActiveChanged(active)
-                    },
+                    onRoamClick = startRoam,
+                    onRadarClick = onOpenRadar,
                 )
             }
-            item(key = "home_recommendation_title") {
-                HomeSectionTitle(recommendationTitleRes)
-            }
-            when {
-                recommendationTracks.isNotEmpty() -> item(key = "home_recommendations") {
-                    HomeTrackColumns(
-                        tracks = recommendationTracks,
-                        onTrackClick = { index ->
-                            recommendationTracks.getOrNull(index)?.let { track ->
-                                onRecommendationClick(track, recommendationTracks)
-                            }
-                        },
-                    )
+            when (val blocksState = homeBlocksController.state) {
+                CloudHomeBlocksState.Loading -> item(key = "home_blocks_loading") {
+                    HomeCloudSectionLoadingCard()
                 }
 
-                cloudRecommendationState is CloudHomeRecommendationState.Loading ->
-                    item(key = "home_recommendation_loading") {
-                        HomeCloudSectionLoadingCard()
+                CloudHomeBlocksState.Failed -> {
+                    item(key = "home_fallback_daily_title") {
+                        HomeSectionTitle(recommendationTitleRes)
                     }
-
-                cloudRecommendationState is CloudHomeRecommendationState.Failed ->
-                    item(key = "home_recommendation_cloud_error") {
-                        HomeRecommendationRetryCard(
-                            onRetry = cloudRecommendationController::retry,
-                        )
-                    }
-
-                else -> item(key = "home_recommendation_empty") {
-                    HomeCloudSectionMessageCard(
-                        title = stringResource(R.string.cloud_home_recommendations_empty),
-                    )
-                }
-            }
-
-            if (newSongsTracks.isNotEmpty()) {
-                item(key = "home_new_songs_title") {
-                    HomeSectionTitle(R.string.cloud_home_new_songs_title)
-                }
-                item(key = "home_new_songs") {
-                    HomeTrackColumns(
-                        tracks = newSongsTracks,
-                        onTrackClick = { index -> onPlayCloudTracks(newSongsTracks, index) },
-                    )
-                }
-            }
-
-            item(key = "home_charts_title") {
-                HomeSectionTitle(R.string.cloud_home_charts_title)
-            }
-            item(key = "home_charts") {
-                when (val chartsState = cloudChartPlaylistsController.state) {
-                    CloudRecommendedPlaylistsState.Loading -> HomeCloudSectionLoadingCard()
-
-                    CloudRecommendedPlaylistsState.Failed -> HomeCloudSectionMessageCard(
-                        title = stringResource(R.string.cloud_home_charts_failed),
-                        description = stringResource(R.string.cloud_home_error_description),
-                        actionLabel = stringResource(R.string.cloud_home_retry),
-                        onAction = cloudChartPlaylistsController::retry,
-                    )
-
-                    is CloudRecommendedPlaylistsState.Loaded -> {
-                        val charts = chartsState.playlists
-                        if (charts.isEmpty()) {
-                            HomeCloudSectionMessageCard(
-                                title = stringResource(R.string.cloud_home_charts_empty),
-                            )
-                        } else {
-                            HomeCollectionRow(
-                                playlists = charts,
-                                onCloudPlaylistClick = onCloudPlaylistClick,
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(key = "home_song_radio_title") {
-                HomeSectionTitle(
-                    stringRes = R.string.cloud_home_song_radio_title,
-                    trailingText = stringResource(R.string.cloud_home_song_radio_refresh),
-                    onTrailingClick = cloudSongRadioController::refresh,
-                )
-            }
-            item(key = "home_song_radio") {
-                when (val radioState = cloudSongRadioController.state) {
-                    CloudSongRadioState.Loading -> HomeCloudSectionLoadingCard()
-
-                    CloudSongRadioState.Failed -> HomeCloudSectionMessageCard(
-                        title = stringResource(R.string.cloud_home_song_radio_failed),
-                        description = stringResource(R.string.cloud_home_error_description),
-                        actionLabel = stringResource(R.string.cloud_home_retry),
-                        onAction = cloudSongRadioController::retry,
-                    )
-
-                    is CloudSongRadioState.Loaded -> {
-                        val radioTracks = radioState.tracks
-                        if (radioTracks.isEmpty()) {
-                            HomeCloudSectionMessageCard(
-                                title = stringResource(R.string.cloud_home_song_radio_empty),
-                            )
-                        } else {
+                    when {
+                        recommendationTracks.isNotEmpty() -> item(key = "home_fallback_daily") {
                             HomeTrackColumns(
-                                tracks = radioTracks,
+                                tracks = recommendationTracks,
                                 onTrackClick = { index ->
-                                    val rotated = radioTracks.drop(index) + radioTracks.take(index)
-                                    if (rotated.isNotEmpty()) {
-                                        onRoamStart(rotated)
+                                    recommendationTracks.getOrNull(index)?.let { track ->
+                                        onRecommendationClick(track, recommendationTracks)
                                     }
                                 },
                             )
                         }
-                    }
-                }
-            }
-
-            item(key = "home_cloud_playlists_title") {
-                HomeSectionTitle(R.string.cloud_home_recommended_playlists_title)
-            }
-            item(key = "home_cloud_playlists") {
-                when (val playlistsState = cloudPlaylistsController.state) {
-                    CloudRecommendedPlaylistsState.Loading -> HomeCloudSectionLoadingCard()
-
-                    CloudRecommendedPlaylistsState.Failed -> HomeCloudSectionMessageCard(
-                        title = stringResource(R.string.cloud_home_recommended_playlists_failed),
-                        description = stringResource(R.string.cloud_home_error_description),
-                        actionLabel = stringResource(R.string.cloud_home_retry),
-                        onAction = cloudPlaylistsController::retry,
-                    )
-
-                    is CloudRecommendedPlaylistsState.Loaded -> {
-                        val cloudPlaylists = playlistsState.playlists
-                        if (cloudPlaylists.isEmpty()) {
+                        cloudRecommendationState is CloudHomeRecommendationState.Loading ->
+                            item(key = "home_fallback_daily_loading") { HomeCloudSectionLoadingCard() }
+                        cloudRecommendationState is CloudHomeRecommendationState.Failed ->
+                            item(key = "home_fallback_daily_failed") {
+                                HomeRecommendationRetryCard(onRetry = cloudRecommendationController::retry)
+                            }
+                        else -> item(key = "home_fallback_daily_empty") {
                             HomeCloudSectionMessageCard(
-                                title = stringResource(R.string.cloud_home_recommended_playlists_empty),
+                                title = stringResource(R.string.cloud_home_recommendations_empty),
                             )
-                        } else {
-                            HomeCollectionRow(
-                                playlists = cloudPlaylists,
-                                onCloudPlaylistClick = onCloudPlaylistClick,
+                        }
+                    }
+                    if (radioTracks.isNotEmpty()) {
+                        item(key = "home_fallback_radio_title") {
+                            HomeSectionTitle(
+                                stringRes = R.string.cloud_home_song_radio_title,
+                                trailingText = stringResource(R.string.cloud_home_song_radio_refresh),
+                                onTrailingClick = cloudSongRadioController::refresh,
+                            )
+                        }
+                        item(key = "home_fallback_radio") {
+                            HomeTrackColumns(
+                                tracks = radioTracks,
+                                onTrackClick = { index ->
+                                    val rotated = radioTracks.drop(index) + radioTracks.take(index)
+                                    if (rotated.isNotEmpty()) onRoamStart(rotated)
+                                },
+                            )
+                        }
+                    }
+                    item(key = "home_fallback_charts_title") {
+                        HomeSectionTitle(R.string.cloud_home_charts_title)
+                    }
+                    item(key = "home_fallback_charts") {
+                        when (val chartsState = cloudChartPlaylistsController.state) {
+                            CloudRecommendedPlaylistsState.Loading -> HomeCloudSectionLoadingCard()
+                            CloudRecommendedPlaylistsState.Failed -> HomeCloudSectionMessageCard(
+                                title = stringResource(R.string.cloud_home_charts_failed),
+                                description = stringResource(R.string.cloud_home_error_description),
+                                actionLabel = stringResource(R.string.cloud_home_retry),
+                                onAction = cloudChartPlaylistsController::retry,
+                            )
+                            is CloudRecommendedPlaylistsState.Loaded -> {
+                                if (chartsState.playlists.isEmpty()) {
+                                    HomeCloudSectionMessageCard(
+                                        title = stringResource(R.string.cloud_home_charts_empty),
+                                    )
+                                } else {
+                                    HomeCollectionRow(
+                                        playlists = chartsState.playlists,
+                                        onCloudPlaylistClick = onCloudPlaylistClick,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item(key = "home_fallback_playlists_title") {
+                        HomeSectionTitle(R.string.cloud_home_recommended_playlists_title)
+                    }
+                    item(key = "home_fallback_playlists") {
+                        when (val playlistsState = cloudPlaylistsController.state) {
+                            CloudRecommendedPlaylistsState.Loading -> HomeCloudSectionLoadingCard()
+                            CloudRecommendedPlaylistsState.Failed -> HomeCloudSectionMessageCard(
+                                title = stringResource(R.string.cloud_home_recommended_playlists_failed),
+                                description = stringResource(R.string.cloud_home_error_description),
+                                actionLabel = stringResource(R.string.cloud_home_retry),
+                                onAction = cloudPlaylistsController::retry,
+                            )
+                            is CloudRecommendedPlaylistsState.Loaded -> {
+                                if (playlistsState.playlists.isEmpty()) {
+                                    HomeCloudSectionMessageCard(
+                                        title = stringResource(R.string.cloud_home_recommended_playlists_empty),
+                                    )
+                                } else {
+                                    HomeCollectionRow(
+                                        playlists = playlistsState.playlists,
+                                        onCloudPlaylistClick = onCloudPlaylistClick,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (podcastTracks.isNotEmpty()) {
+                        item(key = "home_fallback_podcasts_title") {
+                            HomeSectionTitle(R.string.cloud_home_podcasts_title)
+                        }
+                        item(key = "home_fallback_podcasts") {
+                            HomeTrackColumns(
+                                tracks = podcastTracks,
+                                onTrackClick = { index -> onPlayCloudTracks(podcastTracks, index) },
                             )
                         }
                     }
                 }
-            }
 
-            if (signedIn) {
-                item(key = "home_my_cloud_playlists_title") {
-                    HomeSectionTitle(
-                        stringRes = R.string.cloud_home_my_playlists_title,
-                        trailingText = stringResource(R.string.cloud_home_view_all),
-                        onTrailingClick = onOpenPlaylists,
-                    )
-                }
-                item(key = "home_my_cloud_playlists") {
-                    val myPlaylists = myCloudPlaylistsState.playlists
-                    when {
-                        myCloudPlaylistsState.loginExpired -> HomeCloudSectionMessageCard(
-                            title = stringResource(R.string.cloud_playback_expired),
-                            actionLabel = stringResource(R.string.cloud_playback_login),
-                            onAction = onOpenAccount,
-                        )
-                        myCloudPlaylistsState.failed && myPlaylists.isEmpty() ->
-                            HomeCloudSectionMessageCard(
-                                title = stringResource(R.string.cloud_home_my_playlists_failed),
-                                description = stringResource(R.string.cloud_home_error_description),
-                                actionLabel = stringResource(R.string.cloud_home_retry),
-                                onAction = myCloudPlaylistsState::retry,
+                is CloudHomeBlocksState.Loaded -> {
+                    val blocks = blocksState.blocks
+                    val dragon = blocks.firstOrNull { it.kind == CloudHomeBlockKind.DragonBall }
+                    if (dragon != null && dragon.actions.isNotEmpty()) {
+                        item(key = "home_dragon_ball", contentType = "dragon_ball") {
+                            HomeDragonBallRow(
+                                actions = dragon.actions,
+                                dailyLoading = cloudRecommendationState is CloudHomeRecommendationState.Loading,
+                                heartLoading = heartLoading,
+                                similarLoading = similarLoading,
+                                roamLoading = radioLoading,
+                                roamActive = roamActive,
+                                onDailyClick = onOpenRecommendations,
+                                onRoamClick = startRoam,
+                                onRadarClick = onOpenRadar,
+                                onHeartClick = onPlayHeartMode,
+                                onSimilarClick = onPlaySimilar,
+                                onPlaylistsClick = {
+                                    onOpenHomeList(CloudHomeListKind.Playlists, "推荐歌单", 0L)
+                                },
+                                onChartsClick = {
+                                    onOpenHomeList(CloudHomeListKind.Charts, "排行榜", 0L)
+                                },
                             )
+                        }
+                    }
+                    blocks
+                        .filter { it.kind != CloudHomeBlockKind.DragonBall }
+                        .forEachIndexed { index, block ->
+                            val keyPrefix = "home_block_${block.code}_$index"
+                            when (block.kind) {
+                                CloudHomeBlockKind.Styles -> {
+                                    if (block.tags.isNotEmpty()) {
+                                        item(key = "${keyPrefix}_title") {
+                                            HomeSectionTitleText(
+                                                title = block.title ?: "试试这些？你可能感兴趣的",
+                                            )
+                                        }
+                                        item(key = "${keyPrefix}_tags") {
+                                            HomeStyleTagsRow(
+                                                tags = block.tags,
+                                                onTagClick = { tag ->
+                                                    onOpenHomeList(CloudHomeListKind.Style, tag.name, tag.id)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
 
-                        !myCloudPlaylistsState.loaded && myPlaylists.isEmpty() ->
-                            HomeCloudSectionLoadingCard()
+                                CloudHomeBlockKind.Playlists -> {
+                                    if (block.playlists.isNotEmpty()) {
+                                        val isRadar = block.title?.contains("雷达") == true ||
+                                            block.playlists.any { "雷达" in it.title }
+                                        item(key = "${keyPrefix}_title") {
+                                            HomeSectionTitleText(
+                                                title = block.title ?: if (isRadar) "雷达歌单" else "推荐歌单",
+                                                trailingText = "更多 >",
+                                                onTrailingClick = {
+                                                    if (isRadar) {
+                                                        onOpenRadar()
+                                                    } else {
+                                                        onOpenHomeList(
+                                                            CloudHomeListKind.Playlists,
+                                                            block.title ?: "推荐歌单",
+                                                            0L,
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        item(key = "${keyPrefix}_row") {
+                                            HomeCollectionRow(
+                                                playlists = block.playlists,
+                                                onCloudPlaylistClick = onCloudPlaylistClick,
+                                            )
+                                        }
+                                    }
+                                }
 
-                        myPlaylists.isEmpty() -> HomeCloudSectionMessageCard(
-                            title = stringResource(R.string.cloud_home_my_playlists_empty),
-                        )
+                                CloudHomeBlockKind.Songs -> {
+                                    if (block.tracks.isNotEmpty()) {
+                                        val tracks = block.tracks.map { it.toMusicTrack() }
+                                        item(key = "${keyPrefix}_title") {
+                                            HomeSectionTitleText(title = block.title ?: "推荐歌曲")
+                                        }
+                                        item(key = "${keyPrefix}_row") {
+                                            HomeTrackColumns(
+                                                tracks = tracks,
+                                                onTrackClick = { trackIndex ->
+                                                    onPlayCloudTracks(tracks, trackIndex)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
 
-                        else -> HomeCollectionRow(
-                            playlists = myPlaylists,
-                            onCloudPlaylistClick = onCloudPlaylistClick,
+                                CloudHomeBlockKind.Podcasts -> {
+                                    if (block.tracks.isNotEmpty()) {
+                                        val tracks = block.tracks.map { it.toMusicTrack() }
+                                        item(key = "${keyPrefix}_title") {
+                                            HomeSectionTitleText(
+                                                title = block.title ?: "热门播客",
+                                                trailingText = block.moreLabel?.let { "$it >" },
+                                                onTrailingClick = {
+                                                    onOpenHomeList(
+                                                        CloudHomeListKind.Podcasts,
+                                                        block.title ?: "热门播客",
+                                                        0L,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        item(key = "${keyPrefix}_row") {
+                                            HomeTrackColumns(
+                                                tracks = tracks,
+                                                onTrackClick = { trackIndex ->
+                                                    onPlayCloudTracks(tracks, trackIndex)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                CloudHomeBlockKind.DragonBall -> Unit
+                            }
+                        }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeroCards(
+    roamActive: Boolean,
+    roamLoading: Boolean,
+    onRoamClick: () -> Unit,
+    onRadarClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        HomeHeroCard(
+            title = stringResource(R.string.cloud_home_quick_roam),
+            subtitle = when {
+                roamActive -> stringResource(R.string.cloud_home_quick_roam_active)
+                roamLoading -> stringResource(R.string.cloud_home_quick_loading)
+                else -> stringResource(R.string.cloud_home_quick_roam_summary)
+            },
+            symbol = MiuixIcons.Symbol.SoundWave.toImageVector(),
+            colors = QuickRoamColors,
+            loading = roamLoading && !roamActive,
+            highlighted = roamActive,
+            onClick = onRoamClick,
+            modifier = Modifier.weight(1f),
+        )
+        HomeHeroCard(
+            title = stringResource(R.string.cloud_home_quick_radar),
+            subtitle = "每日更新 · 专属推荐",
+            symbol = MiuixIcons.Symbol.Satellite.toImageVector(),
+            colors = QuickRadarColors,
+            loading = false,
+            highlighted = false,
+            onClick = onRadarClick,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun HomeHeroCard(
+    title: String,
+    subtitle: String,
+    symbol: ImageVector,
+    colors: List<Color>,
+    loading: Boolean,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .height(118.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(colors = colors))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+    ) {
+        Icon(
+            imageVector = symbol,
+            contentDescription = null,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 10.dp, end = 10.dp)
+                .size(64.dp),
+            tint = Color.White.copy(alpha = 0.24f),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(14.dp),
+        ) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.title4.copy(fontSize = 18.sp),
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                modifier = Modifier.padding(top = 3.dp),
+                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                color = Color.White.copy(alpha = if (highlighted) 0.98f else 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (loading) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+                    .size(22.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                InfiniteProgressIndicator(color = Color.White)
+            }
+        }
+    }
+}
+
+private data class HomeDragonBallEntry(
+    val title: String,
+    val symbol: ImageVector,
+    val loading: Boolean,
+    val highlighted: Boolean,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun HomeDragonBallRow(
+    actions: List<CloudHomeAction>,
+    dailyLoading: Boolean,
+    heartLoading: Boolean,
+    similarLoading: Boolean,
+    roamLoading: Boolean,
+    roamActive: Boolean,
+    onDailyClick: () -> Unit,
+    onRoamClick: () -> Unit,
+    onRadarClick: () -> Unit,
+    onHeartClick: () -> Unit,
+    onSimilarClick: () -> Unit,
+    onPlaylistsClick: () -> Unit,
+    onChartsClick: () -> Unit,
+) {
+    val entries = actions.mapNotNull { action ->
+        val symbol: ImageVector
+        val loading: Boolean
+        val highlighted: Boolean
+        val onClick: () -> Unit
+        when (action.kind) {
+            CloudHomeActionKind.Daily -> {
+                symbol = MiuixIcons.Symbol.DailySelection.toImageVector()
+                loading = dailyLoading; highlighted = false; onClick = onDailyClick
+            }
+            CloudHomeActionKind.Roam -> {
+                symbol = MiuixIcons.Symbol.SoundWave.toImageVector()
+                loading = roamLoading && !roamActive; highlighted = roamActive; onClick = onRoamClick
+            }
+            CloudHomeActionKind.Radar -> {
+                symbol = MiuixIcons.Symbol.Satellite.toImageVector()
+                loading = false; highlighted = false; onClick = onRadarClick
+            }
+            CloudHomeActionKind.Heart -> {
+                symbol = MiuixIcons.Symbol.FavoritesFill.toImageVector()
+                loading = heartLoading; highlighted = false; onClick = onHeartClick
+            }
+            CloudHomeActionKind.Similar -> {
+                symbol = MiuixIcons.Symbol.SimilarFilter.toImageVector()
+                loading = similarLoading; highlighted = false; onClick = onSimilarClick
+            }
+            CloudHomeActionKind.Playlists -> {
+                symbol = MiuixIcons.Symbol.Music1.toImageVector()
+                loading = false; highlighted = false; onClick = onPlaylistsClick
+            }
+            CloudHomeActionKind.Charts -> {
+                symbol = MiuixIcons.Symbol.Starred.toImageVector()
+                loading = false; highlighted = false; onClick = onChartsClick
+            }
+            CloudHomeActionKind.Other -> return@mapNotNull null
+        }
+        HomeDragonBallEntry(action.title, symbol, loading, highlighted, onClick)
+    }.distinctBy { it.title }
+    if (entries.isEmpty()) return
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 18.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        itemsIndexed(
+            items = entries,
+            key = { _, entry -> entry.title },
+        ) { _, entry ->
+            val interactionSource = remember { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .width(64.dp)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = entry.onClick,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            if (entry.highlighted) {
+                                MiuixTheme.colorScheme.primary
+                            } else {
+                                MiuixTheme.colorScheme.secondaryContainer
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (entry.loading) {
+                        InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
+                    } else {
+                        Icon(
+                            imageVector = entry.symbol,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = if (entry.highlighted) {
+                                MiuixTheme.colorScheme.onPrimary
+                            } else {
+                                MiuixTheme.colorScheme.onSurface
+                            },
                         )
                     }
                 }
+                Text(
+                    text = entry.title,
+                    modifier = Modifier.padding(top = 6.dp),
+                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    fontWeight = if (entry.highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (entry.highlighted) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+        }
+    }
+}
 
-            if (signedIn && radarPlaylists.isNotEmpty()) {
-                item(key = "home_radar_title") {
-                    HomeSectionTitle(R.string.cloud_home_radar_title)
-                }
-                item(key = "home_radar") {
-                    HomeCollectionRow(
-                        playlists = radarPlaylists,
-                        onCloudPlaylistClick = onCloudPlaylistClick,
+@Composable
+private fun HomeStyleTagsRow(
+    tags: List<CloudStyleTag>,
+    onTagClick: (CloudStyleTag) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 18.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        itemsIndexed(
+            items = tags,
+            key = { _, tag -> tag.id },
+        ) { _, tag ->
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MiuixTheme.colorScheme.secondaryContainer)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onTagClick(tag) },
                     )
-                }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = tag.name,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
             }
+        }
+    }
+}
 
-            if (podcastTracks.isNotEmpty()) {
-                item(key = "home_podcasts_title") {
-                    HomeSectionTitle(R.string.cloud_home_podcasts_title)
-                }
-                item(key = "home_podcasts") {
-                    HomeTrackColumns(
-                        tracks = podcastTracks,
-                        onTrackClick = { index -> onPlayCloudTracks(podcastTracks, index) },
+@Composable
+internal fun HomeSectionTitleText(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailingText: String? = null,
+    onTrailingClick: (() -> Unit)? = null,
+    topPadding: Dp = 2.dp,
+    endPadding: Dp = 16.dp,
+) {
+    val trailingInteractionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, top = topPadding, end = endPadding, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = MiuixTheme.textStyles.title4,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (trailingText != null) {
+            Text(
+                text = trailingText,
+                modifier = Modifier
+                    .then(
+                        if (onTrailingClick != null) {
+                            Modifier.clickable(
+                                interactionSource = trailingInteractionSource,
+                                indication = null,
+                                onClick = onTrailingClick,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
-                }
-            }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                style = MiuixTheme.textStyles.button,
+                color = if (onTrailingClick != null) {
+                    MiuixTheme.colorScheme.primary
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                },
+                maxLines = 1,
+            )
         }
     }
 }

@@ -9,6 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.milu.cloud.api.CloudHomeAction
+import com.milu.cloud.api.CloudHomeActionKind
+import com.milu.cloud.api.CloudHomeBlock
+import com.milu.cloud.api.CloudHomeBlockKind
 import com.milu.cloud.api.CloudMusicRepository
 import com.milu.cloud.api.CloudPlaylist
 import com.milu.cloud.api.CloudTrack
@@ -350,6 +354,134 @@ internal fun rememberCloudHomeTrackRow(
 internal fun rememberCloudChartPlaylists(): CloudChartPlaylistsController {
     val (music, accountKey) = rememberCloudHomeEnvironment()
     val controller = remember(music, accountKey) { CloudChartPlaylistsController(music) }
+    val retryToken = controller.retryToken
+    LaunchedEffect(accountKey, retryToken) {
+        controller.load(accountKey)
+    }
+    return controller
+}
+
+
+internal sealed interface CloudHomeBlocksState {
+    data object Loading : CloudHomeBlocksState
+
+    data class Loaded(
+        val blocks: List<CloudHomeBlock>,
+    ) : CloudHomeBlocksState
+
+    data object Failed : CloudHomeBlocksState
+}
+
+internal class CloudHomeBlocksController(
+    private val music: CloudMusicRepository,
+) {
+    var state by mutableStateOf<CloudHomeBlocksState>(CloudHomeBlocksState.Loading)
+        private set
+
+    var retryToken by mutableIntStateOf(0)
+        private set
+
+    private var generation = 0L
+    private var attemptedKey: CloudHomeAccountKey? = null
+
+    fun retry() {
+        attemptedKey = null
+        state = CloudHomeBlocksState.Loading
+        retryToken++
+    }
+
+    suspend fun load(key: CloudHomeAccountKey) {
+        if (attemptedKey == key) return
+        val requestGeneration = ++generation
+        attemptedKey = key
+        state = CloudHomeBlocksState.Loading
+        try {
+            val raw = music.homeBlocks()
+            if (raw.isEmpty()) {
+                if (requestGeneration == generation) state = CloudHomeBlocksState.Failed
+                return
+            }
+            val blocks = raw.toMutableList()
+            val dragonIndex = blocks.indexOfFirst { it.kind == CloudHomeBlockKind.DragonBall }
+            if (dragonIndex >= 0) {
+                val dragon = blocks[dragonIndex]
+                val existingKinds = dragon.actions.mapTo(mutableSetOf()) { it.kind }
+                val extra = DEFAULT_DRAGON_ACTIONS
+                    .filterNot { it.kind in existingKinds }
+                    .map { CloudHomeAction(title = it.title, kind = it.kind) }
+                if (extra.isNotEmpty()) blocks[dragonIndex] = dragon.copy(actions = dragon.actions + extra)
+            } else {
+                blocks.add(
+                    0,
+                    CloudHomeBlock(
+                        code = "DRAGON_BALL_FALLBACK",
+                        title = null,
+                        kind = CloudHomeBlockKind.DragonBall,
+                        actions = DEFAULT_DRAGON_ACTIONS.map { CloudHomeAction(title = it.title, kind = it.kind) },
+                    ),
+                )
+            }
+            if (blocks.none { it.kind == CloudHomeBlockKind.Styles && it.tags.isNotEmpty() }) {
+                val tags = try {
+                    music.styleTags()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (tags.isNotEmpty()) {
+                    blocks += CloudHomeBlock(
+                        code = "STYLE_TAGS",
+                        title = "试试这些？你可能感兴趣的",
+                        kind = CloudHomeBlockKind.Styles,
+                        tags = tags.take(16),
+                    )
+                }
+            }
+            if (blocks.none { it.title?.contains("雷达") == true }) {
+                blocks += CloudHomeBlock(
+                    code = "RADAR_FALLBACK",
+                    title = "雷达歌单",
+                    moreLabel = "更多",
+                    kind = CloudHomeBlockKind.Playlists,
+                    playlists = DEFAULT_RADAR_PLAYLISTS,
+                )
+            }
+            if (requestGeneration != generation) return
+            state = CloudHomeBlocksState.Loaded(blocks)
+        } catch (cancelled: CancellationException) {
+            if (requestGeneration == generation) {
+                attemptedKey = null
+                state = CloudHomeBlocksState.Loading
+            }
+            throw cancelled
+        } catch (_: Exception) {
+            if (requestGeneration != generation) return
+            state = CloudHomeBlocksState.Failed
+        }
+    }
+
+    companion object {
+        val DEFAULT_RADAR_PLAYLISTS = listOf(
+            CloudPlaylist(3136952023L, "私人雷达", null, 0, false),
+            CloudPlaylist(5320167908L, "时光雷达", null, 0, false),
+        )
+        private val DEFAULT_DRAGON_ACTIONS = listOf(
+            CloudHomeAction(title = "每日推荐", kind = CloudHomeActionKind.Daily),
+            CloudHomeAction(title = "私人漫游", kind = CloudHomeActionKind.Roam),
+            CloudHomeAction(title = "私人雷达", kind = CloudHomeActionKind.Radar),
+            CloudHomeAction(title = "心动模式", kind = CloudHomeActionKind.Heart),
+            CloudHomeAction(title = "相似歌曲", kind = CloudHomeActionKind.Similar),
+            CloudHomeAction(title = "歌单", kind = CloudHomeActionKind.Playlists),
+            CloudHomeAction(title = "排行榜", kind = CloudHomeActionKind.Charts),
+        )
+    }
+}
+
+@Composable
+internal fun rememberCloudHomeBlocks(): CloudHomeBlocksController {
+    val (music, accountKey) = rememberCloudHomeEnvironment()
+    val controller = remember(music, accountKey) { CloudHomeBlocksController(music) }
     val retryToken = controller.retryToken
     LaunchedEffect(accountKey, retryToken) {
         controller.load(accountKey)

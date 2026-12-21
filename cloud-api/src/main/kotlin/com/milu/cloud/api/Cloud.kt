@@ -49,11 +49,36 @@ data class CloudPage<T>(val items: List<T>, val nextOffset: Int?)
 enum class RecommendationType { NewChineseSongs, Daily }
 data class Recommendations(val type: RecommendationType, val tracks: List<CloudTrack>)
 
+enum class CloudHomeBlockKind { DragonBall, Playlists, Songs, Podcasts, Styles }
+enum class CloudHomeActionKind { Daily, Roam, Radar, Heart, Similar, Playlists, Charts, Other }
+data class CloudHomeAction(
+    val title: String,
+    val subtitle: String = "",
+    val image: String? = null,
+    val kind: CloudHomeActionKind = CloudHomeActionKind.Other,
+    val targetId: Long = 0L,
+)
+data class CloudStyleTag(val id: Long, val name: String, val image: String? = null)
+data class CloudStylePage(val tracks: List<CloudTrack>, val nextCursor: Long? = null)
+data class CloudHomeBlock(
+    val code: String,
+    val title: String?,
+    val moreLabel: String? = null,
+    val kind: CloudHomeBlockKind,
+    val actions: List<CloudHomeAction> = emptyList(),
+    val playlists: List<CloudPlaylist> = emptyList(),
+    val tracks: List<CloudTrack> = emptyList(),
+    val tags: List<CloudStyleTag> = emptyList(),
+)
+
 interface CloudMusicRepository {
     val likedIds: StateFlow<Set<Long>>
     val likesRevision: StateFlow<Long?>
     suspend fun trackDetails(id: Long): CloudTrack?
     suspend fun recommendations(): Recommendations
+    suspend fun homeBlocks(): List<CloudHomeBlock> = emptyList()
+    suspend fun styleTags(): List<CloudStyleTag> = emptyList()
+    suspend fun styleSongs(tagId: Long, cursor: Long = 0L, size: Int = 30): CloudStylePage = CloudStylePage(emptyList(), null)
     suspend fun songRadio(): List<CloudTrack>
     suspend fun recentSongs(limit: Int = 100): List<CloudTrack> = emptyList()
     suspend fun recommendedPlaylists(): List<CloudPlaylist>

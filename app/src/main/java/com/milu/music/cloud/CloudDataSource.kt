@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import com.milu.cloud.api.AudioQuality
 import com.milu.cloud.api.CloudAudioError
 import com.milu.cloud.api.CloudAudioResult
 import com.milu.music.MeloxApplication
@@ -16,6 +17,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.runBlocking
 
 internal class CloudPlaybackFailure(val id: Long, val reason: CloudAudioError) : IOException(reason.name)
@@ -34,6 +36,18 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
     private val app = context.applicationContext as MeloxApplication
     private val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(12_000).setReadTimeoutMs(20_000)
     private val preferences = CloudPlaybackPreferences(app)
+    // Seeking re-opens the progressive stream at a new byte offset. Reusing the already
+    // resolved URL avoids running the official/LX resolver (and its probe) on every drag.
+    private val streams = ConcurrentHashMap<Long, CachedStream>()
+
+    private data class CachedStream(
+        val url: String,
+        val headers: Map<String, String>,
+        val quality: AudioQuality,
+        val autoSwitch: Boolean,
+        val revision: Long,
+        val expiresAtMs: Long,
+    )
 
     override fun createDataSource(): DataSource = object : DataSource {
         private val network = http.createDataSource()
@@ -48,8 +62,59 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
             val id = dataSpec.uri.toString().cloudSongId() ?: throw IOException("Unsupported media source")
             original = dataSpec.uri
             songId = id
+            val quality = preferences.quality
+            val autoSwitch = preferences.autoSwitch
+            val revision = app.cloud.auth.state.value.revision
+            var cached = streams[id]?.takeIf {
+                it.quality == quality && it.autoSwitch == autoSwitch &&
+                    it.revision == revision && it.expiresAtMs > System.currentTimeMillis()
+            }
+            var stream = cached ?: resolveStream(id, quality, autoSwitch).also { resolved ->
+                streams[id] = CachedStream(
+                    url = resolved.url,
+                    headers = resolved.headers,
+                    quality = quality,
+                    autoSwitch = autoSwitch,
+                    revision = revision,
+                    expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_MS,
+                )
+                cached = null
+            }
+            var retried = false
+            while (true) {
+                try {
+                    return network.open(dataSpec.withUri(Uri.parse(stream.url)).withRequestHeaders(stream.headers))
+                } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                    if (!retried && cached != null && e.responseCode in setOf(401, 403, 404)) {
+                        // Signed URLs can expire while a track is paused. Resolve once more.
+                        streams.remove(id)
+                        cached = null
+                        retried = true
+                        stream = resolveStream(id, quality, autoSwitch).also { resolved ->
+                            streams[id] = CachedStream(
+                                url = resolved.url,
+                                headers = resolved.headers,
+                                quality = quality,
+                                autoSwitch = autoSwitch,
+                                revision = revision,
+                                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_MS,
+                            )
+                        }
+                        continue
+                    }
+                    val reason = when (e.responseCode) {
+                        401 -> CloudAudioError.LoginExpired
+                        403, 404 -> CloudAudioError.NoMatch
+                        else -> CloudAudioError.NetworkError
+                    }
+                    throw CloudPlaybackFailure(id, reason)
+                } catch (_: Exception) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
+            }
+        }
+
+        private fun resolveStream(id: Long, quality: AudioQuality, autoSwitch: Boolean): CloudAudioResult.Stream {
             val resolved = try {
-                runBlocking { app.cloud.audio.resolve(id, preferences.quality, preferences.autoSwitch) }
+                runBlocking { app.cloud.audio.resolve(id, quality, autoSwitch) }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw InterruptedIOException()
@@ -57,17 +122,7 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
                 throw CloudPlaybackFailure(id, CloudAudioError.NetworkError)
             }
             if (resolved is CloudAudioResult.Failure) throw CloudPlaybackFailure(id, resolved.error)
-            val stream = resolved as CloudAudioResult.Stream
-            return try {
-                network.open(dataSpec.withUri(Uri.parse(stream.url)).withRequestHeaders(stream.headers))
-            } catch (e: HttpDataSource.InvalidResponseCodeException) {
-                val reason = when (e.responseCode) {
-                    401 -> CloudAudioError.LoginExpired
-                    403, 404 -> CloudAudioError.NoMatch
-                    else -> CloudAudioError.NetworkError
-                }
-                throw CloudPlaybackFailure(id, reason)
-            } catch (_: Exception) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
+            return resolved as CloudAudioResult.Stream
         }
 
         override fun getUri(): Uri? = original
@@ -82,5 +137,9 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
             catch (_: IOException) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
             finally { songId = null; original = null }
         }
+    }
+
+    private companion object {
+        const val STREAM_CACHE_MS = 5 * 60 * 1000L
     }
 }
