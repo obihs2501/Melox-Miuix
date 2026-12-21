@@ -143,7 +143,9 @@ internal class LxAudioResolver(
             return healthFailed("未声明 musicUrl 动作", started)
         }
         val declared = capability.qualitys.map { it.lowercase() }
-        val candidates = qualityCandidates(AudioQuality.High)
+        // Health checks use a free track and 128k so a reachable source is not reported
+        // as failed just because it cannot resolve a VIP-only track at 320k.
+        val candidates = qualityCandidates(AudioQuality.Standard)
         val type = if (declared.isEmpty()) {
             candidates.first()
         } else {
@@ -355,10 +357,10 @@ internal class LxAudioResolver(
         const val LX_SOURCE_WY = "wy"
         const val DETAIL_CACHE_LIMIT = 256
         const val MIN_ATTEMPT_MS = 800L
-        const val SCRIPT_REQUEST_TIMEOUT_MS = 12_000L
-        const val TEST_REQUEST_TIMEOUT_MS = 15_000L
-        const val TOTAL_RESOLVE_TIMEOUT_MS = 28_000L
-        const val SAMPLE_TRACK_ID = 287398L
+        const val SCRIPT_REQUEST_TIMEOUT_MS = 18_000L
+        const val TEST_REQUEST_TIMEOUT_MS = 20_000L
+        const val TOTAL_RESOLVE_TIMEOUT_MS = 40_000L
+        const val SAMPLE_TRACK_ID = 186016L
         const val MIN_PROBE_DURATION_MS = 90_000L
         const val MIN_FULL_BITRATE_KBPS = 128.0
         const val MIN_FULL_RATIO = 0.5

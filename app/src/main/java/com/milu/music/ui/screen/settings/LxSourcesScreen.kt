@@ -37,7 +37,10 @@ import com.milu.music.ui.component.IconButton
 import com.milu.music.ui.component.OverlayDialog
 import com.milu.music.ui.component.OverlayDialogActions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -66,6 +69,7 @@ internal fun LxSourcesScreen(
     val sources by store.sources.collectAsStateWithLifecycle()
     val health by store.health.collectAsStateWithLifecycle()
     var testingIds by remember { mutableStateOf(emptySet<String>()) }
+    var testingAll by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
@@ -86,28 +90,44 @@ internal fun LxSourcesScreen(
     val enabledLabel = stringResource(R.string.lx_sources_entry_enabled)
     val disabledLabel = stringResource(R.string.lx_sources_entry_disabled)
 
-    fun testOne(entry: LxSourceEntry) {
-        if (entry.id in testingIds) return
+    val runTest: suspend (LxSourceEntry) -> Unit = { entry ->
         testingIds = testingIds + entry.id
         store.setHealth(entry.id, LxSourceHealth(status = LxHealthStatus.Testing))
-        scope.launch {
-            val result = runCatching { testSource(entry) }.getOrElse { error ->
-                LxSourceHealth(
-                    status = LxHealthStatus.Failed,
-                    detail = error.message ?: error.javaClass.simpleName,
-                    checkedAt = System.currentTimeMillis(),
-                )
-            }
-            if (store.sources.value.any { it.id == entry.id }) {
-                store.setHealth(entry.id, result)
-            }
-            testingIds = testingIds - entry.id
+        val result = runCatching { testSource(entry) }.getOrElse { error ->
+            LxSourceHealth(
+                status = LxHealthStatus.Failed,
+                detail = error.message ?: error.javaClass.simpleName,
+                checkedAt = System.currentTimeMillis(),
+            )
         }
+        if (store.sources.value.any { it.id == entry.id }) {
+            store.setHealth(entry.id, result)
+        }
+        testingIds = testingIds - entry.id
+    }
+
+    fun testOne(entry: LxSourceEntry) {
+        if (testingAll || entry.id in testingIds) return
+        scope.launch { runTest(entry) }
     }
 
     fun testAll() {
+        if (testingAll) return
         val targets = store.sources.value.filter { it.id !in testingIds }
-        targets.forEach(::testOne)
+        if (targets.isEmpty()) return
+        testingAll = true
+        scope.launch {
+            try {
+                val permits = Semaphore(TEST_ALL_CONCURRENCY)
+                coroutineScope {
+                    targets.forEach { entry ->
+                        launch { permits.withPermit { runTest(entry) } }
+                    }
+                }
+            } finally {
+                testingAll = false
+            }
+        }
     }
 
     fun importFromUrls() {
@@ -235,7 +255,11 @@ internal fun LxSourcesScreen(
                 SettingsCard {
                     ArrowPreference(
                         title = stringResource(R.string.lx_sources_health_test_all),
-                        summary = healthCountsFormat.format(okCount, failedCount, unknownCount),
+                        summary = if (testingAll) {
+                            healthTesting
+                        } else {
+                            healthCountsFormat.format(okCount, failedCount, unknownCount)
+                        },
                         onClick = { testAll() },
                     )
                 }
@@ -333,7 +357,7 @@ internal fun LxSourcesScreen(
                                     IconButton(
                                         onClick = { testOne(entry) },
                                         glassEnabled = false,
-                                        enabled = !testing,
+                                        enabled = !testing && !testingAll,
                                     ) {
                                         Icon(
                                             imageVector = MiuixIcons.Symbol.Reset.toImageVector(),
@@ -467,6 +491,8 @@ private fun importFromUri(context: Context, store: LxSourceStore, uri: Uri): LxI
         LxImportResult.Invalid
     }
 }
+
+private const val TEST_ALL_CONCURRENCY = 3
 
 private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
