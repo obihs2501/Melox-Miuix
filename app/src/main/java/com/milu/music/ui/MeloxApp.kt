@@ -1828,6 +1828,7 @@ fun MeloxApp(
                                                         val app = context.applicationContext as com.milu.music.MeloxApplication
                                                         LxSourcesScreen(
                                                             store = app.lxSourceStore,
+                                                            testSource = app.lxAudioResolver::testSource,
                                                             bottomContentPadding = routeBottomPadding,
                                                             onBack = navigateBack,
                                                         )

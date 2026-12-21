@@ -22,11 +22,29 @@ internal sealed interface LxImportResult {
     data object Invalid : LxImportResult
 }
 
+internal enum class LxHealthStatus { Unknown, Testing, Ok, Failed }
+
+internal data class LxSourceHealth(
+    val status: LxHealthStatus = LxHealthStatus.Unknown,
+    val detail: String = "",
+    val checkedAt: Long = 0L,
+)
+
 /** Stores imported LX Music custom source scripts in app-private storage. */
 internal class LxSourceStore(context: Context) {
     private val file = File(File(context.filesDir, LX_DIRECTORY), FILE_NAME)
     private val _sources = MutableStateFlow(load())
     val sources: StateFlow<List<LxSourceEntry>> = _sources.asStateFlow()
+    private val _health = MutableStateFlow<Map<String, LxSourceHealth>>(emptyMap())
+    val health: StateFlow<Map<String, LxSourceHealth>> = _health.asStateFlow()
+
+    fun setHealth(id: String, health: LxSourceHealth) {
+        _health.value = _health.value + (id to health)
+    }
+
+    private fun clearHealth(id: String) {
+        _health.value = _health.value - id
+    }
 
     fun importText(fileName: String, rawText: String): LxImportResult {
         if (rawText.length > MAX_IMPORT_CHARS) return LxImportResult.Invalid
@@ -37,6 +55,7 @@ internal class LxSourceStore(context: Context) {
             val existingIndex = merged.indexOfFirst { it.name == entry.name }
             if (existingIndex >= 0) {
                 merged[existingIndex] = entry.copy(id = merged[existingIndex].id, enabled = true)
+                clearHealth(merged[existingIndex].id)
             } else {
                 merged.add(entry)
             }
@@ -50,10 +69,12 @@ internal class LxSourceStore(context: Context) {
     }
 
     fun remove(id: String) {
+        clearHealth(id)
         persist(_sources.value.filterNot { it.id == id })
     }
 
     fun clear() {
+        _health.value = emptyMap()
         persist(emptyList())
     }
 

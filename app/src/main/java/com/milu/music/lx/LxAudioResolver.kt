@@ -97,6 +97,58 @@ internal class LxAudioResolver(
         return detail
     }
 
+    /**
+     * Checks one imported source by initializing it and resolving a sample track.
+     * Runs a forced reload so a source that previously timed out can recover.
+     */
+    suspend fun testSource(entry: LxSourceEntry): LxSourceHealth {
+        val started = SystemClock.elapsedRealtime()
+        if (entry.code.isBlank()) {
+            return healthFailed("脚本内容为空", started)
+        }
+        val load = engine.loadScriptWithResult(entry.id, entry.name, entry.code, force = true)
+        if (load is LxScriptLoadResult.Failed) return healthFailed(load.reason, started)
+        val info = (load as LxScriptLoadResult.Loaded).info
+        val capability = info.sources[LX_SOURCE_WY]
+            ?: return healthFailed("不支持网易云音源（wy）", started)
+        if (capability.actions.isNotEmpty() && capability.actions.none { it == "musicUrl" }) {
+            return healthFailed("未声明 musicUrl 动作", started)
+        }
+        val declared = capability.qualitys.map { it.lowercase() }
+        val candidates = qualityCandidates(AudioQuality.High)
+        val type = if (declared.isEmpty()) {
+            candidates.first()
+        } else {
+            candidates.firstOrNull { it in declared }
+        } ?: return healthFailed("不支持常见音质", started)
+        val detail = trackDetail(SAMPLE_TRACK_ID)
+        val musicInfo = buildMusicInfo(SAMPLE_TRACK_ID, detail)
+        val url = engine.requestUrl(entry.id, LX_SOURCE_WY, type, musicInfo, TEST_REQUEST_TIMEOUT_MS)
+            ?.trim()
+            .orEmpty()
+        if (!url.startsWith("http://", ignoreCase = true) &&
+            !url.startsWith("https://", ignoreCase = true)
+        ) {
+            return healthFailed("解析失败（$type 无可用链接）", started)
+        }
+        val elapsed = SystemClock.elapsedRealtime() - started
+        Log.i(TAG, "LX health ok: ${entry.name} type=$type elapsed=${elapsed}ms")
+        return LxSourceHealth(
+            status = LxHealthStatus.Ok,
+            detail = "网易云可用 · $type · ${elapsed}ms",
+            checkedAt = System.currentTimeMillis(),
+        )
+    }
+
+    private fun healthFailed(reason: String, started: Long): LxSourceHealth {
+        val elapsed = SystemClock.elapsedRealtime() - started
+        return LxSourceHealth(
+            status = LxHealthStatus.Failed,
+            detail = "$reason · ${elapsed}ms",
+            checkedAt = System.currentTimeMillis(),
+        )
+    }
+
     private fun buildMusicInfo(trackId: Long, detail: CloudTrack?): String {
         val id = trackId.toString()
         val intervalSeconds = (detail?.durationMs ?: 0L) / 1000L
@@ -160,7 +212,9 @@ internal class LxAudioResolver(
         const val LX_SOURCE_WY = "wy"
         const val DETAIL_CACHE_LIMIT = 256
         const val MIN_ATTEMPT_MS = 800L
-        const val SCRIPT_REQUEST_TIMEOUT_MS = 50_000L
-        const val TOTAL_RESOLVE_TIMEOUT_MS = 65_000L
+        const val SCRIPT_REQUEST_TIMEOUT_MS = 12_000L
+        const val TEST_REQUEST_TIMEOUT_MS = 15_000L
+        const val TOTAL_RESOLVE_TIMEOUT_MS = 28_000L
+        const val SAMPLE_TRACK_ID = 287398L
     }
 }

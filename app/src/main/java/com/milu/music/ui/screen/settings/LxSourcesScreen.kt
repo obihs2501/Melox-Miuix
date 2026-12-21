@@ -19,7 +19,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milu.music.R
 import com.milu.music.cloud.CloudPlaybackPreferences
+import com.milu.music.lx.LxHealthStatus
 import com.milu.music.lx.LxImportResult
+import com.milu.music.lx.LxSourceEntry
+import com.milu.music.lx.LxSourceHealth
 import com.milu.music.lx.LxSourceStore
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.IconButton
@@ -41,17 +44,56 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun LxSourcesScreen(
     store: LxSourceStore,
+    testSource: suspend (LxSourceEntry) -> LxSourceHealth,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sources by store.sources.collectAsStateWithLifecycle()
+    val health by store.health.collectAsStateWithLifecycle()
+    var testingIds by remember { mutableStateOf(emptySet<String>()) }
     var confirmClear by remember { mutableStateOf(false) }
     val preferences = remember(context) { CloudPlaybackPreferences(context) }
     var autoSwitch by remember { mutableStateOf(preferences.autoSwitch) }
     val importedMessage = stringResource(R.string.lx_sources_imported)
     val failedMessage = stringResource(R.string.lx_sources_import_failed)
+    val healthUnknown = stringResource(R.string.lx_sources_health_unknown)
+    val healthTesting = stringResource(R.string.lx_sources_health_testing)
+    val healthOkFormat = stringResource(R.string.lx_sources_health_ok)
+    val healthFailedFormat = stringResource(R.string.lx_sources_health_failed)
+    val healthCountsFormat = stringResource(R.string.lx_sources_health_counts)
+    val enabledLabel = stringResource(R.string.lx_sources_entry_enabled)
+    val disabledLabel = stringResource(R.string.lx_sources_entry_disabled)
+
+    fun testOne(entry: LxSourceEntry) {
+        if (entry.id in testingIds) return
+        testingIds = testingIds + entry.id
+        store.setHealth(entry.id, LxSourceHealth(status = LxHealthStatus.Testing))
+        scope.launch {
+            val result = runCatching { testSource(entry) }.getOrElse { error ->
+                LxSourceHealth(
+                    status = LxHealthStatus.Failed,
+                    detail = error.message ?: error.javaClass.simpleName,
+                    checkedAt = System.currentTimeMillis(),
+                )
+            }
+            if (store.sources.value.any { it.id == entry.id }) {
+                store.setHealth(entry.id, result)
+            }
+            testingIds = testingIds - entry.id
+        }
+    }
+
+    fun testAll() {
+        val targets = store.sources.value.filter { it.id !in testingIds }
+        targets.forEach(::testOne)
+    }
+
+    val okCount = sources.count { health[it.id]?.status == LxHealthStatus.Ok }
+    val failedCount = sources.count { health[it.id]?.status == LxHealthStatus.Failed }
+    val unknownCount = sources.size - okCount - failedCount
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -101,17 +143,45 @@ internal fun LxSourcesScreen(
                 }
             }
         } else {
+            item { SmallTitle(text = stringResource(R.string.lx_sources_section_health)) }
+            item {
+                SettingsCard {
+                    ArrowPreference(
+                        title = stringResource(R.string.lx_sources_health_test_all),
+                        summary = healthCountsFormat.format(okCount, failedCount, unknownCount),
+                        onClick = { testAll() },
+                    )
+                }
+            }
             sources.forEach { entry ->
                 item(key = "lx_source_${entry.id}") {
+                    val testing = entry.id in testingIds || health[entry.id]?.status == LxHealthStatus.Testing
+                    val entryHealth = health[entry.id]
+                    val healthText = when {
+                        testing -> healthTesting
+                        entryHealth == null || entryHealth.status == LxHealthStatus.Unknown -> healthUnknown
+                        entryHealth.status == LxHealthStatus.Ok -> healthOkFormat.format(entryHealth.detail)
+                        else -> healthFailedFormat.format(entryHealth.detail)
+                    }
+                    val enabledText = if (entry.enabled) enabledLabel else disabledLabel
                     SettingsCard {
                         SwitchPreference(
                             title = entry.name,
-                            summary = stringResource(
-                                if (entry.enabled) R.string.lx_sources_entry_enabled else R.string.lx_sources_entry_disabled,
-                            ),
+                            summary = "$enabledText · $healthText",
                             checked = entry.enabled,
                             onCheckedChange = { store.setEnabled(entry.id, it) },
                             endActions = {
+                                IconButton(
+                                    onClick = { testOne(entry) },
+                                    glassEnabled = false,
+                                    enabled = !testing,
+                                ) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Symbol.Reset.toImageVector(),
+                                        contentDescription = stringResource(R.string.lx_sources_health_test),
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                }
                                 IconButton(
                                     onClick = { store.remove(entry.id) },
                                     glassEnabled = false,

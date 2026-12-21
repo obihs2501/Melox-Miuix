@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import com.milu.music.R
 import com.milu.music.model.BottomBarStyle
 import com.milu.music.model.PlaybackQueueItem
@@ -420,6 +421,21 @@ internal fun MiniPlayer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
+                    PlayerTrackSkipButton(
+                        direction = -1,
+                        tint = LocalContentColor.current,
+                        iconSize = 24.dp,
+                        touchSize = controlSize,
+                        enabled = hasItem,
+                        onClick = {
+                            if (hasItem) {
+                                onPrevious()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    )
                     val playPausePress = rememberPlayerControlPressFeedback(hasItem)
                     PlayerControlIconButton(
                         modifier = Modifier
@@ -454,6 +470,21 @@ internal fun MiniPlayer(
                             )
                         }
                     }
+                    PlayerTrackSkipButton(
+                        direction = 1,
+                        tint = LocalContentColor.current,
+                        iconSize = 24.dp,
+                        touchSize = controlSize,
+                        enabled = hasItem,
+                        onClick = {
+                            if (hasItem) {
+                                onNext()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    )
                     PlayerControlIconButton(
                         modifier = Modifier.offset(x = if (isGlassLayout) 0.dp else miniPlayerQueueOffset(isNormal, chrome.usesSmallPlayerBar)),
                         onClick = onOpenQueue,

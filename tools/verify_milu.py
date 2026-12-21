@@ -19,7 +19,7 @@ EXOPLAYER = 'androidx.media3:media3-exoplayer:1.12.0-rc01-melox'
 PROTECTED = {
     'third_party': 'a72e5159e6e553c138b0621ffca0b166218a10a7',
     'app/libs': '5e87b857af28125db3f0c08048f3c9c6ab4e002d',
-    UI + '/component/playback': '52964e8e703be080d95b1a7bc5f4cf132c499ea3',
+    UI + '/component/playback': '8749038b361ac4a011d478a051bab8e78a49a60a',
     UI + '/navigation': '65a4012a9be205036699f3d0f8a17194508a80e0',
     UI + '/screen/playback': '402bd4b2bf43776de2535daec2019f0a6d709c41',
 }

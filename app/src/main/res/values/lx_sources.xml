@@ -17,4 +17,12 @@
     <string name="lx_sources_clear_title">清空全部音源？</string>
     <string name="lx_sources_clear_summary">清空后需要重新导入才能使用</string>
     <string name="lx_sources_section_playback">播放解析</string>
+    <string name="lx_sources_section_health">健康检测</string>
+    <string name="lx_sources_health_test_all">测试全部音源</string>
+    <string name="lx_sources_health_counts">正常 %1$d · 失败 %2$d · 未检测 %3$d</string>
+    <string name="lx_sources_health_test">检测该音源</string>
+    <string name="lx_sources_health_unknown">未检测</string>
+    <string name="lx_sources_health_testing">检测中…</string>
+    <string name="lx_sources_health_ok">正常：%1$s</string>
+    <string name="lx_sources_health_failed">失败：%1$s</string>
 </resources>

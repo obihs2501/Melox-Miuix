@@ -34,6 +34,11 @@ internal data class LxScriptInfo(
     val sources: Map<String, LxSourceCapability>,
 )
 
+internal sealed interface LxScriptLoadResult {
+    data class Loaded(val info: LxScriptInfo) : LxScriptLoadResult
+    data class Failed(val reason: String) : LxScriptLoadResult
+}
+
 /**
  * Runs imported LX Music custom source scripts inside an offscreen WebView.
  * Scripts receive a small `lx` polyfill (request / utils.crypto / Buffer); every
@@ -49,6 +54,7 @@ internal class LxSourceEngine(private val context: Context) {
     private val secureRandom = SecureRandom()
     private val ready = CompletableDeferred<Unit>()
     private val runtimes = HashMap<String, ScriptRuntime>()
+    private val failedScripts = HashMap<String, Int>()
 
     @Volatile
     private var harnessReady = false
@@ -65,7 +71,10 @@ internal class LxSourceEngine(private val context: Context) {
     private class ScriptRuntime(
         val codeHash: Int,
         val loadDeferred: CompletableDeferred<LxScriptInfo?> = CompletableDeferred(),
-    )
+    ) {
+        @Volatile
+        var error: String? = null
+    }
 
     private inner class Bridge {
         @JavascriptInterface
@@ -112,32 +121,50 @@ internal class LxSourceEngine(private val context: Context) {
     }
 
     /** Loads a script if needed and returns the sources it declared via `inited`. */
-    suspend fun loadScript(id: String, name: String, code: String): LxScriptInfo? {
-        if (!ensureHarness()) return null
+    suspend fun loadScript(id: String, name: String, code: String): LxScriptInfo? =
+        (loadScriptWithResult(id, name, code, force = false) as? LxScriptLoadResult.Loaded)?.info
+
+    /** Loads a script and keeps the failure reason so the UI can report source health. */
+    suspend fun loadScriptWithResult(
+        id: String,
+        name: String,
+        code: String,
+        force: Boolean = false,
+    ): LxScriptLoadResult {
+        if (!ensureHarness()) return LxScriptLoadResult.Failed(HARNESS_UNAVAILABLE_REASON)
         val hash = code.hashCode()
         val runtime = withContext(Dispatchers.Main) {
+            if (force) failedScripts.remove(id)
+            val failedHash = failedScripts[id]
+            if (failedHash != null && failedHash == hash) {
+                return@withContext LxScriptLoadResult.Failed("脚本初始化失败")
+            }
             val existing = runtimes[id]
             if (existing != null && existing.codeHash == hash) return@withContext existing
             val fresh = ScriptRuntime(hash)
             runtimes[id] = fresh
-            val view = webView ?: return@withContext null
+            val view = webView ?: return@withContext LxScriptLoadResult.Failed(HARNESS_UNAVAILABLE_REASON)
             val call = "window.__lxLoadScript && window.__lxLoadScript(" +
                 "${JSONObject.quote(id)}, ${JSONObject.quote(name)}, ${JSONObject.quote(code)});"
             view.evaluateJavascript(call, null)
             fresh
-        } ?: return null
+        }
+        if (runtime is LxScriptLoadResult) return runtime
+        val scriptRuntime = runtime as ScriptRuntime
         val loaded = withTimeoutOrNull(SCRIPT_INIT_TIMEOUT_MS) {
-            runCatching { runtime.loadDeferred.await() }.getOrNull()
+            runCatching { scriptRuntime.loadDeferred.await() }.getOrNull()
         }
         if (loaded == null) {
-            Log.w(TAG, "LX source $id did not report inited within ${SCRIPT_INIT_TIMEOUT_MS}ms")
+            val reason = scriptRuntime.error ?: "初始化超时"
+            Log.w(TAG, "LX source $id did not report inited within ${SCRIPT_INIT_TIMEOUT_MS}ms ($reason)")
             withContext(Dispatchers.Main) {
-                if (runtimes[id] === runtime) runtimes.remove(id)
+                if (runtimes[id] === scriptRuntime) runtimes.remove(id)
+                failedScripts[id] = hash
             }
-        } else {
-            Log.i(TAG, "LX source $id loaded: ${loaded.sources.keys.joinToString(",")}")
+            return LxScriptLoadResult.Failed(reason)
         }
-        return loaded
+        Log.i(TAG, "LX source $id loaded: ${loaded.sources.keys.joinToString(",")}")
+        return LxScriptLoadResult.Loaded(loaded)
     }
 
     /** Invokes the script's `request` handler for one `musicUrl` action. */
@@ -185,8 +212,10 @@ internal class LxSourceEngine(private val context: Context) {
         val runtime = runtimes[id] ?: return
         val info = runCatching { parseInited(payloadJson) }.getOrNull()
         if (info == null) {
+            runtime.error = "初始化数据无效"
             Log.w(TAG, "LX source $id inited payload rejected: ${payloadJson.take(300)}")
         } else {
+            failedScripts.remove(id)
             val meta = runCatching { JSONObject(payloadJson).optJSONObject("meta") }.getOrNull()
             if (meta != null) {
                 Log.i(TAG, "LX source $id meta: ${meta.toString().take(500)}")
@@ -199,6 +228,7 @@ internal class LxSourceEngine(private val context: Context) {
     private fun handleLoadError(id: String, message: String) {
         Log.w(TAG, "LX source $id failed to load: ${message.take(400)}")
         val runtime = runtimes.remove(id) ?: return
+        runtime.error = "脚本加载失败：${message.take(120)}"
         if (!runtime.loadDeferred.isCompleted) runtime.loadDeferred.complete(null)
     }
 
@@ -446,7 +476,8 @@ internal class LxSourceEngine(private val context: Context) {
         private const val BASE_URL = "https://lx.local/"
         private const val HTTP_THREADS = 4
         private const val HARNESS_READY_TIMEOUT_MS = 15_000L
-        private const val SCRIPT_INIT_TIMEOUT_MS = 10_000L
+        private const val SCRIPT_INIT_TIMEOUT_MS = 8_000L
+        private const val HARNESS_UNAVAILABLE_REASON = "音源运行环境不可用"
         private const val DEFAULT_HTTP_TIMEOUT_MS = 15_000
         private const val MAX_HTTP_TIMEOUT_MS = 60_000
         private const val MAX_HTTP_BODY_BYTES = 8 * 1024 * 1024

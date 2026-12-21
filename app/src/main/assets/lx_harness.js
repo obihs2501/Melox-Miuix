@@ -801,6 +801,7 @@
   }
 
   root.__lxLoadScript = function (scriptId, name, code) {
+    try {
     var rt = { handler: null, console: makeScriptConsole(scriptId) };
     runtimes[scriptId] = rt;
     code = String(code || '');
@@ -835,7 +836,28 @@
         }
       },
     };
-    var sandbox = Object.create(root);
+    // Never use the real Window object as a prototype: properties such as
+    // `window` are getter-only there, so assigning to them throws in strict
+    // mode. Forward reads to the real global and keep writes local instead.
+    var sandboxTarget = {};
+    var sandbox = new Proxy(sandboxTarget, {
+      get: function (target, prop) {
+        if (prop in target) return target[prop];
+        if (prop in root) return root[prop];
+        return undefined;
+      },
+      set: function (target, prop, value) {
+        target[prop] = value;
+        return true;
+      },
+      has: function (target, prop) {
+        return (prop in target) || (prop in root);
+      },
+      deleteProperty: function (target, prop) {
+        delete target[prop];
+        return true;
+      },
+    });
     sandbox.lx = lx;
     sandbox.window = sandbox;
     sandbox.self = sandbox;
@@ -861,6 +883,13 @@
         (typeof location !== 'undefined' ? location : undefined),
         undefined, moduleObj, moduleObj.exports, fakeRequire
       );
+    } catch (err) {
+      try {
+        if (bridge && typeof bridge.onLoadError === 'function') {
+          bridge.onLoadError(scriptId, String(err && err.stack ? err.stack : err));
+        }
+      } catch (_) {}
+    }
     } catch (err) {
       try {
         if (bridge && typeof bridge.onLoadError === 'function') {

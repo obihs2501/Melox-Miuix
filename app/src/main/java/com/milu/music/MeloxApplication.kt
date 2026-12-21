@@ -13,7 +13,7 @@ import com.milu.music.ui.component.playback.trimBlurredArtworkMemoryCache
 class MeloxApplication : Application() {
     internal val lxSourceStore by lazy { com.milu.music.lx.LxSourceStore(this) }
     internal val lxSourceEngine by lazy { com.milu.music.lx.LxSourceEngine(this) }
-    private val lxAudioResolver by lazy {
+    internal val lxAudioResolver by lazy {
         com.milu.music.lx.LxAudioResolver(lxSourceStore, lxSourceEngine) { cloud.music }
     }
     internal val cloud: com.milu.cloud.api.CloudServices by lazy {
