@@ -15,9 +15,13 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPInputStream
+import java.util.zip.InflaterInputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,11 +50,20 @@ internal sealed interface LxScriptLoadResult {
  */
 internal class LxSourceEngine(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val ioExecutor = Executors.newFixedThreadPool(HTTP_THREADS) { runnable ->
-        Thread(runnable, "MeloxLxHttp").apply { isDaemon = true }
-    }
+    private val ioExecutor = ThreadPoolExecutor(
+        HTTP_THREADS,
+        HTTP_THREADS,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+        ThreadFactory { runnable ->
+            Thread(runnable, "MeloxLxHttp").apply { isDaemon = true }
+        },
+    ).apply { allowCoreThreadTimeOut(true) }
     private val nextRequestId = AtomicLong(1L)
     private val pendingUrlRequests = ConcurrentHashMap<Long, CompletableDeferred<Pair<Boolean, String>>>()
+    private val activeConnections = ConcurrentHashMap<Long, HttpURLConnection>()
+    private val cancelledHttpRequests = ConcurrentHashMap.newKeySet<Long>()
     private val secureRandom = SecureRandom()
     private val ready = CompletableDeferred<Unit>()
     private val runtimes = HashMap<String, ScriptRuntime>()
@@ -109,6 +122,18 @@ internal class LxSourceEngine(private val context: Context) {
         @JavascriptInterface
         fun httpRequest(reqId: Long, url: String, optionsJson: String) {
             ioExecutor.execute { performHttp(reqId, url, optionsJson) }
+        }
+
+        @JavascriptInterface
+        fun cancelHttp(reqId: Long) {
+            cancelledHttpRequests.add(reqId)
+            val active = activeConnections.remove(reqId)
+            if (active != null) {
+                Thread({ runCatching { active.disconnect() } }, "MeloxLxCancel").apply {
+                    isDaemon = true
+                    start()
+                }
+            }
         }
 
         @JavascriptInterface
@@ -303,6 +328,7 @@ internal class LxSourceEngine(private val context: Context) {
     }
 
     private fun performHttp(reqId: Long, rawUrl: String, optionsJson: String) {
+        if (cancelledHttpRequests.remove(reqId)) return
         var status = 0
         var statusMessage = ""
         var headersJson = "{}"
@@ -352,13 +378,18 @@ internal class LxSourceEngine(private val context: Context) {
             if (headers.keys.none { it.equals("Accept", true) }) {
                 headers["Accept"] = "*/*"
             }
+            if (headers.keys.none { it.equals("Accept-Encoding", true) }) {
+                headers["Accept-Encoding"] = "gzip, deflate"
+            }
             var currentUrl = rawUrl
             var redirects = 0
             while (true) {
+                if (cancelledHttpRequests.contains(reqId)) throw IOException("Request cancelled")
                 val conn = URL(currentUrl).openConnection() as HttpURLConnection
                 connection = conn
+                activeConnections[reqId] = conn
                 conn.requestMethod = method
-                conn.connectTimeout = minOf(timeout, 10_000)
+                conn.connectTimeout = minOf(timeout, 8_000)
                 conn.readTimeout = timeout
                 conn.instanceFollowRedirects = false
                 conn.useCaches = false
@@ -372,6 +403,7 @@ internal class LxSourceEngine(private val context: Context) {
                 statusMessage = conn.responseMessage ?: ""
                 if (status in 300..399 && status != 304 && redirects < followMax) {
                     val location = conn.getHeaderField("Location")
+                    activeConnections.remove(reqId, conn)
                     conn.disconnect()
                     connection = null
                     if (location.isNullOrBlank()) throw IOException("Redirect without location")
@@ -401,7 +433,11 @@ internal class LxSourceEngine(private val context: Context) {
                 val encoding = conn.contentEncoding.orEmpty().lowercase()
                 val stream = if (status >= 400) conn.errorStream else conn.inputStream
                 val bytes = stream?.let { raw ->
-                    val input = if ("gzip" in encoding) GZIPInputStream(raw) else raw
+                    val input = when {
+                        "gzip" in encoding -> GZIPInputStream(raw)
+                        "deflate" in encoding -> InflaterInputStream(raw)
+                        else -> raw
+                    }
                     input.use { readLimited(it) }
                 } ?: ByteArray(0)
                 bodyBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
@@ -409,10 +445,14 @@ internal class LxSourceEngine(private val context: Context) {
             }
         } catch (failure: Throwable) {
             error = failure.message ?: failure.javaClass.simpleName
-            Log.w(TAG, "LX http error: ${rawUrl.take(160)} -> $error")
+            if (!cancelledHttpRequests.contains(reqId)) {
+                Log.w(TAG, "LX http error: ${rawUrl.take(160)} -> $error")
+            }
         } finally {
+            connection?.let { activeConnections.remove(reqId, it) }
             runCatching { connection?.disconnect() }
         }
+        if (cancelledHttpRequests.remove(reqId)) return
         if (status != 0 && (status < 200 || status >= 400)) {
             Log.i(TAG, "LX http status $status: ${rawUrl.take(160)}")
         }
@@ -474,7 +514,7 @@ internal class LxSourceEngine(private val context: Context) {
         private const val HARNESS_ASSET = "lx_harness.js"
         private const val BRIDGE_NAME = "MeloxLx"
         private const val BASE_URL = "https://lx.local/"
-        private const val HTTP_THREADS = 4
+        private const val HTTP_THREADS = 24
         private const val HARNESS_READY_TIMEOUT_MS = 15_000L
         private const val SCRIPT_INIT_TIMEOUT_MS = 8_000L
         private const val HARNESS_UNAVAILABLE_REASON = "音源运行环境不可用"

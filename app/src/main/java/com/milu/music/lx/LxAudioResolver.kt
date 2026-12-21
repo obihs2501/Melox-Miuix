@@ -21,12 +21,17 @@ import org.json.JSONObject
 /**
  * Resolves playback URLs through imported LX Music custom source scripts.
  * Used as the backup resolver when the official endpoint reports a restricted track.
+ *
+ * Mirrors Q-music's resolution strategy: tries the native NetEase (`wy`) route first across
+ * candidate qualities, and when a script's `wy` upstream fails or is absent, matches the same
+ * recording on Kuwo (`kw`) / QQ Music (`tx`) and resolves through those routes instead.
  */
 internal class LxAudioResolver(
     private val store: LxSourceStore,
     private val engine: LxSourceEngine,
     private val music: () -> CloudMusicRepository,
 ) : CloudAudioResolver {
+    private val matcher = LxCrossPlatformMatcher()
     private val detailCache = ConcurrentHashMap<Long, CloudTrack>()
 
     @Volatile
@@ -41,8 +46,19 @@ internal class LxAudioResolver(
         }
         val detail = trackDetail(trackId)
         if (detail == null) Log.w(TAG, "LX resolve for $trackId has no track metadata")
-        val musicInfo = buildMusicInfo(trackId, detail)
+        val durationMs = detail?.durationMs ?: 0L
+        val wyMusicInfo = buildMusicInfo(trackId, detail)
+        val query = detail?.let {
+            LxTrackQuery(
+                trackId = trackId,
+                title = it.title,
+                artists = it.artists,
+                album = it.album,
+                durationMs = it.durationMs,
+            )
+        }
         val candidates = qualityCandidates(quality)
+        val perRequestCap = if (entries.size > 1) MULTI_SCRIPT_REQUEST_TIMEOUT_MS else SCRIPT_REQUEST_TIMEOUT_MS
         // Like LX/Q-music, try the source that worked last time first so the common case
         // resolves in one request instead of walking every imported script.
         val preferredId = lastGoodSourceId
@@ -54,6 +70,8 @@ internal class LxAudioResolver(
         Log.i(TAG, "LX resolve track=$trackId quality=$quality sources=${entries.size} candidates=$candidates")
         val deadline = SystemClock.elapsedRealtime() + TOTAL_RESOLVE_TIMEOUT_MS
         var previewFallback: CloudAudioResult.Stream? = null
+        var crossPlatformMatches: Map<String, LxPlatformTrack>? = null
+
         for (entry in orderedEntries) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= MIN_ATTEMPT_MS) break
@@ -64,46 +82,78 @@ internal class LxAudioResolver(
                 Log.w(TAG, "LX resolve: script ${entry.name} unavailable or timed out")
                 continue
             }
-            val capability = info.sources[LX_SOURCE_WY]
-            if (capability == null) {
-                Log.w(TAG, "LX resolve: script ${entry.name} has no wy source (${info.sources.keys})")
-                continue
+
+            // 1. Try direct NetEase (`wy`) route first across candidate qualities.
+            val wyCapability = info.sources[LX_SOURCE_WY]
+            if (wyCapability != null && wyCapability.supportsMusicUrl()) {
+                val wyTypes = selectQualities(wyCapability, candidates, MAX_RESOLVE_QUALITIES_PER_PLATFORM)
+                when (
+                    val outcome = tryPlatformQualities(
+                        entry = entry,
+                        platform = LX_SOURCE_WY,
+                        types = wyTypes,
+                        musicInfoJson = wyMusicInfo,
+                        durationMs = durationMs,
+                        requestedQuality = quality,
+                        deadline = deadline,
+                        perRequestCap = perRequestCap,
+                    )
+                ) {
+                    is PlatformAttempt.Full -> {
+                        lastGoodSourceId = entry.id
+                        Log.i(TAG, "LX resolve ok: track=$trackId via ${entry.name} platform=wy type=${outcome.type}")
+                        return outcome.stream
+                    }
+                    is PlatformAttempt.Preview -> {
+                        if (previewFallback == null) previewFallback = outcome.stream
+                    }
+                    is PlatformAttempt.Failed -> Unit
+                }
             }
-            if (capability.actions.isNotEmpty() && capability.actions.none { it == "musicUrl" }) {
-                Log.w(TAG, "LX resolve: script ${entry.name} has no musicUrl action (${capability.actions})")
-                continue
+
+            // 2. Fallback to cross-platform same-song matching (`kw`, `tx`) when `wy` failed.
+            val altPlatforms = LxCrossPlatformMatcher.SUPPORTED_PLATFORMS.filter { platform ->
+                info.sources[platform]?.supportsMusicUrl() == true
             }
-            val declared = capability.qualitys.map { it.lowercase() }
-            val type = if (declared.isEmpty()) {
-                candidates.first()
-            } else {
-                candidates.firstOrNull { it in declared }
+            if (query != null && altPlatforms.isNotEmpty() && deadline - SystemClock.elapsedRealtime() > MIN_ATTEMPT_MS) {
+                val matches = crossPlatformMatches ?: run {
+                    matcher.findMatches(query, LxCrossPlatformMatcher.SUPPORTED_PLATFORMS)
+                        .also { crossPlatformMatches = it }
+                }
+                for (platform in altPlatforms) {
+                    if (deadline - SystemClock.elapsedRealtime() <= MIN_ATTEMPT_MS) break
+                    val matchedTrack = matches[platform] ?: continue
+                    val capability = info.sources[platform] ?: continue
+                    val altTypes = selectQualities(capability, candidates, MAX_RESOLVE_QUALITIES_PER_PLATFORM)
+                    if (altTypes.isEmpty()) continue
+                    val altInfoJson = LxCrossPlatformMatcher.buildPlatformMusicInfoJson(matchedTrack)
+                    when (
+                        val outcome = tryPlatformQualities(
+                            entry = entry,
+                            platform = platform,
+                            types = altTypes,
+                            musicInfoJson = altInfoJson,
+                            durationMs = durationMs,
+                            requestedQuality = quality,
+                            deadline = deadline,
+                            perRequestCap = perRequestCap,
+                        )
+                    ) {
+                        is PlatformAttempt.Full -> {
+                            lastGoodSourceId = entry.id
+                            Log.i(
+                                TAG,
+                                "LX resolve ok: track=$trackId via ${entry.name} platform=$platform type=${outcome.type}",
+                            )
+                            return outcome.stream
+                        }
+                        is PlatformAttempt.Preview -> {
+                            if (previewFallback == null) previewFallback = outcome.stream
+                        }
+                        is PlatformAttempt.Failed -> Unit
+                    }
+                }
             }
-            if (type == null) {
-                Log.w(TAG, "LX resolve: script ${entry.name} lacks qualities $declared for $candidates")
-                continue
-            }
-            val timeout = minOf(deadline - SystemClock.elapsedRealtime(), SCRIPT_REQUEST_TIMEOUT_MS)
-            if (timeout <= MIN_ATTEMPT_MS) break
-            val url = engine.requestUrl(entry.id, LX_SOURCE_WY, type, musicInfo, timeout)
-                ?.trim()
-                .orEmpty()
-            if (!url.startsWith("http://", ignoreCase = true) &&
-                !url.startsWith("https://", ignoreCase = true)
-            ) {
-                Log.w(TAG, "LX resolve: script ${entry.name} returned no usable url")
-                continue
-            }
-            val stream = CloudAudioResult.Stream(url, mapResultQuality(type, quality), headersFor(url))
-            val probe = probeStream(url, detail?.durationMs ?: 0L)
-            if (probe.trial) {
-                Log.w(TAG, "LX resolve: ${entry.name} returned preview (${probe.detail})")
-                if (previewFallback == null) previewFallback = stream
-                continue
-            }
-            lastGoodSourceId = entry.id
-            Log.i(TAG, "LX resolve ok: track=$trackId via ${entry.name} type=$type")
-            return stream
         }
         if (previewFallback != null) {
             Log.w(TAG, "LX resolve: only preview available for $trackId")
@@ -111,6 +161,59 @@ internal class LxAudioResolver(
         }
         Log.w(TAG, "LX resolve failed for $trackId")
         return CloudAudioResult.Failure(CloudAudioError.NoMatch)
+    }
+
+    private sealed interface PlatformAttempt {
+        data class Full(val stream: CloudAudioResult.Stream, val type: String) : PlatformAttempt
+        data class Preview(val stream: CloudAudioResult.Stream, val type: String) : PlatformAttempt
+        data class Failed(val reason: String) : PlatformAttempt
+    }
+
+    private suspend fun tryPlatformQualities(
+        entry: LxSourceEntry,
+        platform: String,
+        types: List<String>,
+        musicInfoJson: String,
+        durationMs: Long,
+        requestedQuality: AudioQuality,
+        deadline: Long,
+        perRequestCap: Long,
+    ): PlatformAttempt {
+        var preview: PlatformAttempt.Preview? = null
+        var lastFailure = "解析失败"
+        for (type in types) {
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= MIN_ATTEMPT_MS) break
+            val url = engine.requestUrl(
+                entry.id,
+                platform,
+                type,
+                musicInfoJson,
+                minOf(remaining, perRequestCap),
+            )?.trim().orEmpty()
+            if (!url.startsWith("http://", ignoreCase = true) &&
+                !url.startsWith("https://", ignoreCase = true)
+            ) {
+                lastFailure = "解析失败（$type 无可用链接）"
+                Log.w(TAG, "LX attempt: ${entry.name} platform=$platform type=$type returned no usable url")
+                continue
+            }
+            val probe = probeStream(url, durationMs)
+            if (probe.unavailable) {
+                lastFailure = "链接无法访问（$type）"
+                Log.w(TAG, "LX probe unavailable: ${entry.name} platform=$platform type=$type (${probe.detail})")
+                continue
+            }
+            val stream = CloudAudioResult.Stream(url, mapResultQuality(type, requestedQuality), headersFor(url))
+            if (probe.trial) {
+                lastFailure = "仅返回试听片段（$type）"
+                Log.w(TAG, "LX probe preview: ${entry.name} platform=$platform type=$type (${probe.detail})")
+                if (preview == null) preview = PlatformAttempt.Preview(stream, type)
+                continue
+            }
+            return PlatformAttempt.Full(stream, type)
+        }
+        return preview ?: PlatformAttempt.Failed(lastFailure)
     }
 
     private suspend fun trackDetail(trackId: Long): CloudTrack? {
@@ -127,8 +230,9 @@ internal class LxAudioResolver(
     }
 
     /**
-     * Checks one imported source by initializing it and resolving a sample track.
-     * Runs a forced reload so a source that previously timed out can recover.
+     * Checks one imported source by initializing it and resolving a sample VIP track.
+     * Runs a forced reload so a source that previously timed out can recover, and checks
+     * both native `wy` and cross-platform (`kw`/`tx`) fallback routes just like playback does.
      */
     suspend fun testSource(entry: LxSourceEntry): LxSourceHealth {
         val started = SystemClock.elapsedRealtime()
@@ -138,60 +242,127 @@ internal class LxAudioResolver(
         val load = engine.loadScriptWithResult(entry.id, entry.name, entry.code, force = true)
         if (load is LxScriptLoadResult.Failed) return healthFailed(load.reason, started)
         val info = (load as LxScriptLoadResult.Loaded).info
-        val capability = info.sources[LX_SOURCE_WY]
-            ?: return healthFailed("不支持网易云音源（wy）", started)
-        if (capability.actions.isNotEmpty() && capability.actions.none { it == "musicUrl" }) {
-            return healthFailed("未声明 musicUrl 动作", started)
+        val usablePlatforms = ALL_RESOLVE_PLATFORMS.filter { info.sources[it]?.supportsMusicUrl() == true }
+        if (usablePlatforms.isEmpty()) {
+            val hasAnySupportedSource = ALL_RESOLVE_PLATFORMS.any { info.sources.containsKey(it) }
+            val reason = if (hasAnySupportedSource) "未声明 musicUrl 动作" else "不支持网易云/酷我/QQ音源"
+            return healthFailed(reason, started)
         }
-        val declared = capability.qualitys.map { it.lowercase() }
-        // A source is healthy only when it returns a full (non-preview) stream for a VIP
-        // track. Any supported quality is accepted; try each declared quality in turn.
-        val testTypes = if (declared.isEmpty()) {
-            TEST_QUALITY_ORDER
-        } else {
-            TEST_QUALITY_ORDER.filter { it in declared }
-        }
-        if (testTypes.isEmpty()) return healthFailed("不支持常见音质", started)
-        val detail = trackDetail(SAMPLE_TRACK_ID)
-        val musicInfo = buildMusicInfo(SAMPLE_TRACK_ID, detail)
+
+        val detail = trackDetail(SAMPLE_TRACK_ID) ?: SAMPLE_TRACK_FALLBACK
+        val durationMs = detail.durationMs
+        val wyMusicInfo = buildMusicInfo(SAMPLE_TRACK_ID, detail)
+        val query = LxTrackQuery(
+            trackId = SAMPLE_TRACK_ID,
+            title = detail.title,
+            artists = detail.artists,
+            album = detail.album,
+            durationMs = durationMs,
+        )
         val deadline = started + TEST_TOTAL_TIMEOUT_MS
         var lastFailure = "解析失败"
-        for (type in testTypes) {
-            val remaining = deadline - SystemClock.elapsedRealtime()
-            if (remaining < MIN_ATTEMPT_MS) break
-            val url = engine.requestUrl(
-                entry.id,
-                LX_SOURCE_WY,
-                type,
-                musicInfo,
-                minOf(remaining, TEST_REQUEST_TIMEOUT_MS),
-            )?.trim().orEmpty()
-            if (!url.startsWith("http://", ignoreCase = true) &&
-                !url.startsWith("https://", ignoreCase = true)
-            ) {
-                lastFailure = "解析失败（$type 无可用链接）"
-                continue
+
+        // 1. Try NetEase (`wy`) route first.
+        val wyCapability = info.sources[LX_SOURCE_WY]
+        if (wyCapability != null && wyCapability.supportsMusicUrl()) {
+            val testTypes = selectQualities(wyCapability, TEST_QUALITY_ORDER, MAX_TEST_QUALITIES_PER_PLATFORM)
+            if (testTypes.isEmpty()) {
+                lastFailure = "不支持常见音质"
+            } else {
+                when (
+                    val outcome = tryPlatformQualities(
+                        entry = entry,
+                        platform = LX_SOURCE_WY,
+                        types = testTypes,
+                        musicInfoJson = wyMusicInfo,
+                        durationMs = durationMs,
+                        requestedQuality = AudioQuality.High,
+                        deadline = deadline,
+                        perRequestCap = TEST_REQUEST_TIMEOUT_MS,
+                    )
+                ) {
+                    is PlatformAttempt.Full -> {
+                        val elapsed = SystemClock.elapsedRealtime() - started
+                        Log.i(TAG, "LX health ok: ${entry.name} platform=wy type=${outcome.type} elapsed=${elapsed}ms")
+                        return LxSourceHealth(
+                            status = LxHealthStatus.Ok,
+                            detail = "网易云可用 · ${outcome.type} · ${elapsed}ms",
+                            checkedAt = System.currentTimeMillis(),
+                        )
+                    }
+                    is PlatformAttempt.Preview -> lastFailure = "仅返回试听片段（${outcome.type}）"
+                    is PlatformAttempt.Failed -> lastFailure = outcome.reason
+                }
             }
-            val probe = probeStream(url, detail?.durationMs ?: 0L)
-            if (probe.unavailable) {
-                Log.w(TAG, "LX health probe failed: ${entry.name} type=$type (${probe.detail})")
-                lastFailure = "链接无法访问（$type）"
-                continue
+        }
+
+        // 2. Fallback to cross-platform same-song matching (`kw`, `tx`).
+        val altPlatforms = LxCrossPlatformMatcher.SUPPORTED_PLATFORMS.filter {
+            info.sources[it]?.supportsMusicUrl() == true
+        }
+        if (altPlatforms.isNotEmpty() && deadline - SystemClock.elapsedRealtime() > MIN_ATTEMPT_MS) {
+            val matches = matcher.findMatches(query, altPlatforms)
+            for (platform in altPlatforms) {
+                if (deadline - SystemClock.elapsedRealtime() <= MIN_ATTEMPT_MS) break
+                val matchedTrack = matches[platform] ?: continue
+                val capability = info.sources[platform] ?: continue
+                val testTypes = selectQualities(capability, TEST_QUALITY_ORDER, MAX_TEST_QUALITIES_PER_PLATFORM)
+                if (testTypes.isEmpty()) continue
+                val altInfoJson = LxCrossPlatformMatcher.buildPlatformMusicInfoJson(matchedTrack)
+                when (
+                    val outcome = tryPlatformQualities(
+                        entry = entry,
+                        platform = platform,
+                        types = testTypes,
+                        musicInfoJson = altInfoJson,
+                        durationMs = durationMs,
+                        requestedQuality = AudioQuality.High,
+                        deadline = deadline,
+                        perRequestCap = TEST_REQUEST_TIMEOUT_MS,
+                    )
+                ) {
+                    is PlatformAttempt.Full -> {
+                        val elapsed = SystemClock.elapsedRealtime() - started
+                        val label = platformLabel(platform)
+                        Log.i(
+                            TAG,
+                            "LX health ok: ${entry.name} platform=$platform type=${outcome.type} elapsed=${elapsed}ms",
+                        )
+                        return LxSourceHealth(
+                            status = LxHealthStatus.Ok,
+                            detail = "${label}换源可用 · ${outcome.type} · ${elapsed}ms",
+                            checkedAt = System.currentTimeMillis(),
+                        )
+                    }
+                    is PlatformAttempt.Preview -> lastFailure = "仅返回试听片段（${outcome.type}）"
+                    is PlatformAttempt.Failed -> lastFailure = outcome.reason
+                }
             }
-            if (probe.trial) {
-                Log.w(TAG, "LX health preview: ${entry.name} type=$type (${probe.detail})")
-                lastFailure = "仅返回试听片段（$type）"
-                continue
-            }
-            val elapsed = SystemClock.elapsedRealtime() - started
-            Log.i(TAG, "LX health ok: ${entry.name} type=$type elapsed=${elapsed}ms")
-            return LxSourceHealth(
-                status = LxHealthStatus.Ok,
-                detail = "网易云可用 · $type · ${elapsed}ms",
-                checkedAt = System.currentTimeMillis(),
-            )
         }
         return healthFailed(lastFailure, started)
+    }
+
+    private fun LxSourceCapability.supportsMusicUrl(): Boolean =
+        actions.isEmpty() || actions.any { it == "musicUrl" }
+
+    private fun selectQualities(
+        capability: LxSourceCapability,
+        preferredOrder: List<String>,
+        limit: Int,
+    ): List<String> {
+        val declared = capability.qualitys.map { it.lowercase() }
+        val matched = if (declared.isEmpty()) {
+            preferredOrder
+        } else {
+            preferredOrder.filter { it in declared }
+        }
+        return matched.take(limit)
+    }
+
+    private fun platformLabel(platform: String): String = when (platform) {
+        LxCrossPlatformMatcher.SOURCE_KW -> "酷我"
+        LxCrossPlatformMatcher.SOURCE_TX -> "QQ"
+        else -> "网易云"
     }
 
     private data class StreamProbe(
@@ -203,13 +374,15 @@ internal class LxAudioResolver(
     private data class ProbeHead(val url: String, val length: Long, val contentType: String)
 
     /**
-     * Checks whether a resolved URL serves a short preview instead of the full track.
-     * Some source gateways hand back 30-45 second VIP previews; those must not stop the
-     * resolver from trying the remaining sources.
+     * Checks whether a resolved URL is reachable audio and not a short VIP preview.
+     * Reachability and content-type checks always run even when track duration is unknown.
      */
     private suspend fun probeStream(url: String, durationMs: Long): StreamProbe {
-        if (durationMs < MIN_PROBE_DURATION_MS) return StreamProbe(false)
-        val expectedBytes = (durationMs / 1000.0) * MIN_FULL_BITRATE_KBPS * 1000.0 / 8.0
+        val expectedBytes = if (durationMs >= MIN_PROBE_DURATION_MS) {
+            (durationMs / 1000.0) * MIN_FULL_BITRATE_KBPS * 1000.0 / 8.0
+        } else {
+            0.0
+        }
         return withContext(Dispatchers.IO) {
             try {
                 var head = runCatching { rangeLength(URL(url)) }.getOrNull()
@@ -263,9 +436,7 @@ internal class LxAudioResolver(
                 conn.requestMethod = "HEAD"
                 conn.connectTimeout = PROBE_TIMEOUT_MS
                 conn.readTimeout = PROBE_TIMEOUT_MS
-                conn.setRequestProperty("User-Agent", LxSourceEngine.DEFAULT_USER_AGENT)
-                conn.setRequestProperty("Accept", "*/*")
-                if (isNetEaseHost(current.host)) conn.setRequestProperty("Referer", "https://music.163.com/")
+                applyPlaybackHeaders(conn, current.host)
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location")
@@ -295,9 +466,7 @@ internal class LxAudioResolver(
                 conn.setRequestProperty("Range", "bytes=0-0")
                 conn.connectTimeout = PROBE_TIMEOUT_MS
                 conn.readTimeout = PROBE_TIMEOUT_MS
-                conn.setRequestProperty("User-Agent", LxSourceEngine.DEFAULT_USER_AGENT)
-                conn.setRequestProperty("Accept", "*/*")
-                if (isNetEaseHost(current.host)) conn.setRequestProperty("Referer", "https://music.163.com/")
+                applyPlaybackHeaders(conn, current.host)
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location")
@@ -315,6 +484,12 @@ internal class LxAudioResolver(
             }
         }
         return null
+    }
+
+    private fun applyPlaybackHeaders(conn: HttpURLConnection, host: String?) {
+        conn.setRequestProperty("User-Agent", LxSourceEngine.DEFAULT_USER_AGENT)
+        conn.setRequestProperty("Accept", "*/*")
+        refererForHost(host)?.let { conn.setRequestProperty("Referer", it) }
     }
 
     private fun safeUrl(url: String): String = runCatching {
@@ -390,33 +565,52 @@ internal class LxAudioResolver(
         else -> requested
     }
 
-    private fun isNetEaseHost(host: String?): Boolean {
+    private fun refererForHost(host: String?): String? {
         val lower = host.orEmpty().lowercase()
-        return lower.endsWith("music.126.net") || lower.endsWith("music.163.com")
+        return when {
+            lower.endsWith("music.126.net") || lower.endsWith("music.163.com") -> "https://music.163.com/"
+            lower.endsWith("qqmusic.qq.com") || lower.endsWith("y.qq.com") -> "https://y.qq.com/"
+            else -> null
+        }
     }
 
     private fun headersFor(url: String): Map<String, String> {
         val host = Uri.parse(url).host.orEmpty().lowercase()
         val headers = LinkedHashMap<String, String>()
         headers["User-Agent"] = LxSourceEngine.DEFAULT_USER_AGENT
-        if (isNetEaseHost(host)) {
-            headers["Referer"] = "https://music.163.com/"
-        }
+        refererForHost(host)?.let { headers["Referer"] = it }
         return headers
     }
 
     private companion object {
         const val TAG = "MeloxLx"
         const val LX_SOURCE_WY = "wy"
+        val ALL_RESOLVE_PLATFORMS = listOf(
+            LX_SOURCE_WY,
+            LxCrossPlatformMatcher.SOURCE_KW,
+            LxCrossPlatformMatcher.SOURCE_TX,
+        )
         const val DETAIL_CACHE_LIMIT = 256
         const val MIN_ATTEMPT_MS = 800L
-        const val SCRIPT_REQUEST_TIMEOUT_MS = 20_000L
-        const val TEST_REQUEST_TIMEOUT_MS = 20_000L
+        const val SCRIPT_REQUEST_TIMEOUT_MS = 16_000L
+        const val MULTI_SCRIPT_REQUEST_TIMEOUT_MS = 10_000L
+        const val TEST_REQUEST_TIMEOUT_MS = 12_000L
         const val TEST_TOTAL_TIMEOUT_MS = 40_000L
         const val TOTAL_RESOLVE_TIMEOUT_MS = 40_000L
+        const val MAX_RESOLVE_QUALITIES_PER_PLATFORM = 4
+        const val MAX_TEST_QUALITIES_PER_PLATFORM = 3
         const val SAMPLE_TRACK_ID = 287398L
+        val SAMPLE_TRACK_FALLBACK = CloudTrack(
+            id = SAMPLE_TRACK_ID,
+            title = "我不难过",
+            artists = listOf("孙燕姿"),
+            album = "未完成",
+            durationMs = 320_400L,
+            artwork = null,
+            albumId = 28519L,
+        )
         val WY_QUALITIES = listOf("128k", "320k", "flac", "flac24bit")
-        val TEST_QUALITY_ORDER = listOf("128k", "320k", "flac", "flac24bit", "hires", "master")
+        val TEST_QUALITY_ORDER = listOf("320k", "128k", "flac", "flac24bit", "hires", "master")
         const val MIN_PROBE_DURATION_MS = 90_000L
         const val MIN_FULL_BITRATE_KBPS = 128.0
         const val MIN_FULL_RATIO = 0.5

@@ -41,7 +41,10 @@ internal class CloudLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
 @UnstableApi
 internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
     private val app = context.applicationContext as MeloxApplication
-    private val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(12_000).setReadTimeoutMs(20_000)
+    private val http = DefaultHttpDataSource.Factory()
+        .setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(12_000)
+        .setReadTimeoutMs(20_000)
     private val preferences = CloudPlaybackPreferences(app)
     // Seeking re-opens the progressive stream at a new byte offset, and the player prefetches
     // the next queue item ahead of time. Reusing the resolved URL avoids running the

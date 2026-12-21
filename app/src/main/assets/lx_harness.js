@@ -322,8 +322,14 @@
     return enc === 'utf8' || enc === 'utf-8' || enc === 'hex' || enc === 'base64' ||
       enc === 'latin1' || enc === 'binary' || enc === 'ascii' || enc === 'ucs2' || enc === 'utf16le';
   };
-  Buffer.from = function (data, encoding) {
-    var bytes = toBytes(data, encoding);
+  Buffer.from = function (data, encodingOrOffset, length) {
+    if (data instanceof ArrayBuffer && typeof encodingOrOffset === 'number') {
+      var view = length === undefined
+        ? new Uint8Array(data, encodingOrOffset)
+        : new Uint8Array(data, encodingOrOffset, length);
+      return new Buffer(view);
+    }
+    var bytes = toBytes(data, encodingOrOffset);
     return new Buffer(bytes);
   };
   Buffer.alloc = function (size, fill) {
@@ -736,11 +742,12 @@
 
   var utils = {
     buffer: {
-      from: function (data, encoding) {
-        return Buffer.from(data, encoding);
+      from: function (data, encodingOrOffset, length) {
+        return Buffer.from(data, encodingOrOffset, length);
       },
       bufToString: function (buf, encoding) {
-        return bytesToString(toBytes(buf), encoding || 'utf-8');
+        var bytes = typeof buf === 'string' ? toBytes(buf, 'binary') : toBytes(buf);
+        return bytesToString(bytes, encoding || 'utf-8');
       },
     },
     crypto: {
@@ -808,6 +815,8 @@
     if (typeof followMax === 'number') payload.followMax = followMax;
     if (options.form && typeof options.form === 'object') {
       payload.form = options.form;
+    } else if (options.formData && typeof options.formData === 'object') {
+      payload.form = options.formData;
     } else if (options.json !== undefined) {
       payload.body = JSON.stringify(options.json);
       if (!hasContentType) headers['Content-Type'] = 'application/json';
@@ -822,7 +831,13 @@
         if (!hasContentType) headers['Content-Type'] = 'application/json';
       }
     }
-    var cancel = function () { delete pendingHttp[reqId]; };
+    var cancel = function () {
+      if (!pendingHttp[reqId]) return;
+      delete pendingHttp[reqId];
+      try {
+        if (bridge && typeof bridge.cancelHttp === 'function') bridge.cancelHttp(reqId);
+      } catch (_) {}
+    };
     if (!bridge || typeof bridge.httpRequest !== 'function') {
       delete pendingHttp[reqId];
       if (typeof callback === 'function') {
@@ -922,13 +937,17 @@
 
   root.fetch = function (url, options) {
     options = options || {};
+    var reqOpts = {};
+    Object.keys(options).forEach(function (key) { reqOpts[key] = options[key]; });
+    reqOpts.binary = true;
     return new Promise(function (resolve, reject) {
-      lxRequest(url, options, function (err, resp, body) {
+      lxRequest(url, reqOpts, function (err, resp, body) {
         if (err) {
           reject(err);
           return;
         }
-        var bytes = toBytes(body || (resp && resp.body) || new Uint8Array(0));
+        var raw = (resp && resp.raw) ? resp.raw : body;
+        var bytes = toBytes(raw || new Uint8Array(0));
         resolve(makeResponse(resp.statusCode, resp.statusMessage, resp.headers || {}, bytes, resp.url));
       });
     });
@@ -937,10 +956,57 @@
   // ------------------------------------------------------------ script host ---
 
   var runtimes = Object.create(null);
-  var pendingLoadId = null;
+  var loadingScripts = Object.create(null);
+  var boundRootMethods = Object.create(null);
+  var WINDOW_BOUND_NAMES = {
+    atob: true,
+    btoa: true,
+    fetch: true,
+    setTimeout: true,
+    clearTimeout: true,
+    setInterval: true,
+    clearInterval: true,
+    queueMicrotask: true,
+    structuredClone: true,
+    addEventListener: true,
+    removeEventListener: true,
+    dispatchEvent: true,
+    requestAnimationFrame: true,
+    cancelAnimationFrame: true,
+    getComputedStyle: true,
+    matchMedia: true,
+    createImageBitmap: true,
+    reportError: true,
+  };
+
+  function resolveRootProp(prop) {
+    var val = root[prop];
+    if (typeof val !== 'function' || typeof prop !== 'string') return val;
+    if (WINDOW_BOUND_NAMES[prop] || val.prototype === undefined) {
+      if (!Object.prototype.hasOwnProperty.call(boundRootMethods, prop)) {
+        boundRootMethods[prop] = val.bind(root);
+      }
+      return boundRootMethods[prop];
+    }
+    return val;
+  }
+
+  function extractScriptIdFromText(text) {
+    if (!text) return null;
+    var match = /melox-lx-([A-Za-z0-9._-]+)\.js/.exec(String(text));
+    return match ? match[1] : null;
+  }
+
+  function resolveLoadingScriptId(hintText) {
+    var fromHint = extractScriptIdFromText(hintText);
+    if (fromHint && loadingScripts[fromHint]) return fromHint;
+    var activeIds = Object.keys(loadingScripts);
+    return activeIds.length === 1 ? activeIds[0] : null;
+  }
 
   function reportLoadError(scriptId, message) {
     if (!scriptId) return;
+    delete loadingScripts[scriptId];
     try {
       if (bridge && typeof bridge.onLoadError === 'function') {
         bridge.onLoadError(scriptId, String(message || 'script error'));
@@ -950,16 +1016,20 @@
 
   if (root && typeof root.addEventListener === 'function') {
     root.addEventListener('error', function (event) {
-      if (!pendingLoadId) return;
-      reportLoadError(pendingLoadId, (event && event.message) || 'script error');
+      var hint = (event && event.filename) || (event && event.error && event.error.stack) || '';
+      var targetId = resolveLoadingScriptId(hint);
+      if (!targetId) return;
+      reportLoadError(targetId, (event && event.message) || 'script error');
     });
     root.addEventListener('unhandledrejection', function (event) {
-      if (!pendingLoadId) return;
       var reason = event && event.reason;
+      var hint = (reason && reason.stack) ? reason.stack : '';
+      var targetId = resolveLoadingScriptId(hint);
+      if (!targetId) return;
       var message = typeof reason === 'string'
         ? reason
         : (reason && reason.message) ? reason.message : String(reason);
-      reportLoadError(pendingLoadId, message);
+      reportLoadError(targetId, message);
     });
   }
 
@@ -1028,7 +1098,7 @@
     try {
     var rt = { handler: null, console: makeScriptConsole(scriptId) };
     runtimes[scriptId] = rt;
-    pendingLoadId = scriptId;
+    loadingScripts[scriptId] = true;
     code = String(code || '');
     var scriptMeta = parseScriptMeta(code, name);
     var lx = {
@@ -1051,7 +1121,7 @@
       },
       send: function (eventName, data) {
         if (eventName === 'inited') {
-          if (pendingLoadId === scriptId) pendingLoadId = null;
+          delete loadingScripts[scriptId];
           try {
             if (bridge && typeof bridge.onInited === 'function') {
               bridge.onInited(scriptId, JSON.stringify(data || {}));
@@ -1073,7 +1143,7 @@
     var sandbox = new Proxy(sandboxTarget, {
       get: function (target, prop) {
         if (prop in target) return target[prop];
-        if (prop in root) return root[prop];
+        if (prop in root) return resolveRootProp(prop);
         return undefined;
       },
       set: function (target, prop, value) {
@@ -1114,18 +1184,10 @@
         undefined, moduleObj, moduleObj.exports, fakeRequire
       );
     } catch (err) {
-      try {
-        if (bridge && typeof bridge.onLoadError === 'function') {
-          bridge.onLoadError(scriptId, String(err && err.stack ? err.stack : err));
-        }
-      } catch (_) {}
+      reportLoadError(scriptId, String(err && err.stack ? err.stack : err));
     }
     } catch (err) {
-      try {
-        if (bridge && typeof bridge.onLoadError === 'function') {
-          bridge.onLoadError(scriptId, String(err && err.stack ? err.stack : err));
-        }
-      } catch (_) {}
+      reportLoadError(scriptId, String(err && err.stack ? err.stack : err));
     }
   };
 
