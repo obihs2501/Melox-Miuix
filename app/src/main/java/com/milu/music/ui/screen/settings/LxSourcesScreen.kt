@@ -4,23 +4,30 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,8 +41,18 @@ import com.milu.music.lx.LxSourceStore
 import com.milu.music.lx.fetchLxSourceFromUrl
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.IconButton
+import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.OverlayDialog
 import com.milu.music.ui.component.OverlayDialogActions
+import com.milu.music.ui.component.TopAppBar
+import com.milu.music.ui.component.TopBarBackdrop
+import com.milu.music.ui.component.adjustPadding
+import com.milu.music.ui.component.library.SelectionActionsAnimatedContent
+import com.milu.music.ui.component.library.SelectionNavigationIconAnimatedContent
+import com.milu.music.ui.component.navigationBackIcon
+import com.milu.music.ui.component.overScrollVertical
+import com.milu.music.ui.component.topBarIconSize
+import com.milu.music.ui.PageScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -43,19 +60,21 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.CheckboxDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.CheckboxLocation
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 internal fun LxSourcesScreen(
@@ -75,7 +94,7 @@ internal fun LxSourcesScreen(
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var confirmRemoveSelected by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
-    var urlInput by remember { mutableStateOf("") }
+    val urlInputState = rememberTextFieldState()
     var urlImporting by remember { mutableStateOf(false) }
     var urlError by remember { mutableStateOf<String?>(null) }
     val preferences = remember(context) { CloudPlaybackPreferences(context) }
@@ -89,6 +108,31 @@ internal fun LxSourcesScreen(
     val healthCountsFormat = stringResource(R.string.lx_sources_health_counts)
     val enabledLabel = stringResource(R.string.lx_sources_entry_enabled)
     val disabledLabel = stringResource(R.string.lx_sources_entry_disabled)
+
+    val listState = rememberLazyListState()
+    val scrollBehavior = MiuixScrollBehavior()
+
+    val backIcon = remember { navigationBackIcon() }
+    val selectAllIcon = remember { MiuixIcons.Symbol.SelectAll.toImageVector() }
+    val multiSelectIcon = remember { MiuixIcons.Symbol.MultiSelect.toImageVector() }
+    val resetIcon = remember { MiuixIcons.Symbol.Reset.toImageVector() }
+    val deleteIcon = remember { MiuixIcons.Symbol.Delete.toImageVector() }
+
+    LaunchedEffect(sources) {
+        val validIds = sources.mapTo(mutableSetOf()) { it.id }
+        val filtered = selectedIds.intersect(validIds)
+        if (filtered != selectedIds) selectedIds = filtered
+        if (sources.isEmpty() && selectionMode) selectionMode = false
+    }
+
+    LaunchedEffect(urlInputState.text) {
+        if (urlError != null) urlError = null
+    }
+
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
 
     val runTest: suspend (LxSourceEntry) -> Unit = { entry ->
         testingIds = testingIds + entry.id
@@ -132,7 +176,8 @@ internal fun LxSourcesScreen(
 
     fun importFromUrls() {
         if (urlImporting) return
-        val urls = urlInput
+        val rawInput = urlInputState.text.toString()
+        val urls = rawInput
             .split(Regex("[\\s,]+"))
             .map { it.trim() }
             .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
@@ -170,7 +215,6 @@ internal fun LxSourcesScreen(
             urlImporting = false
             if (importedCount > 0) {
                 showUrlDialog = false
-                urlInput = ""
                 urlError = null
                 val message = if (failedCount > 0) {
                     context.getString(R.string.lx_sources_url_partial, importedCount, failedCount)
@@ -188,6 +232,7 @@ internal fun LxSourcesScreen(
     val okCount = sources.count { health[it.id]?.status == LxHealthStatus.Ok }
     val failedCount = sources.count { health[it.id]?.status == LxHealthStatus.Failed }
     val unknownCount = sources.size - okCount - failedCount
+    val allSelected = sources.isNotEmpty() && sources.all { it.id in selectedIds }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -204,177 +249,273 @@ internal fun LxSourcesScreen(
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
-    LyricsSettingsPage(
-        R.string.lx_sources_title,
-        bottomContentPadding,
-        rememberLazyListState(),
-        MiuixScrollBehavior(),
-        onBack,
-    ) {
-        item { SmallTitle(text = stringResource(R.string.lx_sources_section_import)) }
-        item {
-            SettingsCard {
-                ArrowPreference(
-                    title = stringResource(R.string.lx_sources_import),
-                    summary = stringResource(R.string.lx_sources_import_summary),
-                    onClick = { picker.launch(arrayOf("*/*")) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.lx_sources_import_url),
-                    summary = stringResource(R.string.lx_sources_import_url_summary),
-                    onClick = {
-                        urlError = null
-                        showUrlDialog = true
-                    },
-                )
-                BasicComponent(
-                    title = stringResource(R.string.lx_sources_count, sources.size),
-                    summary = if (sources.isEmpty()) stringResource(R.string.lx_sources_empty_summary) else null,
-                )
-                if (sources.isNotEmpty()) {
-                    ArrowPreference(
-                        title = stringResource(R.string.lx_sources_clear),
-                        onClick = { confirmClear = true },
-                    )
-                }
-            }
-        }
-        item { SmallTitle(text = stringResource(R.string.lx_sources_section_installed)) }
-        if (sources.isEmpty()) {
-            item {
-                SettingsCard {
-                    BasicComponent(
-                        title = stringResource(R.string.lx_sources_empty),
-                        summary = stringResource(R.string.lx_sources_empty_summary),
-                    )
-                }
-            }
+
+    val topTitle = if (selectionMode) {
+        if (selectedIds.isEmpty()) {
+            stringResource(R.string.lx_sources_manage)
         } else {
-            item { SmallTitle(text = stringResource(R.string.lx_sources_section_health)) }
-            item {
-                SettingsCard {
-                    ArrowPreference(
-                        title = stringResource(R.string.lx_sources_health_test_all),
-                        summary = if (testingAll) {
-                            healthTesting
-                        } else {
-                            healthCountsFormat.format(okCount, failedCount, unknownCount)
-                        },
-                        onClick = { testAll() },
-                    )
-                }
-            }
-            item {
-                SettingsCard {
-                    if (!selectionMode) {
-                        ArrowPreference(
-                            title = stringResource(R.string.lx_sources_manage),
-                            summary = stringResource(R.string.lx_sources_manage_summary),
-                            onClick = {
-                                selectedIds = emptySet()
-                                selectionMode = true
-                            },
-                        )
-                    } else {
-                        val allSelected = sources.isNotEmpty() && sources.all { it.id in selectedIds }
-                        ArrowPreference(
-                            title = stringResource(
-                                if (allSelected) R.string.lx_sources_select_none else R.string.lx_sources_select_all,
-                            ),
-                            onClick = {
-                                selectedIds = if (allSelected) {
-                                    emptySet()
-                                } else {
-                                    sources.mapTo(mutableSetOf()) { it.id }
-                                }
-                            },
-                        )
-                        BasicComponent(
-                            title = stringResource(R.string.lx_sources_remove_selected, selectedIds.size),
-                            titleColor = BasicComponentDefaults.titleColor(
-                                color = if (selectedIds.isNotEmpty()) {
-                                    MiuixTheme.colorScheme.primary
-                                } else {
-                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                },
-                            ),
-                            enabled = selectedIds.isNotEmpty(),
-                            onClick = { confirmRemoveSelected = true },
-                        )
-                        BasicComponent(
-                            title = stringResource(R.string.lx_sources_done),
-                            onClick = {
+            stringResource(R.string.selection_selected_count, selectedIds.size)
+        }
+    } else {
+        stringResource(R.string.lx_sources_title)
+    }
+
+    PageScaffold(
+        topBar = {
+            TopBarBackdrop {
+                TopAppBar(
+                    title = topTitle,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        SelectionNavigationIconAnimatedContent(
+                            selectionMode = selectionMode,
+                            onCloseSelection = {
                                 selectionMode = false
                                 selectedIds = emptySet()
                             },
-                        )
-                    }
-                }
-            }
-            sources.forEach { entry ->
-                item(key = "lx_source_${entry.id}") {
-                    val testing = entry.id in testingIds || health[entry.id]?.status == LxHealthStatus.Testing
-                    val entryHealth = health[entry.id]
-                    val healthText = when {
-                        testing -> healthTesting
-                        entryHealth == null || entryHealth.status == LxHealthStatus.Unknown -> healthUnknown
-                        entryHealth.status == LxHealthStatus.Ok -> healthOkFormat.format(entryHealth.detail)
-                        else -> healthFailedFormat.format(entryHealth.detail)
-                    }
-                    val enabledText = if (entry.enabled) enabledLabel else disabledLabel
-                    SettingsCard {
-                        if (selectionMode) {
-                            val selected = entry.id in selectedIds
-                            val toggle = {
-                                selectedIds = if (selected) selectedIds - entry.id else selectedIds + entry.id
+                        ) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = backIcon,
+                                    contentDescription = stringResource(R.string.back),
+                                    modifier = Modifier.topBarIconSize(),
+                                )
                             }
-                            BasicComponent(
-                                title = entry.name,
-                                summary = "$enabledText · $healthText",
-                                onClick = toggle,
-                                endActions = {
-                                    Checkbox(
-                                        state = if (selected) ToggleableState.On else ToggleableState.Off,
-                                        onClick = toggle,
-                                        colors = CheckboxDefaults.checkboxColors(
-                                            disabledCheckedForegroundColor = MiuixTheme.colorScheme.onPrimary,
-                                            disabledUncheckedForegroundColor = MiuixTheme.colorScheme.secondary,
-                                            disabledCheckedBackgroundColor = MiuixTheme.colorScheme.primary,
-                                            disabledUncheckedBackgroundColor = MiuixTheme.colorScheme.secondary,
+                        }
+                    },
+                    actions = {
+                        SelectionActionsAnimatedContent(
+                            selectionMode = selectionMode,
+                            selectionActions = {
+                                IconButton(
+                                    onClick = {
+                                        selectedIds = if (allSelected) {
+                                            emptySet()
+                                        } else {
+                                            sources.mapTo(mutableSetOf()) { it.id }
+                                        }
+                                    },
+                                    enabled = sources.isNotEmpty(),
+                                ) {
+                                    Icon(
+                                        imageVector = selectAllIcon,
+                                        contentDescription = stringResource(
+                                            if (allSelected) {
+                                                R.string.lx_sources_select_none
+                                            } else {
+                                                R.string.lx_sources_select_all
+                                            },
                                         ),
-                                        enabled = true,
-                                        modifier = Modifier.scale(20f / 26f),
+                                        modifier = Modifier.topBarIconSize(),
+                                        tint = when {
+                                            sources.isEmpty() -> MiuixTheme.colorScheme.disabledOnSurface
+                                            allSelected -> MiuixTheme.colorScheme.primary
+                                            else -> LocalContentColor.current
+                                        },
                                     )
+                                }
+                                IconButton(
+                                    onClick = { confirmRemoveSelected = true },
+                                    enabled = selectedIds.isNotEmpty(),
+                                ) {
+                                    Icon(
+                                        imageVector = deleteIcon,
+                                        contentDescription = stringResource(
+                                            R.string.lx_sources_remove_selected,
+                                            selectedIds.size,
+                                        ),
+                                        modifier = Modifier.topBarIconSize(),
+                                        tint = if (selectedIds.isNotEmpty()) {
+                                            LocalContentColor.current
+                                        } else {
+                                            MiuixTheme.colorScheme.disabledOnSurface
+                                        },
+                                    )
+                                }
+                            },
+                            defaultActions = {
+                                if (sources.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            selectedIds = emptySet()
+                                            selectionMode = true
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = multiSelectIcon,
+                                            contentDescription = stringResource(R.string.lx_sources_manage),
+                                            modifier = Modifier.topBarIconSize(),
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                    },
+                )
+            }
+        },
+    ) { padding ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollVertical(scrollBehavior = scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                state = listState,
+                contentPadding = padding.adjustPadding(
+                    top = { it + 12.dp },
+                    bottom = { maxOf(it, bottomContentPadding) + 16.dp },
+                ),
+                overscrollEffect = null,
+            ) {
+                if (!selectionMode) {
+                    item(key = "lx_section_import_title") {
+                        SmallTitle(text = stringResource(R.string.lx_sources_section_import))
+                    }
+                    item(key = "lx_section_import_card") {
+                        SettingsCard {
+                            ArrowPreference(
+                                title = stringResource(R.string.lx_sources_import),
+                                summary = stringResource(R.string.lx_sources_import_summary),
+                                onClick = { picker.launch(arrayOf("*/*")) },
+                            )
+                            ArrowPreference(
+                                title = stringResource(R.string.lx_sources_import_url),
+                                summary = stringResource(R.string.lx_sources_import_url_summary),
+                                onClick = {
+                                    urlError = null
+                                    urlInputState.setTextAndPlaceCursorAtEnd("")
+                                    showUrlDialog = true
                                 },
                             )
-                        } else {
+                            BasicComponent(
+                                title = stringResource(R.string.lx_sources_count, sources.size),
+                                summary = if (sources.isEmpty()) {
+                                    stringResource(R.string.lx_sources_empty_summary)
+                                } else {
+                                    null
+                                },
+                            )
+                            if (sources.isNotEmpty()) {
+                                ArrowPreference(
+                                    title = stringResource(R.string.lx_sources_clear),
+                                    onClick = { confirmClear = true },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (sources.isEmpty()) {
+                    item(key = "lx_section_installed_empty_title") {
+                        SmallTitle(text = stringResource(R.string.lx_sources_section_installed))
+                    }
+                    item(key = "lx_section_installed_empty_card") {
+                        SettingsCard {
+                            BasicComponent(
+                                title = stringResource(R.string.lx_sources_empty),
+                                summary = stringResource(R.string.lx_sources_empty_summary),
+                            )
+                        }
+                    }
+                } else {
+                    if (!selectionMode) {
+                        item(key = "lx_section_health_title") {
+                            SmallTitle(text = stringResource(R.string.lx_sources_section_health))
+                        }
+                        item(key = "lx_section_health_card") {
+                            SettingsCard {
+                                ArrowPreference(
+                                    title = stringResource(R.string.lx_sources_health_test_all),
+                                    summary = if (testingAll) {
+                                        healthTesting
+                                    } else {
+                                        healthCountsFormat.format(okCount, failedCount, unknownCount)
+                                    },
+                                    onClick = { testAll() },
+                                )
+                            }
+                        }
+                    }
+                    item(key = "lx_section_installed_title") {
+                        SmallTitle(text = stringResource(R.string.lx_sources_section_installed))
+                    }
+                    sources.forEach { entry ->
+                        item(key = "lx_source_${entry.id}") {
+                            val testing = entry.id in testingIds ||
+                                health[entry.id]?.status == LxHealthStatus.Testing
+                            val entryHealth = health[entry.id]
+                            val healthText = when {
+                                testing -> healthTesting
+                                entryHealth == null || entryHealth.status == LxHealthStatus.Unknown -> healthUnknown
+                                entryHealth.status == LxHealthStatus.Ok -> healthOkFormat.format(entryHealth.detail)
+                                else -> healthFailedFormat.format(entryHealth.detail)
+                            }
+                            val enabledText = if (entry.enabled) enabledLabel else disabledLabel
+                            SettingsCard {
+                                if (selectionMode) {
+                                    val selected = entry.id in selectedIds
+                                    CheckboxPreference(
+                                        title = entry.name,
+                                        summary = "$enabledText · $healthText",
+                                        checked = selected,
+                                        checkboxLocation = CheckboxLocation.End,
+                                        onCheckedChange = { checked ->
+                                            selectedIds = if (checked) {
+                                                selectedIds + entry.id
+                                            } else {
+                                                selectedIds - entry.id
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    SwitchPreference(
+                                        title = entry.name,
+                                        summary = "$enabledText · $healthText",
+                                        checked = entry.enabled,
+                                        onCheckedChange = { store.setEnabled(entry.id, it) },
+                                        endActions = {
+                                            IconButton(
+                                                onClick = { testOne(entry) },
+                                                glassEnabled = false,
+                                                enabled = !testing && !testingAll,
+                                            ) {
+                                                Icon(
+                                                    imageVector = resetIcon,
+                                                    contentDescription = stringResource(R.string.lx_sources_health_test),
+                                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { store.remove(entry.id) },
+                                                glassEnabled = false,
+                                            ) {
+                                                Icon(
+                                                    imageVector = deleteIcon,
+                                                    contentDescription = stringResource(R.string.lx_sources_delete),
+                                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!selectionMode) {
+                    item(key = "lx_section_playback_title") {
+                        SmallTitle(text = stringResource(R.string.lx_sources_section_playback))
+                    }
+                    item(key = "lx_section_playback_card") {
+                        SettingsCard {
                             SwitchPreference(
-                                title = entry.name,
-                                summary = "$enabledText · $healthText",
-                                checked = entry.enabled,
-                                onCheckedChange = { store.setEnabled(entry.id, it) },
-                                endActions = {
-                                    IconButton(
-                                        onClick = { testOne(entry) },
-                                        glassEnabled = false,
-                                        enabled = !testing && !testingAll,
-                                    ) {
-                                        Icon(
-                                            imageVector = MiuixIcons.Symbol.Reset.toImageVector(),
-                                            contentDescription = stringResource(R.string.lx_sources_health_test),
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { store.remove(entry.id) },
-                                        glassEnabled = false,
-                                    ) {
-                                        Icon(
-                                            imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
-                                            contentDescription = stringResource(R.string.lx_sources_delete),
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                        )
-                                    }
+                                title = stringResource(R.string.cloud_auto_switch),
+                                summary = stringResource(R.string.cloud_auto_hint),
+                                checked = autoSwitch,
+                                onCheckedChange = {
+                                    autoSwitch = it
+                                    preferences.autoSwitch = it
                                 },
                             )
                         }
@@ -382,21 +523,8 @@ internal fun LxSourcesScreen(
                 }
             }
         }
-        item { SmallTitle(text = stringResource(R.string.lx_sources_section_playback)) }
-        item {
-            SettingsCard {
-                SwitchPreference(
-                    title = stringResource(R.string.cloud_auto_switch),
-                    summary = stringResource(R.string.cloud_auto_hint),
-                    checked = autoSwitch,
-                    onCheckedChange = {
-                        autoSwitch = it
-                        preferences.autoSwitch = it
-                    },
-                )
-            }
-        }
     }
+
     OverlayDialog(
         show = confirmClear,
         title = stringResource(R.string.lx_sources_clear_title),
@@ -407,6 +535,7 @@ internal fun LxSourcesScreen(
         OverlayDialogActions(
             dismissText = stringResource(R.string.clear_queue_confirm_cancel),
             confirmText = stringResource(R.string.clear_queue_confirm_confirm),
+            confirmRole = GlassDialogButtonRole.Destructive,
             onDismiss = { confirmClear = false },
             onConfirm = {
                 confirmClear = false
@@ -416,6 +545,7 @@ internal fun LxSourcesScreen(
             },
         )
     }
+
     OverlayDialog(
         show = confirmRemoveSelected,
         title = stringResource(R.string.lx_sources_remove_selected_title),
@@ -426,6 +556,7 @@ internal fun LxSourcesScreen(
         OverlayDialogActions(
             dismissText = stringResource(R.string.clear_queue_confirm_cancel),
             confirmText = stringResource(R.string.clear_queue_confirm_confirm),
+            confirmRole = GlassDialogButtonRole.Destructive,
             onDismiss = { confirmRemoveSelected = false },
             onConfirm = {
                 val ids = selectedIds
@@ -436,23 +567,22 @@ internal fun LxSourcesScreen(
             },
         )
     }
+
     OverlayDialog(
         show = showUrlDialog,
         title = stringResource(R.string.lx_sources_url_dialog_title),
         enableWindowDim = true,
         onDismissRequest = { if (!urlImporting) showUrlDialog = false },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             TextField(
-                value = urlInput,
-                onValueChange = {
-                    urlInput = it
-                    urlError = null
-                },
-                modifier = Modifier.fillMaxWidth(),
+                state = urlInputState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp, max = 160.dp),
                 label = stringResource(R.string.lx_sources_url_label),
                 useLabelAsPlaceholder = true,
-                singleLine = false,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 5),
                 enabled = !urlImporting,
             )
             val error = urlError
@@ -473,7 +603,7 @@ internal fun LxSourcesScreen(
                 onDismiss = { showUrlDialog = false },
                 onConfirm = { importFromUrls() },
                 dismissEnabled = !urlImporting,
-                confirmEnabled = !urlImporting && urlInput.isNotBlank(),
+                confirmEnabled = !urlImporting && urlInputState.text.isNotBlank(),
             )
         }
     }

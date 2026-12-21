@@ -12,14 +12,9 @@ import com.milu.cloud.api.RecommendationType
 import com.milu.music.R
 import com.milu.music.cloud.toMusicTrack
 import com.milu.music.model.MusicTrack
-import com.milu.music.ui.PlayerPagerNavigationSpringSpec
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import com.milu.music.ui.component.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +23,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,71 +38,34 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import com.milu.music.ui.component.library.CloudPlaylistArtwork
 import com.milu.music.ui.component.library.TrackArtwork
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
-import androidx.compose.foundation.pager.rememberPagerState
 import com.milu.music.ui.component.PreferenceArrow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.milu.music.ui.component.adjustPadding
-import com.milu.music.ui.component.home.HOME_RECOMMENDATION_ARTWORK_SIZE_PX
-import com.milu.music.ui.component.home.loadHomeRecommendationReflection
-import com.milu.music.ui.component.library.createArtworkCacheKey
-import com.milu.music.ui.component.library.currentPlaceholderArtworkPalette
-import com.milu.music.ui.component.library.getArtworkLoadResultFromMemoryCache
-import com.milu.music.ui.component.library.loadArtworkBitmap
-import com.milu.music.ui.component.library.loadPlaceholderArtworkBitmap
 import com.milu.music.ui.component.overScrollVertical
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.milu.music.ui.component.rememberHorizontalEdgeScroll
 import com.milu.music.ui.screen.playlist.CloudPlaylistsState
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import kotlin.math.ceil
-import kotlin.math.max
-import kotlin.math.roundToInt
-import kotlin.random.Random
-
-data class HomeRecommendations(
-    val tracks: List<MusicTrack>,
-    val artworkTrackIds: Set<Long>,
-)
+import java.util.Calendar
 
 @Composable
 internal fun HomeScreen(
@@ -182,10 +139,12 @@ internal fun HomeScreen(
         ) {
             item(key = "home_hero", contentType = "hero") {
                 HomeHeroCards(
+                    dailyLoading = cloudRecommendationState is CloudHomeRecommendationState.Loading,
+                    dailyTrackCount = recommendationTracks.size,
                     roamActive = roamActive,
                     roamLoading = radioLoading,
+                    onDailyClick = onOpenRecommendations,
                     onRoamClick = startRoam,
-                    onRadarClick = onOpenRadar,
                 )
             }
             when (val blocksState = homeBlocksController.state) {
@@ -194,6 +153,25 @@ internal fun HomeScreen(
                 }
 
                 CloudHomeBlocksState.Failed -> {
+                    item(key = "home_fallback_dragon_ball", contentType = "dragon_ball") {
+                        HomeDragonBallRow(
+                            actions = emptyList(),
+                            heartLoading = heartLoading,
+                            similarLoading = similarLoading,
+                            onRadarClick = onOpenRadar,
+                            onHeartClick = onPlayHeartMode,
+                            onSimilarClick = onPlaySimilar,
+                            onPlaylistsClick = {
+                                onOpenHomeList(CloudHomeListKind.Playlists, "推荐歌单", 0L)
+                            },
+                            onChartsClick = {
+                                onOpenHomeList(CloudHomeListKind.Charts, "排行榜", 0L)
+                            },
+                            onPodcastsClick = {
+                                onOpenHomeList(CloudHomeListKind.Podcasts, "热门播客", 0L)
+                            },
+                        )
+                    }
                     item(key = "home_fallback_daily_title") {
                         HomeSectionTitle(recommendationTitleRes)
                     }
@@ -306,28 +284,24 @@ internal fun HomeScreen(
                 is CloudHomeBlocksState.Loaded -> {
                     val blocks = blocksState.blocks
                     val dragon = blocks.firstOrNull { it.kind == CloudHomeBlockKind.DragonBall }
-                    if (dragon != null && dragon.actions.isNotEmpty()) {
-                        item(key = "home_dragon_ball", contentType = "dragon_ball") {
-                            HomeDragonBallRow(
-                                actions = dragon.actions,
-                                dailyLoading = cloudRecommendationState is CloudHomeRecommendationState.Loading,
-                                heartLoading = heartLoading,
-                                similarLoading = similarLoading,
-                                roamLoading = radioLoading,
-                                roamActive = roamActive,
-                                onDailyClick = onOpenRecommendations,
-                                onRoamClick = startRoam,
-                                onRadarClick = onOpenRadar,
-                                onHeartClick = onPlayHeartMode,
-                                onSimilarClick = onPlaySimilar,
-                                onPlaylistsClick = {
-                                    onOpenHomeList(CloudHomeListKind.Playlists, "推荐歌单", 0L)
-                                },
-                                onChartsClick = {
-                                    onOpenHomeList(CloudHomeListKind.Charts, "排行榜", 0L)
-                                },
-                            )
-                        }
+                    item(key = "home_dragon_ball", contentType = "dragon_ball") {
+                        HomeDragonBallRow(
+                            actions = dragon?.actions.orEmpty(),
+                            heartLoading = heartLoading,
+                            similarLoading = similarLoading,
+                            onRadarClick = onOpenRadar,
+                            onHeartClick = onPlayHeartMode,
+                            onSimilarClick = onPlaySimilar,
+                            onPlaylistsClick = {
+                                onOpenHomeList(CloudHomeListKind.Playlists, "推荐歌单", 0L)
+                            },
+                            onChartsClick = {
+                                onOpenHomeList(CloudHomeListKind.Charts, "排行榜", 0L)
+                            },
+                            onPodcastsClick = {
+                                onOpenHomeList(CloudHomeListKind.Podcasts, "热门播客", 0L)
+                            },
+                        )
                     }
                     blocks
                         .filter { it.kind != CloudHomeBlockKind.DragonBall }
@@ -437,42 +411,86 @@ internal fun HomeScreen(
 
 @Composable
 private fun HomeHeroCards(
+    dailyLoading: Boolean,
+    dailyTrackCount: Int,
     roamActive: Boolean,
     roamLoading: Boolean,
+    onDailyClick: () -> Unit,
     onRoamClick: () -> Unit,
-    onRadarClick: () -> Unit,
 ) {
+    val todaySymbol = remember { todayCalendarSymbol().toImageVector() }
+    val roamSymbol = remember { MiuixIcons.Symbol.SoundWave.toImageVector() }
+    val dailySubtitle = when {
+        dailyLoading && dailyTrackCount == 0 -> stringResource(R.string.cloud_home_quick_loading)
+        dailyTrackCount > 0 -> stringResource(R.string.cloud_home_song_radio_description, dailyTrackCount)
+        else -> stringResource(R.string.cloud_home_quick_daily_summary)
+    }
+    val roamSubtitle = when {
+        roamActive -> stringResource(R.string.cloud_home_quick_roam_active)
+        roamLoading -> stringResource(R.string.cloud_home_quick_loading)
+        else -> stringResource(R.string.cloud_home_quick_roam_summary)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         HomeHeroCard(
-            title = stringResource(R.string.cloud_home_quick_roam),
-            subtitle = when {
-                roamActive -> stringResource(R.string.cloud_home_quick_roam_active)
-                roamLoading -> stringResource(R.string.cloud_home_quick_loading)
-                else -> stringResource(R.string.cloud_home_quick_roam_summary)
-            },
-            symbol = MiuixIcons.Symbol.SoundWave.toImageVector(),
-            colors = QuickRoamColors,
-            loading = roamLoading && !roamActive,
-            highlighted = roamActive,
-            onClick = onRoamClick,
+            title = stringResource(R.string.cloud_home_quick_daily),
+            subtitle = dailySubtitle,
+            symbol = todaySymbol,
+            accent = true,
+            loading = dailyLoading && dailyTrackCount == 0,
+            onClick = onDailyClick,
             modifier = Modifier.weight(1f),
         )
         HomeHeroCard(
-            title = stringResource(R.string.cloud_home_quick_radar),
-            subtitle = "每日更新 · 专属推荐",
-            symbol = MiuixIcons.Symbol.Satellite.toImageVector(),
-            colors = QuickRadarColors,
-            loading = false,
-            highlighted = false,
-            onClick = onRadarClick,
+            title = stringResource(R.string.cloud_home_quick_roam),
+            subtitle = roamSubtitle,
+            symbol = roamSymbol,
+            accent = roamActive,
+            loading = roamLoading && !roamActive,
+            onClick = onRoamClick,
             modifier = Modifier.weight(1f),
         )
     }
+}
+
+private fun todayCalendarSymbol() = when (Calendar.getInstance().get(Calendar.DAY_OF_MONTH)) {
+    1 -> MiuixIcons.Symbol.Th1
+    2 -> MiuixIcons.Symbol.Th2
+    3 -> MiuixIcons.Symbol.Th3
+    4 -> MiuixIcons.Symbol.Th4
+    5 -> MiuixIcons.Symbol.Th5
+    6 -> MiuixIcons.Symbol.Th6
+    7 -> MiuixIcons.Symbol.Th7
+    8 -> MiuixIcons.Symbol.Th8
+    9 -> MiuixIcons.Symbol.Th9
+    10 -> MiuixIcons.Symbol.Th10
+    11 -> MiuixIcons.Symbol.Th11
+    12 -> MiuixIcons.Symbol.Th12
+    13 -> MiuixIcons.Symbol.Th13
+    14 -> MiuixIcons.Symbol.Th14
+    15 -> MiuixIcons.Symbol.Th15
+    16 -> MiuixIcons.Symbol.Th16
+    17 -> MiuixIcons.Symbol.Th17
+    18 -> MiuixIcons.Symbol.Th18
+    19 -> MiuixIcons.Symbol.Th19
+    20 -> MiuixIcons.Symbol.Th20
+    21 -> MiuixIcons.Symbol.Th21
+    22 -> MiuixIcons.Symbol.Th22
+    23 -> MiuixIcons.Symbol.Th23
+    24 -> MiuixIcons.Symbol.Th24
+    25 -> MiuixIcons.Symbol.Th25
+    26 -> MiuixIcons.Symbol.Th26
+    27 -> MiuixIcons.Symbol.Th27
+    28 -> MiuixIcons.Symbol.Th28
+    29 -> MiuixIcons.Symbol.Th29
+    30 -> MiuixIcons.Symbol.Th30
+    31 -> MiuixIcons.Symbol.Th31
+    else -> MiuixIcons.Symbol.Date
 }
 
 @Composable
@@ -480,195 +498,229 @@ private fun HomeHeroCard(
     title: String,
     subtitle: String,
     symbol: ImageVector,
-    colors: List<Color>,
+    accent: Boolean,
     loading: Boolean,
-    highlighted: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .height(118.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(colors = colors))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
+    val colorScheme = MiuixTheme.colorScheme
+    val cardColor = if (accent) colorScheme.primaryContainer else colorScheme.surfaceContainer
+    val titleColor = if (accent) colorScheme.onPrimaryContainer else colorScheme.onSurface
+    val subtitleColor = if (accent) {
+        colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+    } else {
+        colorScheme.onSurfaceVariantSummary
+    }
+    val badgeBg = if (accent) {
+        colorScheme.primary
+    } else {
+        colorScheme.secondaryContainer
+    }
+    val badgeTint = if (accent) {
+        colorScheme.onPrimary
+    } else {
+        colorScheme.primary
+    }
+    PageCard(
+        modifier = modifier,
+        cornerRadius = CardDefaults.CornerRadius,
+        insideMargin = PaddingValues(16.dp),
+        colors = CardDefaults.defaultColors(color = cardColor),
+        pressFeedbackType = PressFeedbackType.Sink,
+        showIndication = true,
+        onClick = onClick,
     ) {
-        Icon(
-            imageVector = symbol,
-            contentDescription = null,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 10.dp, end = 10.dp)
-                .size(64.dp),
-            tint = Color.White.copy(alpha = 0.24f),
-        )
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(14.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.title4.copy(fontSize = 18.sp),
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                modifier = Modifier.padding(top = 3.dp),
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                color = Color.White.copy(alpha = if (highlighted) 0.98f else 0.82f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (loading) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp)
-                    .size(22.dp),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(badgeBg),
                 contentAlignment = Alignment.Center,
             ) {
-                InfiniteProgressIndicator(color = Color.White)
+                if (loading) {
+                    InfiniteProgressIndicator(color = badgeTint)
+                } else {
+                    Icon(
+                        imageVector = symbol,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = badgeTint,
+                    )
+                }
             }
+            PreferenceArrow(
+                contentDescription = null,
+                tint = subtitleColor,
+            )
         }
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.title4,
+            fontWeight = FontWeight.SemiBold,
+            color = titleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            modifier = Modifier.padding(top = 2.dp),
+            style = MiuixTheme.textStyles.footnote1,
+            color = subtitleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
-private data class HomeDragonBallEntry(
+private data class HomeQuickMenuItem(
+    val key: String,
     val title: String,
     val symbol: ImageVector,
     val loading: Boolean,
-    val highlighted: Boolean,
     val onClick: () -> Unit,
 )
 
 @Composable
 private fun HomeDragonBallRow(
     actions: List<CloudHomeAction>,
-    dailyLoading: Boolean,
     heartLoading: Boolean,
     similarLoading: Boolean,
-    roamLoading: Boolean,
-    roamActive: Boolean,
-    onDailyClick: () -> Unit,
-    onRoamClick: () -> Unit,
     onRadarClick: () -> Unit,
     onHeartClick: () -> Unit,
     onSimilarClick: () -> Unit,
     onPlaylistsClick: () -> Unit,
     onChartsClick: () -> Unit,
+    onPodcastsClick: () -> Unit,
 ) {
-    val entries = actions.mapNotNull { action ->
-        val symbol: ImageVector
-        val loading: Boolean
-        val highlighted: Boolean
-        val onClick: () -> Unit
-        when (action.kind) {
-            CloudHomeActionKind.Daily -> {
-                symbol = MiuixIcons.Symbol.DailySelection.toImageVector()
-                loading = dailyLoading; highlighted = false; onClick = onDailyClick
-            }
-            CloudHomeActionKind.Roam -> {
-                symbol = MiuixIcons.Symbol.SoundWave.toImageVector()
-                loading = roamLoading && !roamActive; highlighted = roamActive; onClick = onRoamClick
-            }
-            CloudHomeActionKind.Radar -> {
-                symbol = MiuixIcons.Symbol.Satellite.toImageVector()
-                loading = false; highlighted = false; onClick = onRadarClick
-            }
-            CloudHomeActionKind.Heart -> {
-                symbol = MiuixIcons.Symbol.FavoritesFill.toImageVector()
-                loading = heartLoading; highlighted = false; onClick = onHeartClick
-            }
-            CloudHomeActionKind.Similar -> {
-                symbol = MiuixIcons.Symbol.SimilarFilter.toImageVector()
-                loading = similarLoading; highlighted = false; onClick = onSimilarClick
-            }
-            CloudHomeActionKind.Playlists -> {
-                symbol = MiuixIcons.Symbol.Music1.toImageVector()
-                loading = false; highlighted = false; onClick = onPlaylistsClick
-            }
-            CloudHomeActionKind.Charts -> {
-                symbol = MiuixIcons.Symbol.Starred.toImageVector()
-                loading = false; highlighted = false; onClick = onChartsClick
-            }
-            CloudHomeActionKind.Other -> return@mapNotNull null
-        }
-        HomeDragonBallEntry(action.title, symbol, loading, highlighted, onClick)
-    }.distinctBy { it.title }
-    if (entries.isEmpty()) return
-    LazyRow(
+    val radarIcon = remember { MiuixIcons.Symbol.Compass.toImageVector() }
+    val heartIcon = remember { MiuixIcons.Symbol.FavoritesFill.toImageVector() }
+    val playlistIcon = remember { MiuixIcons.Symbol.Playlist.toImageVector() }
+    val chartIcon = remember { MiuixIcons.Symbol.TopDownloads.toImageVector() }
+    val similarIcon = remember { MiuixIcons.Symbol.Music2.toImageVector() }
+    val podcastIcon = remember { MiuixIcons.Symbol.Mic.toImageVector() }
+
+    val defaultTitles = mapOf(
+        CloudHomeActionKind.Radar to stringResource(R.string.cloud_home_quick_radar),
+        CloudHomeActionKind.Heart to stringResource(R.string.cloud_home_quick_heart),
+        CloudHomeActionKind.Playlists to stringResource(R.string.cloud_home_recommended_playlists_title),
+        CloudHomeActionKind.Charts to stringResource(R.string.cloud_home_charts_title),
+        CloudHomeActionKind.Similar to stringResource(R.string.cloud_home_quick_similar),
+    )
+    val remoteTitles = remember(actions) {
+        actions.associate { it.kind to it.title }
+    }
+    val items = listOf(
+        HomeQuickMenuItem(
+            key = "radar",
+            title = remoteTitles[CloudHomeActionKind.Radar]?.takeIf { it.isNotBlank() }
+                ?: defaultTitles.getValue(CloudHomeActionKind.Radar),
+            symbol = radarIcon,
+            loading = false,
+            onClick = onRadarClick,
+        ),
+        HomeQuickMenuItem(
+            key = "heart",
+            title = remoteTitles[CloudHomeActionKind.Heart]?.takeIf { it.isNotBlank() }
+                ?: defaultTitles.getValue(CloudHomeActionKind.Heart),
+            symbol = heartIcon,
+            loading = heartLoading,
+            onClick = onHeartClick,
+        ),
+        HomeQuickMenuItem(
+            key = "playlists",
+            title = remoteTitles[CloudHomeActionKind.Playlists]?.takeIf { it.isNotBlank() }
+                ?: defaultTitles.getValue(CloudHomeActionKind.Playlists),
+            symbol = playlistIcon,
+            loading = false,
+            onClick = onPlaylistsClick,
+        ),
+        HomeQuickMenuItem(
+            key = "charts",
+            title = remoteTitles[CloudHomeActionKind.Charts]?.takeIf { it.isNotBlank() }
+                ?: defaultTitles.getValue(CloudHomeActionKind.Charts),
+            symbol = chartIcon,
+            loading = false,
+            onClick = onChartsClick,
+        ),
+        HomeQuickMenuItem(
+            key = "similar",
+            title = remoteTitles[CloudHomeActionKind.Similar]?.takeIf { it.isNotBlank() }
+                ?: defaultTitles.getValue(CloudHomeActionKind.Similar),
+            symbol = similarIcon,
+            loading = similarLoading,
+            onClick = onSimilarClick,
+        ),
+        HomeQuickMenuItem(
+            key = "podcasts",
+            title = stringResource(R.string.cloud_home_podcasts_title),
+            symbol = podcastIcon,
+            loading = false,
+            onClick = onPodcastsClick,
+        ),
+    )
+    PageCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 18.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 14.dp),
+        cornerRadius = CardDefaults.CornerRadius,
+        insideMargin = PaddingValues(vertical = 12.dp),
     ) {
-        itemsIndexed(
-            items = entries,
-            key = { _, entry -> entry.title },
-        ) { _, entry ->
-            val interactionSource = remember { MutableInteractionSource() }
-            Column(
-                modifier = Modifier
-                    .width(64.dp)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = entry.onClick,
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(
+                items = items,
+                key = { _, entry -> entry.key },
+            ) { _, entry ->
+                val interactionSource = remember { MutableInteractionSource() }
+                Column(
                     modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            if (entry.highlighted) {
-                                MiuixTheme.colorScheme.primary
-                            } else {
-                                MiuixTheme.colorScheme.secondaryContainer
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (entry.loading) {
-                        InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
-                    } else {
-                        Icon(
-                            imageVector = entry.symbol,
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            tint = if (entry.highlighted) {
-                                MiuixTheme.colorScheme.onPrimary
-                            } else {
-                                MiuixTheme.colorScheme.onSurface
-                            },
+                        .width(68.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = entry.onClick,
                         )
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MiuixTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (entry.loading) {
+                            InfiniteProgressIndicator(color = MiuixTheme.colorScheme.primary)
+                        } else {
+                            Icon(
+                                imageVector = entry.symbol,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = MiuixTheme.colorScheme.primary,
+                            )
+                        }
                     }
+                    Text(
+                        text = entry.title,
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    text = entry.title,
-                    modifier = Modifier.padding(top = 6.dp),
-                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                    fontWeight = if (entry.highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (entry.highlighted) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MiuixTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -808,275 +860,6 @@ internal fun HomeAccountChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-private data class HomeQuickAction(
-    val key: String,
-    val eyebrow: String,
-    val title: String,
-    val subtitle: String,
-    val symbol: ImageVector,
-    val colors: List<Color>,
-    val loading: Boolean,
-    val highlighted: Boolean,
-    val onClick: () -> Unit,
-)
-
-@Composable
-private fun HomeQuickActionsPager(
-    dailyLoading: Boolean,
-    onDailyClick: () -> Unit,
-    hotLoading: Boolean,
-    onHotClick: () -> Unit,
-    heartLoading: Boolean,
-    onHeartClick: () -> Unit,
-    roamActive: Boolean,
-    roamLoading: Boolean,
-    onRoamClick: () -> Unit,
-    onRadarClick: () -> Unit,
-    similarLoading: Boolean,
-    onSimilarClick: () -> Unit,
-    onGestureActiveChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val currentOnGestureActiveChanged by rememberUpdatedState(onGestureActiveChanged)
-    val actions = listOf(
-        HomeQuickAction(
-            key = "quick_daily",
-            eyebrow = stringResource(R.string.cloud_home_eyebrow_daily),
-            title = stringResource(R.string.cloud_home_quick_daily),
-            subtitle = if (dailyLoading) {
-                stringResource(R.string.cloud_home_quick_loading)
-            } else {
-                stringResource(R.string.cloud_home_quick_daily_summary)
-            },
-            symbol = MiuixIcons.Symbol.DailySelection.toImageVector(),
-            colors = QuickDailyColors,
-            loading = dailyLoading,
-            highlighted = false,
-            onClick = onDailyClick,
-        ),
-        HomeQuickAction(
-            key = "quick_hot",
-            eyebrow = stringResource(R.string.cloud_home_eyebrow_hot),
-            title = stringResource(R.string.cloud_home_quick_hot),
-            subtitle = if (hotLoading) {
-                stringResource(R.string.cloud_home_quick_loading)
-            } else {
-                stringResource(R.string.cloud_home_quick_hot_summary)
-            },
-            symbol = MiuixIcons.Symbol.Starred.toImageVector(),
-            colors = QuickHotColors,
-            loading = hotLoading,
-            highlighted = false,
-            onClick = onHotClick,
-        ),
-        HomeQuickAction(
-            key = "quick_heart",
-            eyebrow = stringResource(R.string.cloud_home_eyebrow_heart),
-            title = stringResource(R.string.cloud_home_quick_heart),
-            subtitle = if (heartLoading) {
-                stringResource(R.string.cloud_home_quick_loading)
-            } else {
-                stringResource(R.string.cloud_home_quick_heart_summary)
-            },
-            symbol = MiuixIcons.Symbol.FavoritesFill.toImageVector(),
-            colors = QuickHeartColors,
-            loading = heartLoading,
-            highlighted = false,
-            onClick = onHeartClick,
-        ),
-        HomeQuickAction(
-            key = "quick_radar",
-            eyebrow = stringResource(R.string.cloud_home_eyebrow_radar),
-            title = stringResource(R.string.cloud_home_quick_radar),
-            subtitle = stringResource(R.string.cloud_home_quick_radar_summary),
-            symbol = MiuixIcons.Symbol.Satellite.toImageVector(),
-            colors = QuickRadarColors,
-            loading = false,
-            highlighted = false,
-            onClick = onRadarClick,
-        ),
-        HomeQuickAction(
-            key = "quick_roam",
-            eyebrow = stringResource(R.string.cloud_home_eyebrow_roam),
-            title = stringResource(R.string.cloud_home_quick_roam),
-            subtitle = when {
-                roamActive -> stringResource(R.string.cloud_home_quick_roam_active)
-                roamLoading -> stringResource(R.string.cloud_home_quick_loading)
-                else -> stringResource(R.string.cloud_home_quick_roam_summary)
-            },
-            symbol = MiuixIcons.Symbol.SoundWave.toImageVector(),
-            colors = QuickRoamColors,
-            loading = roamLoading && !roamActive,
-            highlighted = roamActive,
-            onClick = onRoamClick,
-        ),
-        HomeQuickAction(
-            key = "quick_similar",
-            eyebrow = stringResource(R.string.cloud_home_eyebrow_similar),
-            title = stringResource(R.string.cloud_home_quick_similar),
-            subtitle = if (similarLoading) {
-                stringResource(R.string.cloud_home_quick_loading)
-            } else {
-                stringResource(R.string.cloud_home_quick_similar_summary)
-            },
-            symbol = MiuixIcons.Symbol.SimilarFilter.toImageVector(),
-            colors = QuickSimilarColors,
-            loading = similarLoading,
-            highlighted = false,
-            onClick = onSimilarClick,
-        ),
-    )
-    val pages = actions.chunked(2)
-    val pagerState = rememberPagerState(pageCount = { pages.size })
-    DisposableEffect(pagerState) {
-        onDispose {
-            currentOnGestureActiveChanged(false)
-        }
-    }
-    val edgeScroll = rememberHorizontalEdgeScroll(
-        scrollState = pagerState,
-        snap = PagerDefaults.flingBehavior(
-            state = pagerState,
-            snapAnimationSpec = PlayerPagerNavigationSpringSpec,
-        ),
-        canHandoff = false,
-    )
-    HorizontalPager(
-        state = pagerState,
-        contentPadding = PaddingValues(start = 20.dp, end = 44.dp),
-        pageSpacing = 12.dp,
-        flingBehavior = edgeScroll.flingBehavior,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 18.dp)
-            .then(edgeScroll.modifier)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(
-                        requireUnconsumed = false,
-                        pass = PointerEventPass.Initial,
-                    )
-                    currentOnGestureActiveChanged(true)
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent(
-                                pass = PointerEventPass.Initial,
-                            )
-                            val change = event.changes.firstOrNull {
-                                it.id == down.id
-                            } ?: break
-                            if (!change.pressed) break
-                        }
-                    } finally {
-                        currentOnGestureActiveChanged(false)
-                    }
-                }
-            },
-        overscrollEffect = null,
-        key = { page -> "quick-page-$page" },
-    ) { page ->
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            pages[page].forEach { action ->
-                HomeQuickActionCard(
-                    action = action,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            repeat(2 - pages[page].size) {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeQuickActionCard(
-    action: HomeQuickAction,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Column(
-        modifier = modifier
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = action.onClick,
-            ),
-    ) {
-        Text(
-            text = action.eyebrow.uppercase(),
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 10.sp, lineHeight = 13.sp),
-            fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = action.title,
-            modifier = Modifier.padding(top = 2.dp),
-            style = MiuixTheme.textStyles.body1.copy(fontSize = 17.sp, lineHeight = 22.sp),
-            fontWeight = FontWeight.SemiBold,
-            color = if (action.highlighted) {
-                MiuixTheme.colorScheme.primary
-            } else {
-                MiuixTheme.colorScheme.onSurface
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = action.subtitle,
-            modifier = Modifier.padding(top = 1.dp),
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 16.sp),
-            color = if (action.highlighted) {
-                MiuixTheme.colorScheme.primary
-            } else {
-                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.52f)
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp)
-                .aspectRatio(1.25f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(colors = action.colors)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = action.symbol,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = Color.White.copy(alpha = 0.24f),
-            )
-            Text(
-                text = action.title,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(14.dp),
-                style = MiuixTheme.textStyles.title4.copy(fontSize = 18.sp),
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (action.loading) {
-                Box(
-                    modifier = Modifier.size(40.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    InfiniteProgressIndicator(color = Color.White)
-                }
-            }
         }
     }
 }
@@ -1251,8 +1034,8 @@ private fun HomeCollectionCard(
                     playlist.count,
                 ),
                 modifier = Modifier.padding(top = 3.dp),
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1384,156 +1167,6 @@ internal fun HomeEmptyActionRow(
     }
 }
 
-internal fun homeInitialRecommendationCount(viewportWidth: Dp, landscape: Boolean = false): Int {
-    val artworkSize = if (landscape) 240.dp else HomeRecommendationArtworkSize
-    val pageViewportWidth = (viewportWidth - HomeRecommendationHorizontalContentPadding * 2)
-        .coerceAtLeast(0.dp)
-    val pageExtent = artworkSize + HomeRecommendationPageSpacing
-    return ceil(
-        ((pageViewportWidth + HomeRecommendationPageSpacing) / pageExtent).toDouble(),
-    ).toInt()
-        .coerceAtLeast(HomePriorityRecommendationCount)
-        .plus(HomeRecommendationPrefetchCount)
-}
-
-@Composable
-internal fun rememberHomeRecommendations(
-    tracks: List<MusicTrack>,
-    active: Boolean,
-    initialRecommendationCount: Int,
-    blurEnabled: Boolean,
-): HomeRecommendations? {
-    val context = LocalContext.current.applicationContext
-    val placeholderPalette = currentPlaceholderArtworkPalette()
-    val placeholderSizePx = with(LocalDensity.current) { HomeRecommendationArtworkSize.roundToPx() }
-    val needsCachedReflection = blurEnabled && !isRuntimeShaderSupported()
-    return rememberHomeRecommendationSelection(
-        tracks = tracks,
-        active = active,
-        initialRecommendationCount = initialRecommendationCount,
-        preparationKey = Triple(needsCachedReflection, placeholderPalette, placeholderSizePx),
-        probeArtwork = { track ->
-            val bitmap = loadArtworkBitmap(
-                context = context,
-                contentUri = track.contentUri,
-                dateModifiedEpochSeconds = track.dateModifiedEpochSeconds,
-                fileSizeBytes = track.fileSizeBytes,
-                targetSizePx = HOME_RECOMMENDATION_ARTWORK_SIZE_PX,
-                prefetch = !active,
-            )
-            if (bitmap != null) true else getArtworkLoadResultFromMemoryCache(
-                createArtworkCacheKey(
-                    contentUri = track.contentUri,
-                    dateModifiedEpochSeconds = track.dateModifiedEpochSeconds,
-                    fileSizeBytes = track.fileSizeBytes,
-                    targetSizePx = HOME_RECOMMENDATION_ARTWORK_SIZE_PX,
-                ),
-            )?.let { it.value != null }
-        },
-        prepareTrack = { track, hasArtwork ->
-            val bitmap = if (hasArtwork) {
-                loadArtworkBitmap(
-                    context = context,
-                    contentUri = track.contentUri,
-                    dateModifiedEpochSeconds = track.dateModifiedEpochSeconds,
-                    fileSizeBytes = track.fileSizeBytes,
-                    targetSizePx = HOME_RECOMMENDATION_ARTWORK_SIZE_PX,
-                    prefetch = !active,
-                )
-            } else {
-                loadPlaceholderArtworkBitmap(
-                    context = context,
-                    palette = placeholderPalette,
-                    targetSizePx = placeholderSizePx,
-                )
-            }
-            if (needsCachedReflection && bitmap != null) {
-                loadHomeRecommendationReflection(
-                    context = context,
-                    contentUri = if (hasArtwork) {
-                        track.contentUri
-                    } else {
-                        placeholderPalette.cacheKey
-                    },
-                    dateModifiedEpochSeconds = if (hasArtwork) track.dateModifiedEpochSeconds else 0L,
-                    fileSizeBytes = if (hasArtwork) track.fileSizeBytes else 0L,
-                    sourceBitmap = bitmap,
-                )
-            }
-        },
-    )
-}
-
-@Composable
-internal fun rememberHomeRecommendationSelection(
-    tracks: List<MusicTrack>,
-    active: Boolean,
-    initialRecommendationCount: Int,
-    preparationKey: Any,
-    probeArtwork: suspend (MusicTrack) -> Boolean?,
-    prepareTrack: suspend (MusicTrack, Boolean) -> Unit,
-): HomeRecommendations? {
-    val recommendationSeed = rememberSaveable { Random.nextInt() }
-    val loader = remember(recommendationSeed) { HomeRecommendationLoader(recommendationSeed) }
-    val currentProbeArtwork by rememberUpdatedState(probeArtwork)
-    val currentPrepareTrack by rememberUpdatedState(prepareTrack)
-    val sources = remember(tracks) { homeRecommendationSources(tracks) }
-    var selectionComplete by rememberSaveable { mutableStateOf(false) }
-    var selectedTrackIds by rememberSaveable { mutableStateOf(LongArray(0)) }
-    var artworkTrackIds by rememberSaveable { mutableStateOf(LongArray(0)) }
-    val selectedTracks = remember(tracks, selectedTrackIds) {
-        if (selectedTrackIds.isEmpty()) return@remember emptyList()
-        val selectedIds = selectedTrackIds.toHashSet()
-        val tracksById = HashMap<Long, MusicTrack>(selectedIds.size)
-        for (track in tracks) {
-            if (track.id in selectedIds) tracksById[track.id] = track
-        }
-        buildList { for (id in selectedTrackIds) tracksById[id]?.let(::add) }
-    }
-    val artworkIds = remember(artworkTrackIds) { artworkTrackIds.toSet() }
-
-    val preparationCount = if (active) initialRecommendationCount else {
-        (initialRecommendationCount - HomeRecommendationPrefetchCount)
-            .coerceAtLeast(HomePriorityRecommendationCount)
-    }
-    LaunchedEffect(sources, preparationKey, preparationCount) {
-        if (tracks.isEmpty()) return@LaunchedEffect
-        val probe = currentProbeArtwork
-        val prepare = currentPrepareTrack
-        val selected = withContext(Dispatchers.Default) {
-            val selection = if (selectionComplete) {
-                HomeRecommendationSelection(selectedTracks, artworkIds)
-            } else {
-                loader.select(
-                    tracks = tracks,
-                    count = HomeRecommendationLimit,
-                    probeBatchSize = HomeRecommendationProbeBatchSize,
-                    currentSources = sources,
-                    probeArtwork = probe,
-                )
-            }
-            coroutineScope {
-                // Warm the visible cards; the rest prepare as they enter the carousel.
-                selection.tracks.take(preparationCount).map { track ->
-                    async { prepare(track, track.id in selection.artworkTrackIds) }
-                }.awaitAll()
-            }
-            selection
-        }
-        currentCoroutineContext().ensureActive()
-        val newTrackIds = LongArray(selected.tracks.size) { selected.tracks[it].id }
-        if (!selectedTrackIds.contentEquals(newTrackIds)) selectedTrackIds = newTrackIds
-        if (artworkIds != selected.artworkTrackIds) artworkTrackIds = selected.artworkTrackIds.toLongArray()
-        selectionComplete = true
-    }
-
-    return when {
-        tracks.isEmpty() -> HomeRecommendations(emptyList(), emptySet())
-        !selectionComplete -> null
-        else -> remember(selectedTracks, artworkIds) { HomeRecommendations(selectedTracks, artworkIds) }
-    }
-}
-
 @Composable
 internal fun HomeSectionTitle(
     stringRes: Int,
@@ -1603,64 +1236,4 @@ internal fun HomeSectionTitle(
     }
 }
 
-internal fun homeRecommendationBottomEdgeRow(
-    sourceHeight: Int,
-    cropTop: Float,
-    cropHeight: Float,
-    visibleBottom: Float,
-): Int = (ceil((visibleBottom - cropTop) / cropHeight.coerceAtLeast(1f) * sourceHeight).toInt() - 1)
-    .coerceIn(0, sourceHeight - 1)
-
-internal data class HomeRecommendationCropPlacement(
-    val left: Float,
-    val top: Float,
-    val width: Float,
-    val height: Float,
-)
-
-internal fun homeRecommendationCropPlacement(
-    sourceWidth: Int,
-    sourceHeight: Int,
-    destinationWidth: Float,
-    destinationHeight: Float,
-): HomeRecommendationCropPlacement {
-    val scale = max(
-        destinationWidth / sourceWidth.coerceAtLeast(1),
-        destinationHeight / sourceHeight.coerceAtLeast(1),
-    )
-    val scaledWidth = sourceWidth * scale
-    val scaledHeight = sourceHeight * scale
-    return HomeRecommendationCropPlacement(
-        left = (destinationWidth - scaledWidth) / 2f,
-        top = (destinationHeight - scaledHeight) / 2f,
-        width = scaledWidth,
-        height = scaledHeight,
-    )
-}
-
-internal fun homeRecommendationUsesReflection(
-    blurEnabled: Boolean,
-    artworkAvailable: Boolean,
-    reflectionAvailable: Boolean,
-): Boolean = blurEnabled && artworkAvailable && reflectionAvailable
-
-internal fun homeRecommendationCardReady(
-    blurEnabled: Boolean,
-    artworkAvailable: Boolean,
-    reflectionAvailable: Boolean,
-): Boolean = artworkAvailable && (!blurEnabled || reflectionAvailable)
-
-private const val HomePriorityRecommendationCount = 2
-private const val HomeRecommendationLimit = 30
-private const val HomeRecommendationProbeBatchSize = 8
-private const val HomeRecommendationPrefetchCount = 2
-private val HomeRecommendationArtworkSize = 220.dp
-private val HomeRecommendationPageSpacing = 12.dp
-private val HomeRecommendationHorizontalContentPadding = 16.dp
 private const val HomeTrackRowLimit = 12
-private val QuickDailyColors = listOf(Color(0xFFFF5B8A), Color(0xFFFF3147))
-private val QuickHotColors = listOf(Color(0xFFFFA14A), Color(0xFFFF5A36))
-private val QuickHeartColors = listOf(Color(0xFFFF6EAC), Color(0xFF9B5DE5))
-private val QuickRoamColors = listOf(Color(0xFF26C6DA), Color(0xFF4285F4))
-private val QuickRadarColors = listOf(Color(0xFF6B7BFF), Color(0xFF8C52FF))
-private val QuickSimilarColors = listOf(Color(0xFF58C9A3), Color(0xFF159D9A))
