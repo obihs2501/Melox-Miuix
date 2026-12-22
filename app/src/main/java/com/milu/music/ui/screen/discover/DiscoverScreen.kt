@@ -1,7 +1,9 @@
 package com.milu.music.ui.screen.discover
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,8 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -49,7 +51,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
@@ -112,10 +113,6 @@ internal class DiscoverPlaylistsState(
     fun refresh() = request(debounce = false)
 
     fun retry() = request(debounce = false)
-
-    fun peekCached(target: DiscoverCategory): List<CloudPlaylist> = cache[target].orEmpty()
-
-    fun isCached(target: DiscoverCategory): Boolean = cache.containsKey(target)
 
     private fun request(debounce: Boolean) {
         generation++
@@ -195,11 +192,15 @@ internal fun DiscoverScreen(
 ) {
     val categories = remember { DiscoverCategory.entries }
     val tabLabels = categories.map { stringResource(it.titleRes) }
+    val selectedIndex = categories.indexOf(state.category).coerceAtLeast(0)
     val pagerState = rememberPagerState(
-        initialPage = categories.indexOf(state.category).coerceAtLeast(0),
+        initialPage = selectedIndex,
         pageCount = { categories.size },
     )
     val scope = rememberCoroutineScope()
+    val window = adaptiveWindowSize()
+    val landscape = window.width > window.height
+    val direction = LocalLayoutDirection.current
 
     LaunchedEffect(pagerState, state) {
         snapshotFlow { pagerState.currentPage }.collect { page ->
@@ -210,73 +211,7 @@ internal fun DiscoverScreen(
         }
     }
 
-    LaunchedEffect(state.category, categories) {
-        val targetIndex = categories.indexOf(state.category)
-        if (targetIndex >= 0 && pagerState.currentPage != targetIndex && !pagerState.isScrollInProgress) {
-            pagerState.springAnimateToPage(targetIndex)
-        }
-    }
-
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val flingBehavior = PagerDefaults.flingBehavior(
-            state = pagerState,
-            snapAnimationSpec = PagerNavigationSpringSpec,
-        )
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-            flingBehavior = flingBehavior,
-            key = { page -> categories.getOrNull(page)?.name ?: page },
-            pageContent = { page ->
-                val pageCategory = categories[page]
-                val isSelectedPage = pageCategory == state.category
-                val pageListState = remember(page) {
-                    if (page == 0) listState else LazyListState()
-                }
-                DiscoverCategoryPage(
-                    state = state,
-                    pageCategory = pageCategory,
-                    selected = isSelectedPage,
-                    listState = pageListState,
-                    scrollBehavior = scrollBehavior,
-                    contentPadding = contentPadding,
-                    onCategorySelected = { index ->
-                        scope.launch { pagerState.springAnimateToPage(index) }
-                    },
-                    onCloudPlaylistClick = onCloudPlaylistClick,
-                )
-            },
-        )
-    }
-}
-
-@Composable
-private fun DiscoverCategoryPage(
-    state: DiscoverPlaylistsState,
-    pageCategory: DiscoverCategory,
-    selected: Boolean,
-    listState: LazyListState,
-    scrollBehavior: ScrollBehavior,
-    contentPadding: PaddingValues,
-    onCategorySelected: (Int) -> Unit,
-    onCloudPlaylistClick: (CloudPlaylist) -> Unit,
-) {
-    val categories = remember { DiscoverCategory.entries }
-    val tabLabels = categories.map { stringResource(it.titleRes) }
-    val selectedIndex = categories.indexOf(pageCategory).coerceAtLeast(0)
-    val window = adaptiveWindowSize()
-    val landscape = window.width > window.height
-    val direction = LocalLayoutDirection.current
-    val pagePlaylists = if (selected) {
-        state.playlists
-    } else {
-        state.peekCached(pageCategory)
-    }
-    val pageLoading = selected && state.loading
-    val pageLoaded = if (selected) state.loaded else state.isCached(pageCategory)
-    val pageFailed = selected && state.failed
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = playlistGridColumnCount(
             landscape = landscape,
             availableWidth = contentPadding.gridViewportWidth(maxWidth, direction),
@@ -295,23 +230,22 @@ private fun DiscoverCategoryPage(
             overscrollEffect = null,
         ) {
             item(key = "discover_tabs", contentType = "tabs") {
-                TabRow(
+                DiscoverCategoryPagerTabs(
                     tabs = tabLabels,
                     selectedTabIndex = selectedIndex,
-                    onTabSelected = onCategorySelected,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
+                    pagerState = pagerState,
+                    onCategorySelected = { index ->
+                        scope.launch { pagerState.springAnimateToPage(index) }
+                    },
                 )
             }
             when {
-                pageLoading && pagePlaylists.isEmpty() ->
+                state.loading && state.playlists.isEmpty() ->
                     item(key = "discover_loading", contentType = "empty") {
                         CloudPlaylistsLoadingCard()
                     }
 
-                pageFailed && pagePlaylists.isEmpty() ->
+                state.failed && state.playlists.isEmpty() ->
                     item(key = "discover_error", contentType = "empty") {
                         CloudPlaylistsMessageCard(
                             message = stringResource(R.string.cloud_discover_load_failed),
@@ -320,7 +254,7 @@ private fun DiscoverCategoryPage(
                         )
                     }
 
-                pagePlaylists.isEmpty() && pageLoaded ->
+                state.playlists.isEmpty() && state.loaded ->
                     item(key = "discover_empty", contentType = "empty") {
                         CloudPlaylistsMessageCard(
                             message = stringResource(R.string.cloud_discover_empty),
@@ -331,8 +265,8 @@ private fun DiscoverCategoryPage(
 
                 else -> {
                     items(
-                        items = pagePlaylists.chunked(columns),
-                        key = { row -> "discover_row_${pageCategory.name}_${row.first().id}" },
+                        items = state.playlists.chunked(columns),
+                        key = { row -> "discover_row_${row.first().id}" },
                         contentType = { "discover_row" },
                     ) { row ->
                         Row(
@@ -355,5 +289,63 @@ private fun DiscoverCategoryPage(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiscoverCategoryPagerTabs(
+    tabs: List<String>,
+    selectedTabIndex: Int,
+    pagerState: PagerState,
+    onCategorySelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var lastDragDistance by remember { mutableStateOf(0f) }
+    var dragConsumed by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(pagerState) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        lastDragDistance = 0f
+                        dragConsumed = false
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        lastDragDistance += dragAmount
+                        val currentPage = pagerState.currentPage
+                        val draggingRight = dragAmount > 0f
+                        val canDrag = if (draggingRight) currentPage > 0 else currentPage < pagerState.pageCount - 1
+                        if (canDrag) {
+                            dragConsumed = true
+                        }
+                    },
+                    onDragEnd = {
+                        if (dragConsumed && kotlin.math.abs(lastDragDistance) > 48.dp.toPx()) {
+                            val target = if (lastDragDistance < 0f) {
+                                (pagerState.currentPage + 1).coerceAtMost(pagerState.pageCount - 1)
+                            } else {
+                                (pagerState.currentPage - 1).coerceAtLeast(0)
+                            }
+                            onCategorySelected(target)
+                        }
+                    },
+                    onDragCancel = {
+                        lastDragDistance = 0f
+                        dragConsumed = false
+                    },
+                )
+            },
+    ) {
+        TabRow(
+            tabs = tabs,
+            selectedTabIndex = selectedTabIndex,
+            onTabSelected = onCategorySelected,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 12.dp),
+        )
     }
 }
