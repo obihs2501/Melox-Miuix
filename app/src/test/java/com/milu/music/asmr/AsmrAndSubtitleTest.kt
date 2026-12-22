@@ -52,7 +52,7 @@ class AsmrAndSubtitleTest {
             00:00:06.000 --> 00:00:09.000
             <i>ゆっくり休んでね</i>
         """.trimIndent()
-        val doc = LyricsParser.parse(vtt, LyricsSource.EXTERNAL, durationMs = 20_000L)
+        val doc = LyricsParser.parse(vtt, LyricsSource.SIDECAR, durationMs = 20_000L)
         assertNotNull(doc)
         assertEquals(2, doc!!.lines.size)
         assertEquals(1_200L, doc.lines[0].startTimeMs)
@@ -67,7 +67,7 @@ class AsmrAndSubtitleTest {
             00:01:02,500 --> 00:01:05,000
             {\an8}第一句台词
         """.trimIndent()
-        val srtDoc = LyricsParser.parse(srt, LyricsSource.EXTERNAL, durationMs = 120_000L)
+        val srtDoc = LyricsParser.parse(srt, LyricsSource.SIDECAR, durationMs = 120_000L)
         assertNotNull(srtDoc)
         assertEquals(1, srtDoc!!.lines.size)
         assertEquals(62_500L, srtDoc.lines[0].startTimeMs)

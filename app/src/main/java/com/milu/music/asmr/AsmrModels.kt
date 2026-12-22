@@ -135,15 +135,17 @@ internal data class AsmrTrackRecord(
         return MusicTrack(
             id = ref.stableTrackId,
             title = title,
-            artist = artist.ifBlank { album },
-            album = album,
+            artist = artist.ifBlank { album }.ifBlank { null },
+            album = album.ifBlank { null },
             durationMs = durationMs.coerceAtLeast(0L),
-            contentUri = contentUri,
-            fileName = title,
-            relativePath = "",
             dateAddedEpochSeconds = 0L,
             dateModifiedEpochSeconds = 0L,
+            fileName = title,
             fileSizeBytes = 0L,
+            contentUri = contentUri,
+            titleSectionKey = "#",
+            titleSortKey = title.lowercase(),
+            audioPropertiesScanned = true,
         )
     }
 }

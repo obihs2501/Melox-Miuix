@@ -115,7 +115,7 @@ class LyricsRepository(context: Context) {
             val raw = app.asmrApi.fetchSubtitleText(subtitleUrl) ?: return null
             return LyricsParser.parse(
                 raw = raw,
-                source = LyricsSource.EXTERNAL,
+                source = LyricsSource.SIDECAR,
                 durationMs = request.durationMs,
             )
         }
