@@ -45,8 +45,10 @@ import com.milu.music.asmr.AlistApiClient
 import com.milu.music.asmr.AlistEntry
 import com.milu.music.asmr.AlistTrackRecord
 import com.milu.music.asmr.AsmrApiClient
+import com.milu.music.asmr.AsmrScriptDocumentRequest
 import com.milu.music.asmr.AsmrWork
 import com.milu.music.asmr.AsmrWorkOrder
+import com.milu.music.asmr.formatAlistDate
 import com.milu.music.cloud.formatCacheBytes
 import com.milu.music.model.MusicTrack
 import com.milu.music.ui.adaptiveWindowSize
@@ -85,10 +87,8 @@ internal enum class AsmrDiscoverCategory(
     val tagAliases: List<String> = emptyList(),
     val fallbackKeyword: String = "",
     val forceSubtitle: Boolean = false,
-    val isAlistDirectory: Boolean = false,
 ) {
     SUBTITLED(R.string.asmr_cat_subtitled, order = AsmrWorkOrder.CREATE_DATE, forceSubtitle = true),
-    CHINESE_GAY(R.string.asmr_cat_chinese_gay, isAlistDirectory = true),
     LATEST(R.string.asmr_cat_latest, order = AsmrWorkOrder.RELEASE),
     POPULAR(R.string.asmr_cat_popular, order = AsmrWorkOrder.DL_COUNT),
     RATED(R.string.asmr_cat_rated, order = AsmrWorkOrder.RATING),
@@ -149,7 +149,6 @@ internal class AsmrDiscoverState(
     }
 
     fun ensureCategoryLoaded(cat: AsmrDiscoverCategory, debounce: Boolean = false) {
-        if (cat.isAlistDirectory) return
         val current = feeds[cat]
         if (current != null && (current.loading || (current.loaded && !current.failed))) return
         loadPage(cat, nextPage = 1, append = false, debounce = debounce)
@@ -244,44 +243,102 @@ private object AsmrTabRowEdgeGuard : NestedScrollConnection {
 
 @Composable
 internal fun AsmrDiscoverTabBar(
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
+    activeSource: Int,
+    onSourceChange: (Int) -> Unit,
+    oneSelectedIndex: Int,
+    onOneSelect: (Int) -> Unit,
+    alistCurrentPath: String,
+    onAlistQuickPathSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val categories = remember { AsmrDiscoverCategory.entries }
-    val labels = categories.map { stringResource(it.titleRes) }
-    val safeIndex = selectedIndex.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
-    Box(
+    val sourceTabs = listOf(
+        stringResource(R.string.asmr_search_tab_one),
+        stringResource(R.string.asmr_search_tab_gay),
+    )
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .nestedScroll(AsmrTabRowEdgeGuard)
             .padding(horizontal = 12.dp)
-            .padding(top = 4.dp, bottom = 10.dp),
+            .padding(top = 4.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TabRow(
-            tabs = labels,
-            selectedTabIndex = safeIndex,
-            onTabSelected = onSelect,
+            tabs = sourceTabs,
+            selectedTabIndex = activeSource.coerceIn(0, 1),
+            onTabSelected = onSourceChange,
             colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
-            minWidth = 98.dp,
-            maxWidth = 112.dp,
+            minWidth = 110.dp,
+            maxWidth = 180.dp,
         )
+        if (activeSource == 0) {
+            val categories = remember { AsmrDiscoverCategory.entries }
+            val labels = categories.map { stringResource(it.titleRes) }
+            val safeIndex = oneSelectedIndex.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+            TabRow(
+                tabs = labels,
+                selectedTabIndex = safeIndex,
+                onTabSelected = onOneSelect,
+                colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
+                minWidth = 98.dp,
+                maxWidth = 112.dp,
+            )
+        } else {
+            val quickPaths = remember { AlistApiClient.QUICK_PATHS }
+            val labels = remember(quickPaths) { quickPaths.map { it.first } }
+            val normalized = AlistApiClient.normalizePath(alistCurrentPath)
+            val matchedIndex = quickPaths.indexOfLast { (_, p) ->
+                normalized == p || (p != "/" && normalized.startsWith("$p/"))
+            }.coerceAtLeast(0)
+            TabRow(
+                tabs = labels,
+                selectedTabIndex = matchedIndex,
+                onTabSelected = { idx ->
+                    quickPaths.getOrNull(idx)?.second?.let(onAlistQuickPathSelect)
+                },
+                colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
+                minWidth = 96.dp,
+                maxWidth = 132.dp,
+            )
+        }
     }
 }
 
 @Composable
 internal fun AsmrDiscoverScreen(
+    activeSource: Int,
     state: AsmrDiscoverState,
     pagerState: PagerState,
+    alistCurrentPath: String,
+    onAlistPathChange: (String) -> Unit,
     listState: LazyListState,
+    alistListState: LazyListState,
     scrollBehavior: ScrollBehavior,
     currentTrackContentUri: String?,
     onWorkClick: (AsmrWork) -> Unit,
     onPlayTracks: (List<MusicTrack>, Int, Long) -> Unit,
     onSubtitleChanged: (String) -> Unit,
+    onOpenScript: (AsmrScriptDocumentRequest) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
+    if (activeSource == 1) {
+        AsmrAlistDirectoryContent(
+            currentPath = alistCurrentPath,
+            onPathChange = onAlistPathChange,
+            currentTrackContentUri = currentTrackContentUri,
+            listState = alistListState,
+            scrollBehavior = scrollBehavior,
+            activeScrollBehavior = scrollBehavior,
+            contentPadding = contentPadding,
+            onPlayTracks = onPlayTracks,
+            onSubtitleChanged = onSubtitleChanged,
+            onOpenScript = onOpenScript,
+            handleBackToParent = true,
+            modifier = modifier,
+        )
+        return
+    }
     val categories = remember { AsmrDiscoverCategory.entries }
     val listStates = remember(listState, categories.size) {
         List(categories.size) { index -> if (index == 0) listState else LazyListState() }
@@ -311,39 +368,25 @@ internal fun AsmrDiscoverScreen(
     ) { page ->
         val category = categories[page]
         val activeScroll = scrollBehavior.takeIf { page == pagerState.currentPage }
-        if (category.isAlistDirectory) {
-            AsmrAlistDirectoryContent(
-                initialPath = "/asmr/中文音声",
-                currentTrackContentUri = currentTrackContentUri,
-                listState = listStates[page],
-                scrollBehavior = scrollBehavior,
-                activeScrollBehavior = activeScroll,
-                contentPadding = contentPadding,
-                showQuickChips = true,
-                onPlayTracks = onPlayTracks,
-                onSubtitleChanged = onSubtitleChanged,
-            )
-        } else {
-            val feed = state.feedFor(category)
-            AsmrWorkGridPage(
-                pageKey = category.name,
-                works = feed.works,
-                loading = feed.loading,
-                loadingMore = feed.loadingMore,
-                loaded = feed.loaded,
-                failed = feed.failed,
-                hasMore = feed.hasMore,
-                listState = listStates[page],
-                scrollBehavior = scrollBehavior,
-                activeScrollBehavior = activeScroll,
-                landscape = landscape,
-                direction = direction,
-                contentPadding = contentPadding,
-                onRetry = { state.retry(category) },
-                onLoadMore = { state.loadMore(category) },
-                onWorkClick = onWorkClick,
-            )
-        }
+        val feed = state.feedFor(category)
+        AsmrWorkGridPage(
+            pageKey = category.name,
+            works = feed.works,
+            loading = feed.loading,
+            loadingMore = feed.loadingMore,
+            loaded = feed.loaded,
+            failed = feed.failed,
+            hasMore = feed.hasMore,
+            listState = listStates[page],
+            scrollBehavior = scrollBehavior,
+            activeScrollBehavior = activeScroll,
+            landscape = landscape,
+            direction = direction,
+            contentPadding = contentPadding,
+            onRetry = { state.retry(category) },
+            onLoadMore = { state.loadMore(category) },
+            onWorkClick = onWorkClick,
+        )
     }
 }
 
@@ -351,6 +394,7 @@ internal fun AsmrDiscoverScreen(
 internal fun AsmrSearchResultsScreen(
     query: String,
     subtitleOnly: Boolean,
+    initialSourceTab: Int,
     listState: LazyListState,
     scrollBehavior: ScrollBehavior,
     onWorkClick: (AsmrWork) -> Unit,
@@ -362,7 +406,7 @@ internal fun AsmrSearchResultsScreen(
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as MeloxApplication }
     val scope = rememberCoroutineScope()
-    var sourceTab by rememberSaveable { mutableIntStateOf(0) } // 0 = ASMR.one, 1 = ASMR.gay
+    var sourceTab by rememberSaveable(initialSourceTab) { mutableIntStateOf(initialSourceTab.coerceIn(0, 1)) }
 
     var works by remember { mutableStateOf<List<AsmrWork>>(emptyList()) }
     var page by remember { mutableStateOf(1) }
@@ -543,9 +587,11 @@ internal fun AsmrSearchResultsScreen(
                                     .padding(bottom = 8.dp),
                             ) {
                                 if (entry.isDir) {
+                                    val date = formatAlistDate(entry.modified)
+                                    val summary = if (date.isNotEmpty()) "$parentPath · $date" else parentPath
                                     ArrowPreference(
                                         title = entry.name,
-                                        summary = parentPath,
+                                        summary = summary,
                                         startAction = {
                                             Icon(
                                                 imageVector = folderIcon,
@@ -557,10 +603,15 @@ internal fun AsmrSearchResultsScreen(
                                         onClick = { onOpenAlistDir(entry.path) },
                                     )
                                 } else {
-                                    val sizeLabel = if (entry.sizeBytes > 0L) " · ${formatCacheBytes(entry.sizeBytes)}" else ""
+                                    val date = formatAlistDate(entry.modified)
+                                    val meta = buildList {
+                                        add(parentPath)
+                                        if (entry.sizeBytes > 0L) add(formatCacheBytes(entry.sizeBytes))
+                                        if (date.isNotEmpty()) add(date)
+                                    }.joinToString(" · ")
                                     BasicComponent(
                                         title = entry.name,
-                                        summary = "$parentPath$sizeLabel",
+                                        summary = meta,
                                         startAction = {
                                             Icon(
                                                 imageVector = audioIcon,

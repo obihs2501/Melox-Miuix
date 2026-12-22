@@ -168,6 +168,11 @@ internal class AsmrApiClient(
         }
     }
 
+    suspend fun downloadFileBytes(url: String, maxBytes: Int = 25 * 1024 * 1024): ByteArray =
+        withContext(Dispatchers.IO) {
+            httpGetBytes(url, includeAuth = true, timeoutMs = 20_000, maxBytes = maxBytes)
+        }
+
     suspend fun login(username: String, password: String): AsmrAccount = withContext(Dispatchers.IO) {
         val base = normalizedBase(baseUrlProvider())
         val payload = JSONObject()
@@ -216,7 +221,12 @@ internal class AsmrApiClient(
         throw (lastError ?: IOException("ASMR 服务暂不可用"))
     }
 
-    private fun httpGetBytes(rawUrl: String, includeAuth: Boolean, timeoutMs: Int): ByteArray {
+    private fun httpGetBytes(
+        rawUrl: String,
+        includeAuth: Boolean,
+        timeoutMs: Int,
+        maxBytes: Int = MAX_RESPONSE_BYTES,
+    ): ByteArray {
         val conn = URL(rawUrl).openConnection() as HttpURLConnection
         return try {
             conn.requestMethod = "GET"
@@ -237,7 +247,7 @@ internal class AsmrApiClient(
             if (code !in 200..299) {
                 throw IOException("HTTP $code")
             }
-            readBody(conn)
+            readBody(conn, maxBytes)
         } finally {
             runCatching { conn.disconnect() }
         }
@@ -271,7 +281,7 @@ internal class AsmrApiClient(
         }
     }
 
-    private fun readBody(conn: HttpURLConnection): ByteArray {
+    private fun readBody(conn: HttpURLConnection, maxBytes: Int = MAX_RESPONSE_BYTES): ByteArray {
         val encoding = conn.contentEncoding.orEmpty().lowercase()
         val rawStream = if (conn.responseCode >= 400) conn.errorStream else conn.inputStream
         if (rawStream == null) return ByteArray(0)
@@ -288,7 +298,7 @@ internal class AsmrApiClient(
                 val read = stream.read(buf)
                 if (read < 0) break
                 total += read
-                if (total > MAX_RESPONSE_BYTES) throw IOException("Response too large")
+                if (total > maxBytes) throw IOException("Response too large")
                 out.write(buf, 0, read)
             }
             out.toByteArray()
@@ -402,6 +412,14 @@ internal class AsmrApiClient(
                     val stream = resolveMediaUrl(obj, baseUrl, hash)
                     if (hash.isNotEmpty() && stream.isNotEmpty()) {
                         out.add(AsmrTrackNode.Image(title, hash, stream, folderPath))
+                    }
+                }
+                else -> {
+                    val hash = obj.optString("hash").trim()
+                    val stream = resolveMediaUrl(obj, baseUrl, hash)
+                    val ext = title.substringAfterLast('.', "").lowercase()
+                    if (hash.isNotEmpty() && stream.isNotEmpty() && ext in setOf("pdf", "txt", "md")) {
+                        out.add(AsmrTrackNode.OtherFile(title, hash, stream, folderPath))
                     }
                 }
             }

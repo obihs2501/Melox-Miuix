@@ -97,6 +97,49 @@ internal object LyricsParser {
     }
 
     /**
+     * Converts an untimed plain-text script (`.txt` / `.md`) into an estimated timed [LyricsDocument]
+     * by distributing cue durations proportionally to each line's character weight across [durationMs].
+     */
+    fun parsePlainTextAsEstimatedLyrics(
+        raw: String,
+        source: LyricsSource,
+        durationMs: Long,
+    ): LyricsDocument? {
+        val lines = raw.replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .lines()
+            .map { it.trim().removePrefix("#").trim() }
+            .filter { it.isNotEmpty() }
+            .take(MAX_LYRIC_LINES)
+        if (lines.isEmpty()) return null
+        val totalMs = if (durationMs > 5_000L) durationMs else (lines.size * 4_000L)
+        val weights = lines.map { line -> line.length.coerceIn(4, 120).toLong() }
+        val totalWeight = weights.sum().coerceAtLeast(1L)
+        val rawLines = ArrayList<RawLine>(lines.size)
+        var cursorMs = 0L
+        lines.forEachIndexed { index, text ->
+            val sliceMs = if (index == lines.lastIndex) {
+                (totalMs - cursorMs).coerceAtLeast(1_000L)
+            } else {
+                ((totalMs * weights[index]) / totalWeight).coerceAtLeast(800L)
+            }
+            val endMs = (cursorMs + sliceMs).coerceAtMost(totalMs.coerceAtLeast(cursorMs + 800L))
+            rawLines.add(
+                RawLine(
+                    agent = DEFAULT_AGENT,
+                    startTimeMs = cursorMs,
+                    explicitEndTimeMs = endMs,
+                    text = text,
+                    words = emptyList(),
+                    translation = null,
+                ),
+            )
+            cursorMs = endMs
+        }
+        return buildDocument(rawLines, LyricsFormat.LRC, source, totalMs)
+    }
+
+    /**
      * Parses WebVTT (`.vtt`) and SubRip (`.srt`) timed subtitles into a standard [LyricsDocument].
      * Preserves explicit cue end timestamps so silent intervals clear cleanly on desktop overlays,
      * and treats 2-line bilingual cues as primary text + translation when appropriate.

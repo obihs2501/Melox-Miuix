@@ -107,9 +107,35 @@ class AsmrAndSubtitleTest {
         assertTrue(uri.isPlayableRemoteTrack())
         assertEquals("/asmr/中文音声/35夏天", AlistApiClient.parentPathOf(rawPath))
         assertEquals("/", AlistApiClient.parentPathOf("/asmr"))
-        assertTrue(AlistApiClient.shouldIgnoreFile("._01.mp3"))
-        assertTrue(AlistApiClient.shouldIgnoreFile("readme.md"))
-        assertFalse(AlistApiClient.shouldIgnoreFile("01.lrc"))
-        assertFalse(AlistApiClient.shouldIgnoreFile("01.mp3"))
+        assertTrue(AlistApiClient.shouldIgnoreFile("._01.mp3", "/asmr/中文音声/a"))
+        assertTrue(AlistApiClient.shouldIgnoreFile("readme.md", "/asmr"))
+        assertFalse(AlistApiClient.shouldIgnoreFile("台本.txt", "/asmr/中文音声/作品A"))
+        assertFalse(AlistApiClient.shouldIgnoreFile("台本.pdf", "/asmr/中文音声/作品A"))
+        assertFalse(AlistApiClient.shouldIgnoreFile("01.lrc", "/asmr/中文音声/作品A"))
+        assertFalse(AlistApiClient.shouldIgnoreFile("01.mp3", "/asmr/中文音声/作品A"))
+    }
+
+    @Test
+    fun sortsAlistEntriesAndEstimatesPlainTextLyrics() {
+        val entries = listOf(
+            AlistEntry("b.mp3", "/b.mp3", isDir = false, sizeBytes = 100L, modified = "2026-01-02T10:00:00Z"),
+            AlistEntry("a.mp3", "/a.mp3", isDir = false, sizeBytes = 500L, modified = "2026-09-20T10:00:00Z"),
+            AlistEntry("c.mp3", "/c.mp3", isDir = false, sizeBytes = 250L, modified = "2025-12-01T10:00:00Z"),
+        )
+        assertEquals("a.mp3", sortAlistEntries(entries, AlistSortOption.MODIFIED_DESC).first().name)
+        assertEquals("a.mp3", sortAlistEntries(entries, AlistSortOption.NAME_ASC).first().name)
+        assertEquals("c.mp3", sortAlistEntries(entries, AlistSortOption.NAME_DESC).first().name)
+        assertEquals("a.mp3", sortAlistEntries(entries, AlistSortOption.SIZE_DESC).first().name)
+        assertEquals("2026-09-20", formatAlistDate("2026-09-20T10:00:00Z"))
+
+        val estimated = LyricsParser.parsePlainTextAsEstimatedLyrics(
+            raw = "# 台本标题\n第一段较短台词\n第二段稍微长一点点的台词内容",
+            source = LyricsSource.SIDECAR,
+            durationMs = 30_000L,
+        )
+        assertNotNull(estimated)
+        assertEquals(3, estimated!!.lines.size)
+        assertEquals(0L, estimated.lines[0].startTimeMs)
+        assertTrue(estimated.lines[2].endTimeMs <= 30_000L)
     }
 }

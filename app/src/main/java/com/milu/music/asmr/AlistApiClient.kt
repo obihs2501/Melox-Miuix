@@ -170,14 +170,20 @@ internal class AlistApiClient(
         }
     }
 
+    suspend fun downloadFileBytes(path: String, sign: String = "", maxBytes: Int = 25 * 1024 * 1024): ByteArray =
+        withContext(Dispatchers.IO) {
+            val url = resolveRawUrl(path, sign)
+            httpGetBytes(url, maxBytes)
+        }
+
     internal fun parseEntries(array: JSONArray, parentPath: String?): List<AlistEntry> {
         val out = ArrayList<AlistEntry>(array.length())
         for (index in 0 until array.length()) {
             val o = array.optJSONObject(index) ?: continue
             val name = o.optString("name").trim()
-            if (name.isEmpty() || shouldIgnoreFile(name)) continue
-            val isDir = o.optBoolean("is_dir", false)
             val parent = parentPath ?: o.optString("parent", "/")
+            if (name.isEmpty() || shouldIgnoreFile(name, parent)) continue
+            val isDir = o.optBoolean("is_dir", false)
             val fullPath = joinPath(parent, name)
             out.add(
                 AlistEntry(
@@ -235,12 +241,12 @@ internal class AlistApiClient(
         }
     }
 
-    private fun httpGetBytes(rawUrl: String): ByteArray {
+    private fun httpGetBytes(rawUrl: String, maxBytes: Int = MAX_RESPONSE_BYTES): ByteArray {
         val conn = URL(rawUrl).openConnection() as HttpURLConnection
         return try {
             conn.requestMethod = "GET"
             conn.connectTimeout = 8_000
-            conn.readTimeout = 12_000
+            conn.readTimeout = 20_000
             conn.instanceFollowRedirects = true
             conn.useCaches = false
             conn.setRequestProperty("User-Agent", USER_AGENT)
@@ -248,13 +254,13 @@ internal class AlistApiClient(
             conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
             val code = conn.responseCode
             if (code !in 200..299) throw IOException("HTTP $code")
-            readBody(conn)
+            readBody(conn, maxBytes)
         } finally {
             runCatching { conn.disconnect() }
         }
     }
 
-    private fun readBody(conn: HttpURLConnection): ByteArray {
+    private fun readBody(conn: HttpURLConnection, maxBytes: Int = MAX_RESPONSE_BYTES): ByteArray {
         val encoding = conn.contentEncoding.orEmpty().lowercase()
         val raw = if (conn.responseCode >= 400) conn.errorStream else conn.inputStream
         if (raw == null) return ByteArray(0)
@@ -271,7 +277,7 @@ internal class AlistApiClient(
                 val read = stream.read(buf)
                 if (read < 0) break
                 total += read
-                if (total > MAX_RESPONSE_BYTES) throw IOException("Response too large")
+                if (total > maxBytes) throw IOException("Response too large")
                 out.write(buf, 0, read)
             }
             out.toByteArray()
@@ -311,20 +317,30 @@ internal class AlistApiClient(
         )
 
         val QUICK_PATHS = listOf(
+            "全部目录" to "/",
             "中文音声" to "/asmr/中文音声",
             "音声汉化" to "/asmr/音声汉化",
             "橙澄子汉化组" to "/asmr/橙澄子汉化组",
             "风花雪月汉化组" to "/asmr/风花雪月汉化组",
             "清软喵" to "/asmr/清软喵",
-            "全部目录" to "/",
         )
 
-        internal fun shouldIgnoreFile(name: String): Boolean {
+        internal fun shouldIgnoreFile(name: String, parentPath: String = "/"): Boolean {
             if (name.startsWith("._") || name.equals(".DS_Store", ignoreCase = true)) return true
             val ext = name.substringAfterLast('.', "").lowercase()
-            return ext in setOf("md", "txt", "url", "lnk", "nfo", "torrent", "db", "ini") &&
-                !AsmrSubtitleMatcher.isSubtitleFileName(name)
+            if (ext in setOf("url", "lnk", "nfo", "torrent", "db", "ini")) return true
+            val normalizedParent = normalizePath(parentPath)
+            val isSiteRoot = normalizedParent == "/" || normalizedParent in SITE_TOP_DIRS
+            if (isSiteRoot && ext in setOf("md", "txt")) return true
+            val lower = name.lowercase()
+            if (lower in SITE_NOTICE_NAMES) return true
+            return false
         }
+
+        private val SITE_TOP_DIRS = setOf("/asmr", "/asmr2", "/asmr3", "/asmr4", "/asmr5", "/asmr6")
+        private val SITE_NOTICE_NAMES = setOf(
+            "donate.md", "主页.md", "常见问题.md", "更新内容.md", "z历史更新内容.md", "readme1~6.md",
+        )
 
         internal fun normalizePath(path: String): String {
             val trimmed = path.trim()

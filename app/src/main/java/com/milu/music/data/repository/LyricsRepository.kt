@@ -119,6 +119,10 @@ class LyricsRepository(context: Context) {
                 raw = raw,
                 source = LyricsSource.SIDECAR,
                 durationMs = request.durationMs,
+            ) ?: LyricsParser.parsePlainTextAsEstimatedLyrics(
+                raw = raw,
+                source = LyricsSource.SIDECAR,
+                durationMs = request.durationMs,
             )
         }
         if (request.contentUri.asmrTrackRef() != null) {
@@ -126,6 +130,10 @@ class LyricsRepository(context: Context) {
             val subtitleUrl = app.asmrStore.resolveSubtitleUrl(request.contentUri) ?: return null
             val raw = app.asmrApi.fetchSubtitleText(subtitleUrl) ?: return null
             return LyricsParser.parse(
+                raw = raw,
+                source = LyricsSource.SIDECAR,
+                durationMs = request.durationMs,
+            ) ?: LyricsParser.parsePlainTextAsEstimatedLyrics(
                 raw = raw,
                 source = LyricsSource.SIDECAR,
                 durationMs = request.durationMs,

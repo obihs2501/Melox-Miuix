@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milu.music.MeloxApplication
 import com.milu.music.R
+import com.milu.music.asmr.AsmrScriptDocumentRequest
 import com.milu.music.asmr.AsmrSubtitleCandidate
 import com.milu.music.asmr.AsmrSubtitleMatcher
 import com.milu.music.asmr.AsmrTrackNode
@@ -73,6 +74,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Translate
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -89,6 +91,7 @@ internal fun AsmrWorkDetailScreen(
     onPlayTracks: (List<MusicTrack>, Int, Long) -> Unit,
     onSubtitleChanged: (String) -> Unit,
     onTagClick: (String) -> Unit,
+    onOpenScript: (AsmrScriptDocumentRequest) -> Unit,
 ) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as MeloxApplication }
@@ -153,6 +156,7 @@ internal fun AsmrWorkDetailScreen(
     val currentNodes = folderStack.lastOrNull()?.children ?: tree
     val folders = currentNodes.filterIsInstance<AsmrTrackNode.Folder>()
     val audios = currentNodes.filterIsInstance<AsmrTrackNode.Audio>()
+    val scriptDocs = remember(tree) { collectScriptDocs(tree) }
 
     fun buildMusicTracks(audioList: List<AsmrTrackNode.Audio>): List<MusicTrack> =
         audioList.map { audio ->
@@ -179,6 +183,7 @@ internal fun AsmrWorkDetailScreen(
     val favIcon = remember { MiuixIcons.Symbol.Favorites.toImageVector() }
     val favFillIcon = remember { MiuixIcons.Symbol.FavoritesFill.toImageVector() }
     val subIcon = remember { MiuixIcons.Symbol.Translate.toImageVector() }
+    val docIcon = remember { MiuixIcons.Symbol.Notes.toImageVector() }
     val upIcon = remember { MiuixIcons.Symbol.ChevronBackward.toImageVector() }
     val boundFormat = stringResource(R.string.asmr_detail_subtitle_bound)
 
@@ -483,6 +488,51 @@ internal fun AsmrWorkDetailScreen(
                 }
             }
 
+            if (scriptDocs.isNotEmpty()) {
+                item(key = "asmr_scripts_title") {
+                    SmallTitle(text = stringResource(R.string.asmr_alist_scripts_title))
+                }
+                item(key = "asmr_scripts_card") {
+                    PageCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        scriptDocs.forEach { doc ->
+                            val isPdf = doc.title.endsWith(".pdf", ignoreCase = true)
+                            ArrowPreference(
+                                title = doc.title,
+                                summary = listOfNotNull(
+                                    if (isPdf) "PDF 台本" else "文本台本",
+                                    doc.folderPath.takeIf { it.isNotBlank() },
+                                ).joinToString(" · "),
+                                startAction = {
+                                    Icon(
+                                        imageVector = docIcon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MiuixTheme.colorScheme.primary,
+                                    )
+                                },
+                                onClick = {
+                                    val targetUri = currentTrackContentUri?.takeIf { it.startsWith("asmr://track/${work.id}/") }
+                                        ?: audios.firstOrNull()?.let { asmrTrackUri(work.id, it.hash) }
+                                    onOpenScript(
+                                        AsmrScriptDocumentRequest(
+                                            title = doc.title,
+                                            isPdf = isPdf,
+                                            directUrl = doc.streamUrl,
+                                            bindTargetUri = targetUri,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
             if (subtitles.isNotEmpty()) {
                 item(key = "asmr_subs_title") {
                     SmallTitle(text = stringResource(R.string.asmr_detail_subtitles_title))
@@ -522,4 +572,24 @@ internal fun AsmrWorkDetailScreen(
             }
         }
     }
+}
+
+private fun collectScriptDocs(nodes: List<AsmrTrackNode>): List<AsmrTrackNode.OtherFile> {
+    val out = mutableListOf<AsmrTrackNode.OtherFile>()
+    fun walk(list: List<AsmrTrackNode>) {
+        for (node in list) {
+            when (node) {
+                is AsmrTrackNode.Folder -> walk(node.children)
+                is AsmrTrackNode.OtherFile -> out.add(node)
+                is AsmrTrackNode.Text -> {
+                    if (!AsmrSubtitleMatcher.isSubtitleFileName(node.title)) {
+                        out.add(AsmrTrackNode.OtherFile(node.title, node.hash, node.streamUrl, node.folderPath))
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+    walk(nodes)
+    return out
 }

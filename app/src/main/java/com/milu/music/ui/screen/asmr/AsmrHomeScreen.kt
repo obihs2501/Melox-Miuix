@@ -41,8 +41,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.milu.music.MeloxApplication
 import com.milu.music.R
+import com.milu.music.asmr.AlistEntry
+import com.milu.music.asmr.AlistSortOption
 import com.milu.music.asmr.AsmrWork
 import com.milu.music.asmr.AsmrWorkOrder
+import com.milu.music.asmr.formatAlistDate
+import com.milu.music.asmr.sortAlistEntries
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.PageCard
@@ -64,12 +68,14 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Compass
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.icon.symbol.Starred
 import top.yukonga.miuix.kmp.icon.symbol.TopDownloads
 import top.yukonga.miuix.kmp.icon.symbol.Translate
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -79,6 +85,7 @@ internal class AsmrHomeFeedState {
     var subtitled by mutableStateOf<List<AsmrWork>>(emptyList())
     var popular by mutableStateOf<List<AsmrWork>>(emptyList())
     var rated by mutableStateOf<List<AsmrWork>>(emptyList())
+    var chineseRecentDirs by mutableStateOf<List<AlistEntry>>(emptyList())
     var loading by mutableStateOf(false)
     var failed by mutableStateOf(false)
     var loaded by mutableStateOf(false)
@@ -91,6 +98,8 @@ internal fun AsmrHomeScreen(
     subtitleOnlyDefault: Boolean,
     onWorkClick: (AsmrWork) -> Unit,
     onSelectDiscoverCategory: (AsmrDiscoverCategory) -> Unit,
+    onOpenAlistDiscover: (String) -> Unit,
+    onOpenAlistDir: (String) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -108,33 +117,55 @@ internal fun AsmrHomeScreen(
             try {
                 coroutineScope {
                     val subJob = async {
-                        app.asmrApi.fetchWorks(
-                            order = AsmrWorkOrder.CREATE_DATE,
-                            page = 1,
-                            pageSize = 12,
-                            subtitleOnly = true,
-                        ).works
+                        runCatching {
+                            app.asmrApi.fetchWorks(
+                                order = AsmrWorkOrder.CREATE_DATE,
+                                page = 1,
+                                pageSize = 12,
+                                subtitleOnly = true,
+                            ).works
+                        }.getOrDefault(emptyList())
                     }
                     val popJob = async {
-                        app.asmrApi.fetchWorks(
-                            order = AsmrWorkOrder.DL_COUNT,
-                            page = 1,
-                            pageSize = 12,
-                            subtitleOnly = subtitleOnlyDefault,
-                        ).works
+                        runCatching {
+                            app.asmrApi.fetchWorks(
+                                order = AsmrWorkOrder.DL_COUNT,
+                                page = 1,
+                                pageSize = 12,
+                                subtitleOnly = subtitleOnlyDefault,
+                            ).works
+                        }.getOrDefault(emptyList())
                     }
                     val rateJob = async {
-                        app.asmrApi.fetchWorks(
-                            order = AsmrWorkOrder.RATING,
-                            page = 1,
-                            pageSize = 12,
-                            subtitleOnly = subtitleOnlyDefault,
-                        ).works
+                        runCatching {
+                            app.asmrApi.fetchWorks(
+                                order = AsmrWorkOrder.RATING,
+                                page = 1,
+                                pageSize = 12,
+                                subtitleOnly = subtitleOnlyDefault,
+                            ).works
+                        }.getOrDefault(emptyList())
                     }
-                    feed.subtitled = subJob.await()
-                    feed.popular = popJob.await()
-                    feed.rated = rateJob.await()
-                    feed.loaded = true
+                    val chineseJob = async {
+                        runCatching {
+                            val page = app.alistApi.listDir("/asmr/中文音声", page = 1, perPage = 100)
+                            sortAlistEntries(page.entries.filter { it.isDir }, AlistSortOption.MODIFIED_DESC)
+                                .take(8)
+                        }.getOrDefault(emptyList())
+                    }
+                    val sub = subJob.await()
+                    val pop = popJob.await()
+                    val rate = rateJob.await()
+                    val cn = chineseJob.await()
+                    feed.subtitled = sub
+                    feed.popular = pop
+                    feed.rated = rate
+                    feed.chineseRecentDirs = cn
+                    if (sub.isEmpty() && pop.isEmpty() && rate.isEmpty() && cn.isEmpty()) {
+                        feed.failed = true
+                    } else {
+                        feed.loaded = true
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -156,6 +187,7 @@ internal fun AsmrHomeScreen(
     val popularIcon = remember { MiuixIcons.Symbol.TopDownloads.toImageVector() }
     val ratedIcon = remember { MiuixIcons.Symbol.Starred.toImageVector() }
     val heartIcon = remember { MiuixIcons.Symbol.FavoritesFill.toImageVector() }
+    val folderIcon = remember { MiuixIcons.Symbol.Folder.toImageVector() }
     val refreshIcon = remember { MiuixIcons.Symbol.Refresh.toImageVector() }
 
     LazyColumn(
@@ -188,12 +220,23 @@ internal fun AsmrHomeScreen(
                     modifier = Modifier.weight(1f),
                 )
                 AsmrHeroCard(
-                    title = stringResource(R.string.asmr_home_hero_random),
-                    subtitle = stringResource(R.string.asmr_home_hero_random_summary),
-                    symbol = roamIcon,
-                    loading = randomLoading,
-                    onClick = {
-                        if (randomLoading) return@AsmrHeroCard
+                    title = stringResource(R.string.asmr_home_hero_chinese),
+                    subtitle = stringResource(R.string.asmr_home_hero_chinese_summary),
+                    symbol = folderIcon,
+                    loading = false,
+                    onClick = { onOpenAlistDiscover("/asmr/中文音声") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        item(key = "asmr_quick_row", contentType = "quick") {
+            val actions = listOf(
+                Triple(stringResource(R.string.asmr_cat_chinese_gay), folderIcon) {
+                    onOpenAlistDiscover("/asmr/中文音声")
+                },
+                Triple(stringResource(R.string.asmr_home_hero_random), roamIcon) {
+                    if (!randomLoading) {
                         randomLoading = true
                         randomSeed = Random.nextInt(1, 99_999)
                         scope.launch {
@@ -209,24 +252,11 @@ internal fun AsmrHomeScreen(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
-                                // Silent fallback if random pick failed.
                             } finally {
                                 randomLoading = false
                             }
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        item(key = "asmr_quick_row", contentType = "quick") {
-            val actions = listOf(
-                Triple(stringResource(R.string.asmr_cat_chinese_gay), heartIcon) {
-                    onSelectDiscoverCategory(AsmrDiscoverCategory.CHINESE_GAY)
-                },
-                Triple(stringResource(R.string.asmr_home_quick_subtitle), subtitleIcon) {
-                    onSelectDiscoverCategory(AsmrDiscoverCategory.SUBTITLED)
+                    }
                 },
                 Triple(stringResource(R.string.asmr_home_quick_latest), latestIcon) {
                     onSelectDiscoverCategory(AsmrDiscoverCategory.LATEST)
@@ -236,6 +266,9 @@ internal fun AsmrHomeScreen(
                 },
                 Triple(stringResource(R.string.asmr_home_quick_rated), ratedIcon) {
                     onSelectDiscoverCategory(AsmrDiscoverCategory.RATED)
+                },
+                Triple(stringResource(R.string.asmr_cat_sleep), heartIcon) {
+                    onSelectDiscoverCategory(AsmrDiscoverCategory.SLEEP)
                 },
                 Triple(stringResource(R.string.asmr_home_quick_refresh), refreshIcon) {
                     loadHome()
@@ -347,6 +380,40 @@ internal fun AsmrHomeScreen(
             }
 
             else -> {
+                if (feed.chineseRecentDirs.isNotEmpty()) {
+                    item(key = "asmr_sec_cn_title") {
+                        HomeSectionTitleText(
+                            title = stringResource(R.string.asmr_home_section_chinese_recent),
+                            trailingText = stringResource(R.string.cloud_home_view_all),
+                            onTrailingClick = { onOpenAlistDiscover("/asmr/中文音声") },
+                        )
+                    }
+                    item(key = "asmr_sec_cn_card") {
+                        PageCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .padding(bottom = 16.dp),
+                        ) {
+                            feed.chineseRecentDirs.forEach { dir ->
+                                val date = formatAlistDate(dir.modified)
+                                ArrowPreference(
+                                    title = dir.name,
+                                    summary = date.takeIf { it.isNotEmpty() }?.let { "更新于 $it" },
+                                    startAction = {
+                                        Icon(
+                                            imageVector = folderIcon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp),
+                                            tint = MiuixTheme.colorScheme.primary,
+                                        )
+                                    },
+                                    onClick = { onOpenAlistDir(dir.path) },
+                                )
+                            }
+                        }
+                    }
+                }
                 if (feed.subtitled.isNotEmpty()) {
                     item(key = "asmr_sec_sub_title") {
                         HomeSectionTitleText(

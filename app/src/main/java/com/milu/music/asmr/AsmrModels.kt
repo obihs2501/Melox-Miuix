@@ -84,7 +84,54 @@ internal data class AlistEntry(
 
     val isImage: Boolean
         get() = !isDir && name.substringAfterLast('.', "").lowercase() in ALIST_IMAGE_EXTS
+
+    val isPdf: Boolean
+        get() = !isDir && name.substringAfterLast('.', "").lowercase() == "pdf"
+
+    val isPlainTextScript: Boolean
+        get() = !isDir && name.substringAfterLast('.', "").lowercase() in ALIST_SCRIPT_TEXT_EXTS
+
+    val isScriptDocument: Boolean
+        get() = isPdf || isPlainTextScript
 }
+
+internal enum class AlistSortOption {
+    MODIFIED_DESC,
+    NAME_ASC,
+    NAME_DESC,
+    SIZE_DESC,
+}
+
+internal fun sortAlistEntries(
+    entries: List<AlistEntry>,
+    option: AlistSortOption,
+): List<AlistEntry> {
+    val comparator = when (option) {
+        AlistSortOption.MODIFIED_DESC -> compareByDescending<AlistEntry> { it.modified }
+            .thenBy { it.name.lowercase() }
+        AlistSortOption.NAME_ASC -> compareBy<AlistEntry> { it.name.lowercase() }
+        AlistSortOption.NAME_DESC -> compareByDescending<AlistEntry> { it.name.lowercase() }
+        AlistSortOption.SIZE_DESC -> compareByDescending<AlistEntry> { it.sizeBytes }
+            .thenBy { it.name.lowercase() }
+    }
+    return entries.sortedWith(comparator)
+}
+
+internal fun formatAlistDate(iso: String): String {
+    val trimmed = iso.trim()
+    if (trimmed.length < 10) return ""
+    // Format `2026-09-22T15:20:17.316Z` -> `2026-09-22`
+    return trimmed.substring(0, 10).takeIf { it[4] == '-' && it[7] == '-' }.orEmpty()
+}
+
+internal data class AsmrScriptDocumentRequest(
+    val title: String,
+    val isPdf: Boolean,
+    val directUrl: String? = null,
+    val alistPath: String? = null,
+    val alistSign: String = "",
+    val bindTargetUri: String? = null,
+)
 
 internal data class AlistFavoriteDir(
     val name: String,
@@ -127,6 +174,7 @@ internal data class AlistTrackRecord(
 
 private val ALIST_AUDIO_EXTS = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "alac")
 private val ALIST_IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "bmp")
+private val ALIST_SCRIPT_TEXT_EXTS = setOf("txt", "md")
 
 internal data class AsmrTag(
     val id: Long,
@@ -187,6 +235,13 @@ internal sealed interface AsmrTrackNode {
     ) : AsmrTrackNode
 
     data class Image(
+        override val title: String,
+        val hash: String,
+        val streamUrl: String,
+        val folderPath: String,
+    ) : AsmrTrackNode
+
+    data class OtherFile(
         override val title: String,
         val hash: String,
         val streamUrl: String,

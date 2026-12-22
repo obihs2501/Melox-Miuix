@@ -110,4 +110,16 @@
     <string name="asmr_alist_empty_dir">当前目录为空</string>
     <string name="asmr_alist_dir_favorite_added">已收藏目录</string>
     <string name="asmr_alist_dir_favorite_removed">已取消收藏</string>
+    <string name="asmr_alist_sort_title">排序方式</string>
+    <string name="asmr_alist_sort_modified">按更新日期（最新优先）</string>
+    <string name="asmr_alist_sort_name_asc">按名称（A → Z）</string>
+    <string name="asmr_alist_sort_name_desc">按名称（Z → A）</string>
+    <string name="asmr_alist_sort_size">按大小（大 → 小）</string>
+    <string name="asmr_alist_scripts_title">台本 / 文档</string>
+    <string name="asmr_script_bind_subtitle">设为滚动字幕</string>
+    <string name="asmr_script_open_external">使用外部应用打开</string>
+    <string name="asmr_script_open_external_failed">未找到可打开 PDF 的应用</string>
+    <string name="asmr_home_hero_chinese">中文音声库</string>
+    <string name="asmr_home_hero_chinese_summary">ASMR.gay 汉化与中文合集</string>
+    <string name="asmr_home_section_chinese_recent">中文音声最新更新</string>
 </resources>
