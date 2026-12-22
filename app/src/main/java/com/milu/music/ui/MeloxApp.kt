@@ -195,6 +195,10 @@ import com.milu.music.cloud.cloudTrackOrNull
 import com.milu.music.ui.screen.settings.SettingsScreen
 import com.milu.music.ui.screen.settings.ListeningStatisticsScreen
 import com.milu.music.ui.screen.settings.AboutScreen
+import com.milu.music.ui.screen.settings.AppUpdateDialog
+import com.milu.music.update.AppReleaseInfo
+import com.milu.music.update.AppUpdateChecker
+import com.milu.music.update.UpdateCheckResult
 import com.milu.music.ui.screen.settings.CloudAccountScreen
 import com.milu.music.ui.screen.settings.LxSourcesScreen
 import com.milu.music.ui.screen.settings.CloudPhoneScreen
@@ -456,6 +460,21 @@ fun MeloxApp(
     LaunchedEffect(expiredId, currentExpired) {
         if (!currentExpired) loginRequest.compareAndSet(expiredId, null)
     }
+    var autoUpdateRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var autoUpdateChecked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.autoCheckUpdate, autoUpdateChecked) {
+        if (!settings.autoCheckUpdate || autoUpdateChecked) return@LaunchedEffect
+        autoUpdateChecked = true
+        delay(2_200L)
+        val result = AppUpdateChecker.checkLatest(com.milu.music.BuildConfig.VERSION_NAME)
+        if (result is UpdateCheckResult.UpdateAvailable) {
+            autoUpdateRelease = result.release
+        }
+    }
+    AppUpdateDialog(
+        release = autoUpdateRelease,
+        onDismiss = { autoUpdateRelease = null },
+    )
     com.milu.music.ui.component.OverlayDialog(
         show = currentExpired,
         title = stringResource(R.string.cloud_playback_expired),
@@ -2035,6 +2054,8 @@ fun MeloxApp(
                                                         onOpenSponsor = {
                                                             currentRoute = AppRoute.SPONSOR
                                                         },
+                                                        autoCheckUpdate = settings.autoCheckUpdate,
+                                                        onAutoCheckUpdateChange = viewModel::setAutoCheckUpdate,
                                                     )
 
                                                     AppRoute.SPONSOR -> SponsorScreen(

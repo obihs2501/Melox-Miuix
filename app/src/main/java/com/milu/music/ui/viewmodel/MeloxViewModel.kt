@@ -389,6 +389,10 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setAsmrSubtitleOnly(enabled) }
     }
 
+    fun setAutoCheckUpdate(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoCheckUpdate(enabled) }
+    }
+
     fun refreshPlaybackLyrics(contentUri: String) {
         playbackController.refreshPlaybackLyrics(contentUri)
     }

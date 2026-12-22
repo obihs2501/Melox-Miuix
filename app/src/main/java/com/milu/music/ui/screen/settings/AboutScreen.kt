@@ -1,7 +1,21 @@
 package com.milu.music.ui.screen.settings
 
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.milu.music.ui.component.OverlayDialog
+import com.milu.music.ui.component.OverlayDialogActions
+import com.milu.music.update.AppReleaseInfo
+import com.milu.music.update.AppUpdateChecker
+import com.milu.music.update.UpdateCheckResult
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +92,8 @@ fun AboutScreen(
     customBackgroundSelected: Boolean,
     onBack: () -> Unit,
     onOpenSponsor: () -> Unit,
+    autoCheckUpdate: Boolean = true,
+    onAutoCheckUpdateChange: (Boolean) -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
@@ -134,6 +150,8 @@ fun AboutScreen(
                 bottomContentPadding = bottomContentPadding,
                 customBackgroundSelected = customBackgroundSelected,
                 onOpenSponsor = onOpenSponsor,
+                autoCheckUpdate = autoCheckUpdate,
+                onAutoCheckUpdateChange = onAutoCheckUpdateChange,
             )
         }
     }
@@ -148,10 +166,19 @@ private fun AboutContent(
     bottomContentPadding: Dp,
     customBackgroundSelected: Boolean,
     onOpenSponsor: () -> Unit,
+    autoCheckUpdate: Boolean,
+    onAutoCheckUpdateChange: (Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val versionName = BuildConfig.VERSION_NAME.ifBlank { "1.0.0" }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var availableRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    val upToDateFmt = stringResource(R.string.about_check_update_latest)
+    val checkFailedFmt = stringResource(R.string.about_check_update_failed)
     val gitBranch = BuildConfig.GIT_BRANCH
     val gitSha = BuildConfig.GIT_SHA
     val buildTime = BuildConfig.BUILD_TIME
@@ -302,6 +329,49 @@ private fun AboutContent(
                         }
                         Card(modifier = cardModifier, colors = cardColors) {
                             ArrowPreference(
+                                title = stringResource(R.string.about_check_update_title),
+                                summary = when {
+                                    checkingUpdate -> stringResource(R.string.about_check_update_checking)
+                                    updateStatusText != null -> updateStatusText
+                                    else -> stringResource(R.string.about_check_update_summary, versionName)
+                                },
+                                onClick = {
+                                    if (checkingUpdate) return@ArrowPreference
+                                    checkingUpdate = true
+                                    updateStatusText = null
+                                    scope.launch {
+                                        when (val result = AppUpdateChecker.checkLatest(versionName)) {
+                                            is UpdateCheckResult.UpdateAvailable -> {
+                                                updateStatusText = context.getString(
+                                                    R.string.update_dialog_title,
+                                                    result.release.tagName,
+                                                )
+                                                availableRelease = result.release
+                                            }
+                                            is UpdateCheckResult.UpToDate -> {
+                                                val msg = upToDateFmt.format(result.currentVersion)
+                                                updateStatusText = msg
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                            is UpdateCheckResult.Failed -> {
+                                                val msg = checkFailedFmt.format(result.reason)
+                                                updateStatusText = msg
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        checkingUpdate = false
+                                    }
+                                },
+                            )
+                            SwitchPreference(
+                                title = stringResource(R.string.about_auto_check_update_title),
+                                summary = stringResource(R.string.about_auto_check_update_summary),
+                                checked = autoCheckUpdate,
+                                onCheckedChange = onAutoCheckUpdateChange,
+                            )
+                        }
+                        Card(modifier = cardModifier, colors = cardColors) {
+                            ArrowPreference(
                                 title = stringResource(R.string.about_project_title),
                                 summary = sourceUrl,
                                 endActions = {
@@ -316,15 +386,6 @@ private fun AboutContent(
                                 summary = stringResource(R.string.about_license_summary),
                                 onClick = {
                                     uriHandler.openUri(GPLV3_URL)
-                                },
-                            )
-                            ArrowPreference(
-                                title = stringResource(R.string.about_join_group_title),
-                                endActions = {
-                                    ArrowEndLabel(stringResource(R.string.about_telegram_label))
-                                },
-                                onClick = {
-                                    uriHandler.openUri(TELEGRAM_URL)
                                 },
                             )
                             ArrowPreference(
@@ -359,12 +420,72 @@ private fun AboutContent(
             }
         }
     }
+
+    AppUpdateDialog(
+        release = availableRelease,
+        onDismiss = { availableRelease = null },
+    )
+}
+
+@Composable
+internal fun AppUpdateDialog(
+    release: AppReleaseInfo?,
+    onDismiss: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    var retained by remember { mutableStateOf(release) }
+    if (release != null) retained = release
+    val shown = retained
+    OverlayDialog(
+        show = release != null,
+        title = shown?.let { stringResource(R.string.update_dialog_title, it.tagName) },
+        enableWindowDim = true,
+        onDismissRequest = onDismiss,
+        onDismissFinished = { if (release == null) retained = null },
+    ) {
+        if (shown != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (shown.notes.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(
+                            text = shown.notes,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                val mirrorUrl = shown.mirroredDownloadUrl
+                if (mirrorUrl != null) {
+                    BasicComponent(
+                        title = stringResource(R.string.update_dialog_mirror_download),
+                        onClick = {
+                            onDismiss()
+                            uriHandler.openUri(mirrorUrl)
+                        },
+                    )
+                }
+                OverlayDialogActions(
+                    dismissText = stringResource(R.string.update_dialog_later),
+                    confirmText = stringResource(R.string.update_dialog_download),
+                    onDismiss = onDismiss,
+                    onConfirm = {
+                        onDismiss()
+                        uriHandler.openUri(shown.preferredDownloadUrl)
+                    },
+                )
+            }
+        }
+    }
 }
 
 private const val DERIVED_REPO_URL = "https://github.com/obihs2501/Melox-Miuix"
 private const val UPSTREAM_BASE_URL = "https://github.com/Inefy-03/Melox/tree/fae1eb2"
 private const val MELOX_THIRD_URL = "https://github.com/MeloX-Third/MeloX-Android"
-private const val TELEGRAM_URL = "https://t.me/MeloxPlayerUpdate"
 private const val GPLV3_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
 
 @Composable

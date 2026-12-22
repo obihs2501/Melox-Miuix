@@ -195,6 +195,7 @@ class SettingsRepository(context: Context) {
             ),
             asmrSpaceEnabled = preferences[Keys.AsmrSpaceEnabled] ?: false,
             asmrSubtitleOnly = preferences[Keys.AsmrSubtitleOnly] ?: false,
+            autoCheckUpdate = preferences[Keys.AutoCheckUpdate] ?: true,
             showMusicTagEditor = preferences[Keys.ShowMusicTagEditor] ?: true,
             showLyricoEditor = preferences[Keys.ShowLyricoEditor] ?: true,
             showLunaBeatEditor = preferences[Keys.ShowLunaBeatEditor] ?: true,
@@ -516,6 +517,10 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[Keys.AsmrSubtitleOnly] = enabled }
     }
 
+    suspend fun setAutoCheckUpdate(enabled: Boolean) {
+        dataStore.edit { it[Keys.AutoCheckUpdate] = enabled }
+    }
+
     suspend fun setDesktopLyricsTextColor(argb: Int) {
         dataStore.edit { it[Keys.DesktopLyricsTextArgb] = argb }
     }
@@ -710,6 +715,7 @@ class SettingsRepository(context: Context) {
         val AudioCacheLimitMb = intPreferencesKey("audio_cache_limit_mb")
         val AsmrSpaceEnabled = booleanPreferencesKey("asmr_space_enabled")
         val AsmrSubtitleOnly = booleanPreferencesKey("asmr_subtitle_only")
+        val AutoCheckUpdate = booleanPreferencesKey("auto_check_update")
         val ShowMusicTagEditor = booleanPreferencesKey("show_music_tag_editor")
         val ShowLyricoEditor = booleanPreferencesKey("show_lyrico_editor")
         val ShowLunaBeatEditor = booleanPreferencesKey("show_luna_beat_editor")

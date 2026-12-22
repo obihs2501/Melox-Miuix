@@ -4,6 +4,7 @@ import com.milu.music.cloud.formatCacheBytes
 import com.milu.music.cloud.normalizeAudioCacheLimitMb
 import com.milu.music.data.lyrics.LyricsParser
 import com.milu.music.model.LyricsSource
+import com.milu.music.update.AppUpdateChecker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -85,5 +86,15 @@ class AsmrAndSubtitleTest {
         assertEquals("0 B", formatCacheBytes(0L))
         assertEquals("1.0 MB", formatCacheBytes(1024L * 1024L))
         assertFalse("https://example.test/a.mp3".isPlayableRemoteTrack())
+    }
+
+    @Test
+    fun comparesSemanticReleaseVersionsAccurately() {
+        assertTrue(AppUpdateChecker.isRemoteVersionNewer("2.1.0", "v2.1.1"))
+        assertTrue(AppUpdateChecker.isRemoteVersionNewer("2.1.0", "2.2.0"))
+        assertTrue(AppUpdateChecker.isRemoteVersionNewer("2.1.0-rc1", "2.1.0"))
+        assertFalse(AppUpdateChecker.isRemoteVersionNewer("2.1.0", "v2.1.0"))
+        assertFalse(AppUpdateChecker.isRemoteVersionNewer("2.2.0", "v2.1.9"))
+        assertFalse(AppUpdateChecker.isRemoteVersionNewer("2.1.0", "v2.1.0-beta1"))
     }
 }

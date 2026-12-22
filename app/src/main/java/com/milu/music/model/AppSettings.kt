@@ -255,6 +255,7 @@ data class AppSettings(
     val audioCacheLimitMb: Int = com.milu.music.cloud.DEFAULT_AUDIO_CACHE_LIMIT_MB,
     val asmrSpaceEnabled: Boolean = false,
     val asmrSubtitleOnly: Boolean = false,
+    val autoCheckUpdate: Boolean = true,
     val showMusicTagEditor: Boolean = true,
     val showLyricoEditor: Boolean = true,
     val showLunaBeatEditor: Boolean = true,

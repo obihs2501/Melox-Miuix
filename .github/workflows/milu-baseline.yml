@@ -2,7 +2,7 @@ name: Milu baseline
 
 on:
   push:
-    branches: [refactor/milu-clean-base]
+    branches: [main]
 
 permissions:
   contents: read
