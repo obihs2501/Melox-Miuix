@@ -176,11 +176,19 @@ class PlaybackController(context: Context) {
         )
     }
 
+    fun switchSpace(asmrSpace: Boolean) = withController { controller ->
+        controller.sendCustomCommand(
+            SessionCommand(ACTION_SWITCH_SPACE, Bundle.EMPTY),
+            Bundle().apply { putBoolean(EXTRA_ASMR_SPACE, asmrSpace) },
+        )
+    }
+
     /** Replaces playback with the visible result set and starts at [startIndex]. */
     fun playQueue(
         tracks: List<MusicTrack>,
         startIndex: Int,
         requestedMode: PlaybackMode? = null,
+        startPositionMs: Long = C.TIME_UNSET,
     ) {
         if (startIndex !in tracks.indices) return
         cancelHomeRecommendationPlayback()
@@ -208,7 +216,7 @@ class PlaybackController(context: Context) {
             controller.setMediaItems(
                 reordered.queue.map(PlaybackQueueItem::toMediaItem),
                 reordered.currentIndex,
-                C.TIME_UNSET,
+                startPositionMs,
             )
             controller.shuffleModeEnabled = false
             controller.repeatMode = playbackMode.toPlayerRepeatMode()

@@ -5,11 +5,15 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.os.Build
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.RelativeSizeSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Display
@@ -25,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.Player
 import com.milu.music.R
+import com.milu.music.asmr.asmrTrackRef
 import com.milu.music.data.repository.LyricsRepository
 import com.milu.music.data.repository.LyricsRequest
 import com.milu.music.data.repository.SettingsRepository
@@ -32,6 +37,7 @@ import com.milu.music.model.AppSettings
 import com.milu.music.model.LyricsDocument
 import com.milu.music.ui.component.playback.DesktopLyricsEditor
 import com.milu.music.ui.component.playback.DesktopLyricsEditorPlayback
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -186,25 +192,77 @@ internal class DesktopLyrics(
     private fun renderLine() {
         val currentPlayer = player
         val position = currentPlayer?.currentPosition ?: 0L
-        val lyric = document?.let { currentDocument ->
+        val currentUri = request?.contentUri.orEmpty()
+        val isAsmrSubtitle = currentUri.asmrTrackRef() != null
+        val activeLine = document?.let { currentDocument ->
             val index = currentDocument.visualLineIndex(position)
-            currentDocument.lines.getOrNull(index)?.takeUnless { it.isBackground }?.displayText
+            val candidate = currentDocument.lines.getOrNull(index)?.takeUnless { it.isBackground }
                 ?: currentDocument.playbackFrame(position).anchorLineIndices
                     .firstNotNullOfOrNull { lineIndex ->
                         currentDocument.lines.getOrNull(lineIndex)
                             ?.takeIf { !it.isBackground && position >= it.startTimeMs }
-                            ?.displayText
                     }
-        }?.takeIf(String::isNotBlank)
+            if (isAsmrSubtitle && candidate != null && candidate.endTimeMs > candidate.startTimeMs &&
+                (position < candidate.startTimeMs || position > candidate.endTimeMs + SUBTITLE_LINGER_MS)
+            ) {
+                null
+            } else {
+                candidate
+            }
+        }
+        val formattedLyric: CharSequence? = activeLine?.let { line ->
+            val primary = line.displayText.trim()
+            if (primary.isEmpty()) return@let null
+            val translation = if (settings.desktopLyricsShowTranslation) {
+                line.translationFor(
+                    settings.lyricsTranslationLanguage,
+                    Locale.getDefault().toLanguageTag(),
+                )?.trim()?.takeIf { it.isNotEmpty() && it != primary }
+            } else null
+            if (translation == null) {
+                primary
+            } else {
+                SpannableStringBuilder(primary).apply {
+                    append('\n')
+                    val start = length
+                    append(translation)
+                    setSpan(RelativeSizeSpan(0.84f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
         val item = currentPlayer?.currentMediaItem ?: currentPlayer
             ?.takeIf { it.mediaItemCount > 0 }?.getMediaItemAt(0)
-        val text = if (item == null) "" else {
-            lyric ?: item.mediaMetadata.title?.takeIf(CharSequence::isNotBlank)
+        val text: CharSequence = when {
+            item == null -> ""
+            formattedLyric != null -> formattedLyric
+            isAsmrSubtitle && document != null -> ""
+            else -> item.mediaMetadata.title?.takeIf(CharSequence::isNotBlank)
                 ?: context.getString(R.string.lyrics_unavailable)
         }
         val currentWindow = window
-        if (currentWindow == null) showWindow(text)
-        else if (!TextUtils.equals(currentWindow.text, text)) currentWindow.text = text
+        if (currentWindow == null) {
+            showWindow(text)
+        } else {
+            if (!TextUtils.equals(currentWindow.text, text)) {
+                currentWindow.text = text
+            }
+            applyBackgroundVisibility(currentWindow, text.isNotBlank())
+        }
+    }
+
+    private fun applyBackgroundVisibility(view: TextView, hasText: Boolean) {
+        if (!hasText || !settings.desktopLyricsBackground) {
+            if (view.background != null) view.background = null
+            return
+        }
+        if (view.background == null) {
+            val density = view.resources.displayMetrics.density
+            view.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14f * density
+                setColor(SUBTITLE_PILL_BG_ARGB)
+            }
+        }
     }
 
     private fun showWindow(line: CharSequence) {
@@ -224,15 +282,16 @@ internal class DesktopLyrics(
             text = line
             typeface = Typeface.DEFAULT
             gravity = Gravity.CENTER
-            maxLines = 2
-            minimumHeight = dp(48)
+            maxLines = 3
+            minimumHeight = dp(44)
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(24), dp(8), dp(24), dp(8))
+            setLineSpacing(dp(2).toFloat(), 1.05f)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
             setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
             contentDescription = windowContext.getString(R.string.lyrics_desktop_edit)
         }
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            (width - dp(32)).coerceAtLeast(dp(220)),
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -428,6 +487,7 @@ internal class DesktopLyrics(
         val opacity = Color.alpha(argb) / 255f
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, (previewSizeSp ?: settings.desktopLyricsTextSizeSp).toFloat())
         view.setTextColor(argb or 0xff000000.toInt())
+        applyBackgroundVisibility(view, view.text.isNotBlank())
         view.alpha = if (isLocked) 1f else opacity
         view.isClickable = !isLocked
         view.importantForAccessibility = if (isLocked) View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -485,5 +545,7 @@ internal class DesktopLyrics(
 
     private companion object {
         const val TAG = "DesktopLyrics"
+        const val SUBTITLE_LINGER_MS = 350L
+        const val SUBTITLE_PILL_BG_ARGB = 0xAA16161A.toInt()
     }
 }

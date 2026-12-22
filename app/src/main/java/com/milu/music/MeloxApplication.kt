@@ -2,6 +2,9 @@ package com.milu.music
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import com.milu.music.asmr.AsmrApiClient
+import com.milu.music.asmr.AsmrStore
+import com.milu.music.cloud.AudioDiskCache
 import com.milu.music.data.playback.ListeningStatisticsStore
 import com.milu.music.data.repository.PlaylistRepository
 import com.milu.music.data.repository.LyricsRepository
@@ -33,6 +36,15 @@ class MeloxApplication : Application() {
     internal val playlistRepository by lazy { PlaylistRepository(this) }
     internal val lyricsRepository by lazy { LyricsRepository(this) }
     internal val settingsRepository by lazy { SettingsRepository(this) }
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    internal val audioDiskCache by lazy { AudioDiskCache(this) }
+    internal val asmrStore by lazy { AsmrStore(this) }
+    internal val asmrApi by lazy {
+        AsmrApiClient(
+            baseUrlProvider = { asmrStore.mirrorUrl.value },
+            tokenProvider = { asmrStore.account.value?.token },
+        )
+    }
 
     internal lateinit var fairMemoryManager: FairMemoryManager
         private set

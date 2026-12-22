@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.milu.music.MeloxApplication
+import com.milu.music.asmr.asmrTrackRef
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.data.lyrics.LatestCloudSongGuard
 import com.milu.music.data.lyrics.LyricsParser
@@ -108,6 +109,16 @@ class LyricsRepository(context: Context) {
     }
 
     private suspend fun readDocument(request: LyricsRequest): LyricsDocument? {
+        if (request.contentUri.asmrTrackRef() != null) {
+            val app = applicationContext as? MeloxApplication ?: return null
+            val subtitleUrl = app.asmrStore.resolveSubtitleUrl(request.contentUri) ?: return null
+            val raw = app.asmrApi.fetchSubtitleText(subtitleUrl) ?: return null
+            return LyricsParser.parse(
+                raw = raw,
+                source = LyricsSource.EXTERNAL,
+                durationMs = request.durationMs,
+            )
+        }
         val cloudSongId = request.contentUri.cloudSongId()
         if (cloudSongId != null) {
             val provider = cloudLyricsProvider ?: return null

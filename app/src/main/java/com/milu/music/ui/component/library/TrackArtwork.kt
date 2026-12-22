@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.milu.music.MeloxApplication
+import com.milu.music.asmr.asmrTrackRef
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.data.library.PlaceholderArtworkPalette
 import com.milu.music.data.library.probeMp4FileType
@@ -153,6 +154,40 @@ internal fun CloudPlaylistArtwork(
         val cached = remember(key) { ArtworkCache.get(key) }
         val result = cached ?: rememberArtworkLoad(key) {
             ArtworkCache.getOrLoadSuspend(context, key) { loadCloudArtworkFromUrl(safeUrl, size) }
+        }?.value
+        val bitmap = (result as? ArtworkResult.Loaded)?.bitmap
+        if (bitmap != null) {
+            Image(
+                bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().squircleClip(cornerRadius),
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AsmrWorkArtwork(
+    workId: Long,
+    coverUrl: String?,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp,
+) {
+    val safeUrl = remember(coverUrl) {
+        coverUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+    }
+    if (safeUrl == null) return
+    BoxWithConstraints(modifier) {
+        val context = LocalContext.current.applicationContext
+        val size = normalizeArtworkTargetSize(with(LocalDensity.current) { maxWidth.roundToPx() })
+        val key = remember(workId, safeUrl, size) {
+            createArtworkCacheKey("asmr:$workId|$safeUrl", 0L, 0L, size)
+        }
+        val cached = remember(key) { ArtworkCache.get(key) }
+        val result = cached ?: rememberArtworkLoad(key) {
+            ArtworkCache.getOrLoadSuspend(context, key) { loadAsmrArtworkFromUrl(safeUrl, size) }
         }?.value
         val bitmap = (result as? ArtworkResult.Loaded)?.bitmap
         if (bitmap != null) {
@@ -622,6 +657,7 @@ private fun rememberArtworkBitmapForTargetSize(
         createArtworkCacheKey(contentUri, dateModifiedEpochSeconds, fileSizeBytes, targetSizePx)
     }
     val cloudTrackId = contentUri.cloudSongId()
+    val isAsmr = contentUri.asmrTrackRef() != null
     val memoryResult = remember(cacheKey) { ArtworkCache.get(cacheKey) }
     val result = memoryResult ?: rememberArtworkLoad(cacheKey) {
         if (cloudTrackId != null) {
@@ -632,6 +668,15 @@ private fun rememberArtworkBitmapForTargetSize(
                 foreground = foreground,
             ) {
                 loadCloudArtworkThumbnail(context, cloudTrackId, targetSizePx)
+            }
+        } else if (isAsmr) {
+            ArtworkCache.getOrLoadSuspend(
+                context = context,
+                key = cacheKey,
+                sourceUri = contentUri,
+                foreground = foreground,
+            ) {
+                loadAsmrArtworkThumbnail(context, contentUri, targetSizePx)
             }
         } else {
             ArtworkCache.getOrLoad(context, cacheKey, sourceUri = contentUri, foreground = foreground) {
@@ -685,6 +730,7 @@ internal suspend fun loadArtworkBitmap(
     )
     val appContext = context.applicationContext
     val cloudTrackId = contentUri.cloudSongId()
+    val isAsmr = contentUri.asmrTrackRef() != null
     val result = if (cloudTrackId != null) {
         ArtworkCache.getOrLoadSuspend(
             appContext,
@@ -694,6 +740,16 @@ internal suspend fun loadArtworkBitmap(
             prefetch = prefetch,
         ) {
             loadCloudArtworkThumbnail(appContext, cloudTrackId, normalizedTargetSizePx)
+        }
+    } else if (isAsmr) {
+        ArtworkCache.getOrLoadSuspend(
+            appContext,
+            cacheKey,
+            sourceUri = contentUri,
+            foreground = foreground,
+            prefetch = prefetch,
+        ) {
+            loadAsmrArtworkThumbnail(appContext, contentUri, normalizedTargetSizePx)
         }
     } else {
         ArtworkCache.getOrLoad(
@@ -785,6 +841,7 @@ internal suspend fun loadFullPlayerArtworkBitmap(
     )
     val appContext = context.applicationContext
     val cloudTrackId = contentUri.cloudSongId()
+    val isAsmr = contentUri.asmrTrackRef() != null
     val result = if (cloudTrackId != null) {
         ArtworkCache.getOrLoadSuspend(
             context = appContext,
@@ -793,6 +850,15 @@ internal suspend fun loadFullPlayerArtworkBitmap(
             foreground = true,
         ) {
             loadCloudArtworkThumbnail(appContext, cloudTrackId, normalizedTargetSizePx)
+        }
+    } else if (isAsmr) {
+        ArtworkCache.getOrLoadSuspend(
+            context = appContext,
+            key = cacheKey,
+            useDiskCache = false,
+            foreground = true,
+        ) {
+            loadAsmrArtworkThumbnail(appContext, contentUri, normalizedTargetSizePx)
         }
     } else {
         ArtworkCache.getOrLoad(
@@ -918,6 +984,85 @@ private fun loadArtworkThumbnail(
     } catch (_: OutOfMemoryError) {
         ArtworkExtractionResult.Failed
     }
+}
+
+private fun loadAsmrArtworkThumbnail(
+    context: Context,
+    contentUri: String,
+    targetSizePx: Int,
+): ArtworkExtractionResult {
+    val app = context.applicationContext as? MeloxApplication ?: return ArtworkExtractionResult.Failed
+    val coverUrl = app.asmrStore.resolveCoverUrl(contentUri) ?: return ArtworkExtractionResult.Missing
+    return loadAsmrArtworkFromUrl(coverUrl, targetSizePx)
+}
+
+private fun loadAsmrArtworkFromUrl(
+    rawUrl: String,
+    targetSizePx: Int,
+): ArtworkExtractionResult {
+    val trimmed = rawUrl.trim()
+    if (!trimmed.startsWith("https://", ignoreCase = true) && !trimmed.startsWith("http://", ignoreCase = true)) {
+        return ArtworkExtractionResult.Missing
+    }
+    return try {
+        val bytes = downloadRemoteArtwork(trimmed) ?: return ArtworkExtractionResult.Missing
+        val bitmap = decodeCloudArtwork(bytes, targetSizePx)
+            ?: return ArtworkExtractionResult.Failed
+        ArtworkExtractionResult.Loaded(bitmap)
+    } catch (_: Exception) {
+        ArtworkExtractionResult.Failed
+    } catch (_: OutOfMemoryError) {
+        ArtworkExtractionResult.Failed
+    }
+}
+
+private fun downloadRemoteArtwork(rawUrl: String): ByteArray? {
+    var current = runCatching { URI(rawUrl) }.getOrNull() ?: return null
+    repeat(MAX_CLOUD_ARTWORK_REDIRECTS + 1) { hop ->
+        val connection = (current.toURL().openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = CLOUD_ARTWORK_CONNECT_TIMEOUT_MS
+            readTimeout = CLOUD_ARTWORK_READ_TIMEOUT_MS
+            requestMethod = "GET"
+            setRequestProperty("Accept", "image/*")
+            setRequestProperty("Referer", "https://asmr.one/")
+        }
+        try {
+            val code = connection.responseCode
+            if (code in CLOUD_ARTWORK_REDIRECT_CODES) {
+                if (hop >= MAX_CLOUD_ARTWORK_REDIRECTS) throw IOException("Too many artwork redirects")
+                val location = connection.getHeaderField("Location")
+                    ?: throw IOException("Missing artwork redirect location")
+                val next = runCatching { current.resolve(location) }.getOrNull()
+                    ?: throw IOException("Invalid artwork redirect")
+                if (!next.scheme.equals("https", true) && !next.scheme.equals("http", true)) {
+                    throw IOException("Disallowed artwork redirect")
+                }
+                current = next
+                return@repeat
+            }
+            if (code !in 200..299) throw IOException("Unable to fetch artwork")
+            val contentLength = connection.contentLengthLong
+            if (contentLength > MAX_CLOUD_ARTWORK_BYTES) throw IOException("Artwork too large")
+            return connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_CLOUD_ARTWORK_BYTES) throw IOException("Artwork too large")
+                    output.write(buffer, 0, read)
+                }
+                if (total == 0L) throw IOException("Empty artwork")
+                output.toByteArray()
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+    return null
 }
 
 private suspend fun loadCloudArtworkThumbnail(

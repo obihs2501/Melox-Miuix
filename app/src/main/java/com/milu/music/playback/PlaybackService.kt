@@ -32,6 +32,8 @@ import androidx.media3.session.SessionResult
 import com.milu.music.MainActivity
 import com.milu.music.MeloxApplication
 import com.milu.music.R
+import com.milu.music.asmr.asmrTrackRef
+import com.milu.music.asmr.isPlayableRemoteTrack
 import com.milu.music.cloud.CloudDataSourceFactory
 import com.milu.music.cloud.CloudFailureCounter
 import com.milu.music.cloud.CloudPlaybackFailure
@@ -89,6 +91,8 @@ internal const val ACTION_START_SLEEP_TIMER = "com.milu.music.action.START_SLEEP
 internal const val ACTION_CANCEL_SLEEP_TIMER = "com.milu.music.action.CANCEL_SLEEP_TIMER"
 internal const val ACTION_SET_TIMER_EXTENSION = "com.milu.music.action.SET_TIMER_EXTENSION"
 internal const val ACTION_ACKNOWLEDGE_TIMER_INTERRUPTION = "com.milu.music.action.ACKNOWLEDGE_TIMER_INTERRUPTION"
+internal const val ACTION_SWITCH_SPACE = "com.milu.music.action.SWITCH_SPACE"
+internal const val EXTRA_ASMR_SPACE = "asmr_space"
 internal const val EXTRA_SLEEP_TIMER_STATE = "sleep_timer_state"
 internal const val EXTRA_TIMER_SECONDS = "timer_seconds"
 internal const val EXTRA_TIMER_EXTENSION = "timer_extension"
@@ -145,8 +149,13 @@ class PlaybackService : MediaSessionService() {
         return PlaybackReplayGain(serviceScope) { uri -> reader.readTags(uri)?.replayGainDb }
             .apply { enabled = replayGainEnabled }
     }
+    private lateinit var cloudSnapshotStore: PlaybackSnapshotStore
+    private lateinit var cloudMiniSnapshotStore: MiniPlaybackSnapshotStore
+    private lateinit var asmrSnapshotStore: PlaybackSnapshotStore
+    private lateinit var asmrMiniSnapshotStore: MiniPlaybackSnapshotStore
     private lateinit var snapshotStore: PlaybackSnapshotStore
     private lateinit var miniSnapshotStore: MiniPlaybackSnapshotStore
+    private var inAsmrSpace = false
     @Volatile private var equalizerGains = List(10) { 0f }
     private lateinit var settingsRepository: SettingsRepository
     private var snapshotDebounceJob: Job? = null
@@ -389,6 +398,7 @@ class PlaybackService : MediaSessionService() {
                         }
                         if (controller.packageName == packageName) {
                             add(SessionCommand(ACTION_REFRESH_PLAYBACK_LYRICS, Bundle.EMPTY))
+                            add(SessionCommand(ACTION_SWITCH_SPACE, Bundle.EMPTY))
                         }
                     }.build(),
                 )
@@ -513,6 +523,12 @@ class PlaybackService : MediaSessionService() {
                 timerCommandResult()
             }
 
+            ACTION_SWITCH_SPACE -> {
+                val targetAsmr = args.getBoolean(EXTRA_ASMR_SPACE, false)
+                switchPlaybackSpace(targetAsmr)
+                Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
             else -> Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
         }
     }
@@ -523,11 +539,26 @@ class PlaybackService : MediaSessionService() {
             .build()
             .apply { setSmallIcon(R.drawable.ic_notification_melox) }
         setMediaNotificationProvider(notificationProvider)
-        snapshotStore = PlaybackSnapshotStore(this)
-        miniSnapshotStore = MiniPlaybackSnapshotStore(this)
+        cloudSnapshotStore = PlaybackSnapshotStore(this)
+        cloudMiniSnapshotStore = MiniPlaybackSnapshotStore(this)
+        asmrSnapshotStore = PlaybackSnapshotStore(this, filePrefix = "asmr_")
+        asmrMiniSnapshotStore = MiniPlaybackSnapshotStore(this, filePrefix = "asmr_")
         settingsRepository = (application as MeloxApplication).settingsRepository
         val (startupSettings, startupHiddenTrackUris) = runBlocking(Dispatchers.IO) {
             settingsRepository.loadSettings() to settingsRepository.loadPlaybackHiddenTrackUris()
+        }
+        inAsmrSpace = startupSettings.asmrSpaceEnabled
+        snapshotStore = if (inAsmrSpace) asmrSnapshotStore else cloudSnapshotStore
+        miniSnapshotStore = if (inAsmrSpace) asmrMiniSnapshotStore else cloudMiniSnapshotStore
+        val diskCache = (application as MeloxApplication).audioDiskCache
+        serviceScope.launch(Dispatchers.IO) {
+            diskCache.updateLimitMb(startupSettings.audioCacheLimitMb)
+        }
+        serviceScope.launch {
+            settingsRepository.settings.map { it.audioCacheLimitMb }.distinctUntilChanged()
+                .collect { limitMb ->
+                    withContext(Dispatchers.IO) { diskCache.updateLimitMb(limitMb) }
+                }
         }
         replayGainEnabled = startupSettings.replayGainEnabled
         equalizerGains = startupSettings.equalizerGains
@@ -759,7 +790,7 @@ class PlaybackService : MediaSessionService() {
     private suspend fun visibleMediaItems(mediaItems: List<MediaItem>): List<MediaItem> {
         if (mediaItems.any { item ->
                 val uri = item.localConfiguration?.uri?.toString()
-                uri?.cloudSongId() == null || uri != item.toPlaybackQueueItem().contentUri
+                uri?.isPlayableRemoteTrack() != true || uri != item.toPlaybackQueueItem().contentUri
             }) throw UnsupportedOperationException()
         return mediaItems
     }
@@ -771,7 +802,10 @@ class PlaybackService : MediaSessionService() {
         if (owner !== activePlayer || isClosing) return
         val failure = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<CloudPlaybackFailure>().firstOrNull() ?: return
         val item = owner.currentMediaItem ?: return
-        if (item.toPlaybackQueueItem().contentUri.cloudSongId() != failure.id) return
+        val queueItem = item.toPlaybackQueueItem()
+        val matchesCloud = queueItem.contentUri.cloudSongId() == failure.id
+        val matchesAsmr = queueItem.contentUri.asmrTrackRef()?.workId == failure.id
+        if (!matchesCloud && !matchesAsmr) return
         val requested = owner.playWhenReady
         val index = owner.currentMediaItemIndex
         // Media3 enters IDLE after onPlayerError. Never skip for a stale error or a paused restore.
@@ -1389,12 +1423,88 @@ class PlaybackService : MediaSessionService() {
         refreshMediaButtonPreferences(targetMode)
     }
 
+    private fun switchPlaybackSpace(targetAsmr: Boolean) {
+        if (inAsmrSpace == targetAsmr) return
+        val player = activePlayer ?: return
+        trackTransitions.reset()
+        val currentItem = player.currentMediaItem?.toPlaybackQueueItem()
+        if (currentItem != null && currentItem.contentUri.asmrTrackRef() != null) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            val dur = player.duration.takeIf { it > 0L } ?: currentItem.durationMs
+            (application as MeloxApplication).asmrStore.recordResumePosition(
+                contentUri = currentItem.contentUri,
+                title = currentItem.title,
+                positionMs = pos,
+                durationMs = dur,
+            )
+        }
+        playbackVolumeFade?.setEnabled(false)
+        player.pause()
+        playbackAudioFocus.onUserPause()
+        updateListening(player, playing = false)
+        // Persist the outgoing space's snapshot before swapping stores.
+        val outgoingSnapshot = player.toSnapshot()
+        val outgoingStore = snapshotStore
+        val outgoingMiniStore = miniSnapshotStore
+        inAsmrSpace = targetAsmr
+        snapshotStore = if (targetAsmr) asmrSnapshotStore else cloudSnapshotStore
+        miniSnapshotStore = if (targetAsmr) asmrMiniSnapshotStore else cloudMiniSnapshotStore
+        val incomingStore = snapshotStore
+        val incomingMiniStore = miniSnapshotStore
+        serviceScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { outgoingStore.save(outgoingSnapshot) }
+                runCatching { outgoingMiniStore.save(outgoingSnapshot) }
+            }
+            val restored = withContext(Dispatchers.IO) {
+                incomingStore.loadUnvalidated()?.let { incomingStore.validate(it) }
+                    ?: incomingMiniStore.load()
+            }
+            if (isClosing || inAsmrSpace != targetAsmr) return@launch
+            val active = activePlayer ?: return@launch
+            if (restored != null && restored.queue.isNotEmpty()) {
+                PlaybackModeMemory.set(restored.playbackMode)
+                active.setMediaItems(
+                    restored.queue.map(PlaybackQueueItem::toMediaItem),
+                    restored.currentIndex.coerceIn(0, restored.queue.lastIndex),
+                    restored.positionMs.coerceAtLeast(0L),
+                )
+                active.shuffleModeEnabled = false
+                active.repeatMode = restored.playbackMode.toPlayerRepeatMode()
+                active.prepare()
+                active.pause()
+            } else {
+                active.clearMediaItems()
+                active.pause()
+            }
+            playbackVolumeFade?.setEnabled(pauseFadeEnabled)
+            desktopLyrics.updatePlayer(active)
+            updateLockscreenLyrics()
+            scheduleArtworkUpdate(active)
+            refreshMediaButtonPreferences(active.currentPlaybackMode())
+        }
+    }
+
     private fun updateListening(player: Player, playing: Boolean = player.isPlaying, newPlay: Boolean = false) {
         val item = player.currentMediaItem
             ?.takeUnless { player.playbackState == Player.STATE_ENDED }
             ?.toPlaybackQueueItem()
             ?.takeIf { it.contentUri.isNotEmpty() }
             ?.let { if (it.durationMs <= 0L && player.duration > 0L) it.copy(durationMs = player.duration) else it }
+        if (item != null && item.contentUri.asmrTrackRef() != null) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            if (pos >= 5_000L) {
+                (application as MeloxApplication).asmrStore.recordResumePosition(
+                    contentUri = item.contentUri,
+                    title = item.title,
+                    positionMs = pos,
+                    durationMs = item.durationMs,
+                )
+            }
+            // Keep ASMR space listening completely isolated from NetEase listening statistics.
+            listeningRecorder.update(null, false, SystemClock.elapsedRealtime(), System.currentTimeMillis(), false)
+            return
+        }
         val boundary = listeningStore.recordingBoundary
         if (listeningRecordingGeneration != boundary.generation) {
             listeningRecorder.restartAt(boundary.elapsedMs, boundary.wallMs)

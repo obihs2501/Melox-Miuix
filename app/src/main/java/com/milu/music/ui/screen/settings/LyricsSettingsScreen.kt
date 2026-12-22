@@ -68,6 +68,8 @@ internal fun LyricsSettingsScreen(
     onShowArtworkLyricsChange: (Boolean) -> Unit,
     onShowDesktopLyricsChange: (Boolean) -> Unit,
     onDesktopLyricsLockedChange: (Boolean) -> Unit,
+    onDesktopLyricsBackgroundChange: (Boolean) -> Unit,
+    onDesktopLyricsShowTranslationChange: (Boolean) -> Unit,
     onShowMusicTagEditorChange: (Boolean) -> Unit,
     onShowLyricoEditorChange: (Boolean) -> Unit,
     onShowLunaBeatEditorChange: (Boolean) -> Unit,
@@ -147,11 +149,25 @@ internal fun LyricsSettingsScreen(
                     },
                 )
                 AnimatedVisibility(settings.showDesktopLyrics && canDrawOverlays) {
-                    SwitchPreference(
-                        title = stringResource(R.string.lyrics_desktop_lock),
-                        checked = settings.desktopLyricsLocked,
-                        onCheckedChange = onDesktopLyricsLockedChange,
-                    )
+                    androidx.compose.foundation.layout.Column {
+                        SwitchPreference(
+                            title = stringResource(R.string.lyrics_desktop_lock),
+                            checked = settings.desktopLyricsLocked,
+                            onCheckedChange = onDesktopLyricsLockedChange,
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.lyrics_desktop_background),
+                            summary = stringResource(R.string.lyrics_desktop_background_summary),
+                            checked = settings.desktopLyricsBackground,
+                            onCheckedChange = onDesktopLyricsBackgroundChange,
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.lyrics_desktop_translation),
+                            summary = stringResource(R.string.lyrics_desktop_translation_summary),
+                            checked = settings.desktopLyricsShowTranslation,
+                            onCheckedChange = onDesktopLyricsShowTranslationChange,
+                        )
+                    }
                 }
             }
         }

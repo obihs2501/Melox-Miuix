@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import com.milu.music.asmr.isPlayableRemoteTrack
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.ui.component.library.loadArtworkBitmap
 import com.milu.music.data.library.coverPicturePriority
@@ -65,7 +66,7 @@ internal fun needsPlaybackArtwork(
 ): Boolean = placeholderDark?.let { it != currentDark } ?: !hasCoverArtwork
 
 internal suspend fun Context.loadPlaybackArtworkData(contentUri: String): ByteArray? {
-    if (contentUri.cloudSongId() != null) {
+    if (contentUri.isPlayableRemoteTrack()) {
         val cached = loadArtworkBitmap(this, contentUri, 0, 0, LOCK_SCREEN_ARTWORK_SIZE_PX, foreground = true)
         // The JPEG encoder recycles its input. Leave the shared artwork cache intact.
         return cached?.copy(Bitmap.Config.ARGB_8888, false)?.toArtworkData()

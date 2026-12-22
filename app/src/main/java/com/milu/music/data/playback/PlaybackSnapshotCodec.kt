@@ -1,5 +1,6 @@
 package com.milu.music.data.playback
 
+import com.milu.music.asmr.isPlayableRemoteTrack
 import com.milu.music.cloud.cloudSongId
 
 import android.content.Context
@@ -183,12 +184,15 @@ internal object PlaybackSnapshotCodec {
 }
 
 /** Owns atomic snapshot I/O and rejects items that can no longer be opened. */
-internal class PlaybackSnapshotStore(context: Context) {
+internal class PlaybackSnapshotStore(
+    context: Context,
+    filePrefix: String = "",
+) {
     private val applicationContext = context.applicationContext
-    private val atomicFile = AtomicFile(File(applicationContext.noBackupFilesDir, FILE_NAME))
+    private val atomicFile = AtomicFile(File(applicationContext.noBackupFilesDir, "${filePrefix}$FILE_NAME"))
 
     private val positionFile = AtomicFile(
-        File(applicationContext.noBackupFilesDir, "playback_position_checkpoint.bin"),
+        File(applicationContext.noBackupFilesDir, "${filePrefix}playback_position_checkpoint.bin"),
     )
     private var savedRecord: PlaybackSnapshotRecord? = null
 
@@ -205,7 +209,7 @@ internal class PlaybackSnapshotStore(context: Context) {
         val checkpoint = runCatching {
             positionFile.openRead().use(PlaybackPositionCheckpointCodec::read)
         }.getOrNull()
-        return (checkpoint?.applyTo(record) ?: record.snapshot).retainReadableItems { it.contentUri.cloudSongId() != null }
+        return (checkpoint?.applyTo(record) ?: record.snapshot).retainReadableItems { it.contentUri.isPlayableRemoteTrack() }
     }
 
     fun validate(snapshot: PlaybackSnapshot): PlaybackSnapshot? =
@@ -251,7 +255,7 @@ internal class PlaybackSnapshotStore(context: Context) {
         }
     }
 
-    private fun canOpen(item: PlaybackQueueItem): Boolean = item.contentUri.cloudSongId() != null
+    private fun canOpen(item: PlaybackQueueItem): Boolean = item.contentUri.isPlayableRemoteTrack()
 
     private companion object {
         const val FILE_NAME = "playback_snapshot.bin"
@@ -259,13 +263,16 @@ internal class PlaybackSnapshotStore(context: Context) {
 }
 
 /** Stores a bounded queue window for immediate startup playback and queue UI. */
-internal class MiniPlaybackSnapshotStore(context: Context) {
+internal class MiniPlaybackSnapshotStore(
+    context: Context,
+    filePrefix: String = "",
+) {
     private val atomicFile = AtomicFile(
-        File(context.applicationContext.noBackupFilesDir, FILE_NAME),
+        File(context.applicationContext.noBackupFilesDir, "${filePrefix}$FILE_NAME"),
     )
 
     fun load(): PlaybackSnapshot? = runCatching {
-        atomicFile.openRead().use(PlaybackSnapshotCodec::read)?.retainReadableItems { it.contentUri.cloudSongId() != null }
+        atomicFile.openRead().use(PlaybackSnapshotCodec::read)?.retainReadableItems { it.contentUri.isPlayableRemoteTrack() }
     }.getOrElse {
         atomicFile.delete()
         null

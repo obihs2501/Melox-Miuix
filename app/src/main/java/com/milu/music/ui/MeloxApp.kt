@@ -152,7 +152,16 @@ import com.milu.music.ui.screen.library.LibraryOverviewScreen
 import com.milu.music.ui.screen.library.LikedSongsHeader
 import com.milu.music.ui.screen.library.rememberCloudLikedSongsState
 import com.milu.music.ui.screen.library.rememberCloudRecentSongsState
+import com.milu.music.asmr.AsmrWork
 import com.milu.music.ui.navigation.secondaryPageEnterMotion
+import com.milu.music.ui.screen.asmr.AsmrDiscoverCategory
+import com.milu.music.ui.screen.asmr.AsmrDiscoverScreen
+import com.milu.music.ui.screen.asmr.AsmrDiscoverTabBar
+import com.milu.music.ui.screen.asmr.AsmrHomeScreen
+import com.milu.music.ui.screen.asmr.AsmrLibraryScreen
+import com.milu.music.ui.screen.asmr.AsmrSearchResultsScreen
+import com.milu.music.ui.screen.asmr.AsmrWorkDetailScreen
+import com.milu.music.ui.screen.asmr.rememberAsmrDiscoverState
 import com.milu.music.ui.screen.discover.DiscoverCategory
 import com.milu.music.ui.screen.discover.DiscoverCategoryTabBar
 import com.milu.music.ui.screen.discover.DiscoverScreen
@@ -313,16 +322,25 @@ fun MeloxApp(
     val cloudLikedSongs = rememberCloudLikedSongsState()
     val cloudRecentSongs = rememberCloudRecentSongsState()
     val discoverPlaylists = rememberDiscoverPlaylistsState()
+    val asmrSpace = settings.asmrSpaceEnabled
+    val asmrDiscoverState = rememberAsmrDiscoverState { settings.asmrSubtitleOnly }
+    var selectedAsmrWork by remember { mutableStateOf<AsmrWork?>(null) }
     val cloudMusic = remember(context) {
         (context.applicationContext as MeloxApplication).cloud.music
     }
     val cloudAccountKey = rememberCloudHomeAccountKey()
-    LaunchedEffect(playerPagerState.selectedPage, cloudAccountKey) {
-        when (playerPagerState.selectedPage) {
-            SONGS_TAB_INDEX -> discoverPlaylists.ensureLoaded()
-            LIBRARY_TAB_INDEX -> {
-                cloudLikedSongs.ensureLoaded()
-                cloudRecentSongs.ensureLoaded()
+    LaunchedEffect(playerPagerState.selectedPage, cloudAccountKey, asmrSpace) {
+        if (asmrSpace) {
+            if (playerPagerState.selectedPage == SONGS_TAB_INDEX) {
+                asmrDiscoverState.ensureLoaded()
+            }
+        } else {
+            when (playerPagerState.selectedPage) {
+                SONGS_TAB_INDEX -> discoverPlaylists.ensureLoaded()
+                LIBRARY_TAB_INDEX -> {
+                    cloudLikedSongs.ensureLoaded()
+                    cloudRecentSongs.ensureLoaded()
+                }
             }
         }
     }
@@ -640,6 +658,19 @@ fun MeloxApp(
             onDispose {}
         }
         val rootScope = rememberCoroutineScope()
+        val asmrDiscoverPagerState = rememberPagerState(
+            initialPage = AsmrDiscoverCategory.entries.indexOf(asmrDiscoverState.category).coerceAtLeast(0),
+            pageCount = { AsmrDiscoverCategory.entries.size },
+        )
+        val openAsmrWork: (AsmrWork) -> Unit = { work ->
+            selectedAsmrWork = work
+            currentRoute = AppRoute.ASMR_WORK_DETAIL
+        }
+        val jumpToAsmrDiscoverCategory: (AsmrDiscoverCategory) -> Unit = { category ->
+            asmrDiscoverState.select(category, debounce = false)
+            rootScope.launch { asmrDiscoverPagerState.springAnimateToPage(category.ordinal) }
+            playerPagerState.animateToPage(SONGS_TAB_INDEX)
+        }
         val homeListState = rememberLazyListState()
         val homeSearchListState = rememberLazyListState()
         val songsListState = rememberLazyListState()
@@ -885,7 +916,7 @@ fun MeloxApp(
                                 focused = librarySearchFocused,
                                 backEnabled = pagerState.currentPage == LIBRARY_TAB_INDEX,
                                 queryState = librarySearchQuery,
-                                label = stringResource(R.string.search_hint),
+                                label = stringResource(if (asmrSpace) R.string.asmr_search_hint else R.string.search_hint),
                                 onFocusedChange = { librarySearchFocused = it },
                                 onVisibleChange = { visible ->
                                     librarySearchVisible = visible
@@ -896,7 +927,41 @@ fun MeloxApp(
                     },
                 ) { padding, scroll ->
                     val librarySearchDraft = LocalGlassSearchQuery.current
-                    if (root && librarySearchDraft != null) {
+                    if (root && asmrSpace) {
+                        if (librarySearchDraft != null) {
+                            AsmrSearchResultsScreen(
+                                query = librarySearchDraft,
+                                subtitleOnly = settings.asmrSubtitleOnly,
+                                listState = librarySearchListState,
+                                scrollBehavior = scroll,
+                                onWorkClick = openAsmrWork,
+                                contentPadding = padding,
+                            )
+                        } else {
+                            val app = context.applicationContext as MeloxApplication
+                            AsmrLibraryScreen(
+                                listState = list,
+                                scrollBehavior = scroll,
+                                onWorkClick = openAsmrWork,
+                                onResumeTrackClick = { entry ->
+                                    val rec = app.asmrStore.trackRecord(entry.contentUri)
+                                    if (rec != null) {
+                                        viewModel.playTracks(
+                                            listOf(rec.toMusicTrack()),
+                                            0,
+                                            entry.positionMs.takeIf { it > 0L } ?: androidx.media3.common.C.TIME_UNSET,
+                                        )
+                                    } else if (entry.workId > 0L) {
+                                        rootScope.launch {
+                                            val work = app.asmrApi.fetchWorkInfo(entry.workId)
+                                            if (work != null) openAsmrWork(work)
+                                        }
+                                    }
+                                },
+                                contentPadding = padding,
+                            )
+                        }
+                    } else if (root && librarySearchDraft != null) {
                         CloudSearchResultsScreen(
                             query = librarySearchDraft,
                             onQueryChange = { librarySearchQuery.setTextAndPlaceCursorAtEnd(it) },
@@ -976,17 +1041,21 @@ fun MeloxApp(
                         scrollBehavior = homeScrollBehavior,
                         useSmallTopAppBar = useSmallTopAppBar,
                         actions = {
-                            HomeAccountChip(
-                                nickname = rememberCloudHomeAccountNickname(),
-                                onClick = { currentRoute = AppRoute.CLOUD },
-                            )
+                            if (!asmrSpace) {
+                                HomeAccountChip(
+                                    nickname = rememberCloudHomeAccountNickname(),
+                                    onClick = { currentRoute = AppRoute.CLOUD },
+                                )
+                            }
                             IconButton(onClick = {
                                 homeSearchVisible = true
                                 homeSearchFocused = true
                             }) {
                                 Icon(
                                     imageVector = MiuixIcons.Symbol.Search.toImageVector(),
-                                    contentDescription = stringResource(R.string.cloud_search_home_hint),
+                                    contentDescription = stringResource(
+                                        if (asmrSpace) R.string.asmr_search_hint else R.string.cloud_search_home_hint,
+                                    ),
                                     modifier = Modifier.topBarIconSize(),
                                 )
                             }
@@ -997,7 +1066,9 @@ fun MeloxApp(
                                 focused = homeSearchFocused,
                                 backEnabled = pagerState.currentPage == HOME_TAB_INDEX,
                                 queryState = homeSearchQuery,
-                                label = stringResource(R.string.cloud_search_home_hint),
+                                label = stringResource(
+                                    if (asmrSpace) R.string.asmr_search_hint else R.string.cloud_search_home_hint,
+                                ),
                                 onFocusedChange = { homeSearchFocused = it },
                                 onVisibleChange = { visible ->
                                     homeSearchVisible = visible
@@ -1009,7 +1080,27 @@ fun MeloxApp(
                         },
                     ) { contentPadding, scrollBehavior ->
                         val homeSearchDraft = LocalGlassSearchQuery.current
-                        if (homeSearchDraft != null) {
+                        if (asmrSpace) {
+                            if (homeSearchDraft != null) {
+                                AsmrSearchResultsScreen(
+                                    query = homeSearchDraft,
+                                    subtitleOnly = settings.asmrSubtitleOnly,
+                                    listState = homeSearchListState,
+                                    scrollBehavior = scrollBehavior,
+                                    onWorkClick = openAsmrWork,
+                                    contentPadding = contentPadding,
+                                )
+                            } else {
+                                AsmrHomeScreen(
+                                    listState = homeListState,
+                                    scrollBehavior = scrollBehavior,
+                                    subtitleOnlyDefault = settings.asmrSubtitleOnly,
+                                    onWorkClick = openAsmrWork,
+                                    onSelectDiscoverCategory = jumpToAsmrDiscoverCategory,
+                                    contentPadding = contentPadding,
+                                )
+                            }
+                        } else if (homeSearchDraft != null) {
                             CloudSearchResultsScreen(
                                 query = homeSearchDraft,
                                 onQueryChange = { homeSearchQuery.setTextAndPlaceCursorAtEnd(it) },
@@ -1127,7 +1218,7 @@ fun MeloxApp(
                                     focused = songSearchFocused,
                                     backEnabled = pagerState.currentPage == SONGS_TAB_INDEX,
                                     queryState = songSearchQuery,
-                                    label = stringResource(R.string.search_hint),
+                                    label = stringResource(if (asmrSpace) R.string.asmr_search_hint else R.string.search_hint),
                                     onFocusedChange = { songSearchFocused = it },
                                     onVisibleChange = { visible ->
                                         songSearchVisible = visible
@@ -1137,20 +1228,52 @@ fun MeloxApp(
                                     },
                                 )
                                 if (LocalGlassSearchQuery.current == null) {
-                                    DiscoverCategoryTabBar(
-                                        selectedIndex = discoverPagerState.targetPage,
-                                        onSelect = { index ->
-                                            DiscoverCategory.entries.getOrNull(index)?.let {
-                                                discoverPlaylists.select(it, debounce = false)
-                                            }
-                                            rootScope.launch { discoverPagerState.springAnimateToPage(index) }
-                                        },
-                                    )
+                                    if (asmrSpace) {
+                                        AsmrDiscoverTabBar(
+                                            selectedIndex = asmrDiscoverPagerState.targetPage,
+                                            onSelect = { index ->
+                                                AsmrDiscoverCategory.entries.getOrNull(index)?.let {
+                                                    asmrDiscoverState.select(it, debounce = false)
+                                                }
+                                                rootScope.launch { asmrDiscoverPagerState.springAnimateToPage(index) }
+                                            },
+                                        )
+                                    } else {
+                                        DiscoverCategoryTabBar(
+                                            selectedIndex = discoverPagerState.targetPage,
+                                            onSelect = { index ->
+                                                DiscoverCategory.entries.getOrNull(index)?.let {
+                                                    discoverPlaylists.select(it, debounce = false)
+                                                }
+                                                rootScope.launch { discoverPagerState.springAnimateToPage(index) }
+                                            },
+                                        )
+                                    }
                                 }
                             },
                         ) { contentPadding, scrollBehavior ->
                             val discoverSearchDraft = LocalGlassSearchQuery.current
-                            if (discoverSearchDraft != null) {
+                            if (asmrSpace) {
+                                if (discoverSearchDraft != null) {
+                                    AsmrSearchResultsScreen(
+                                        query = discoverSearchDraft,
+                                        subtitleOnly = settings.asmrSubtitleOnly,
+                                        listState = songsSearchListState,
+                                        scrollBehavior = scrollBehavior,
+                                        onWorkClick = openAsmrWork,
+                                        contentPadding = contentPadding,
+                                    )
+                                } else {
+                                    AsmrDiscoverScreen(
+                                        state = asmrDiscoverState,
+                                        pagerState = asmrDiscoverPagerState,
+                                        listState = songsListState,
+                                        scrollBehavior = scrollBehavior,
+                                        onWorkClick = openAsmrWork,
+                                        contentPadding = contentPadding,
+                                    )
+                                }
+                            } else if (discoverSearchDraft != null) {
                                 CloudSearchResultsScreen(
                                     query = discoverSearchDraft,
                                     onQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
@@ -1205,6 +1328,15 @@ fun MeloxApp(
                             },
                             scrollBehavior = scrollBehavior,
                             contentPadding = contentPadding,
+                            asmrSpaceEnabled = asmrSpace,
+                            onAsmrSpaceEnabledChange = { enabled ->
+                                homeSearchVisible = false
+                                songSearchVisible = false
+                                librarySearchVisible = false
+                                viewModel.setAsmrSpaceEnabled(enabled)
+                            },
+                            asmrSubtitleOnly = settings.asmrSubtitleOnly,
+                            onAsmrSubtitleOnlyChange = viewModel::setAsmrSubtitleOnly,
                         )
                     }
 
@@ -1221,6 +1353,7 @@ fun MeloxApp(
             AppRoute.CLOUD_ALBUM_DETAIL -> selectedCloudAlbumId.takeIf { it > 0L }?.toString()
             AppRoute.CLOUD_ARTIST_DETAIL -> selectedCloudArtistId.takeIf { it > 0L }?.toString()
             AppRoute.CLOUD_HOME_LIST -> "${cloudHomeListKind.name}:$cloudHomeListTagId"
+            AppRoute.ASMR_WORK_DETAIL -> selectedAsmrWork?.id?.toString()
             else -> null
         }
         val baseNavBackStack = remember(
@@ -1746,6 +1879,10 @@ fun MeloxApp(
                                                                 viewModel::setShowDesktopLyrics,
                                                             onDesktopLyricsLockedChange =
                                                                 viewModel::setDesktopLyricsLocked,
+                                                            onDesktopLyricsBackgroundChange =
+                                                                viewModel::setDesktopLyricsBackground,
+                                                            onDesktopLyricsShowTranslationChange =
+                                                                viewModel::setDesktopLyricsShowTranslation,
                                                             onShowMusicTagEditorChange =
                                                                 viewModel::setShowMusicTagEditor,
                                                             onShowLyricoEditorChange =
@@ -1865,6 +2002,8 @@ fun MeloxApp(
                                                             viewModel::setShowNotificationPlaybackModeButton,
                                                         onShowNotificationCloseButtonChange =
                                                             viewModel::setShowNotificationCloseButton,
+                                                        onAudioCacheLimitMbChange =
+                                                            viewModel::setAudioCacheLimitMb,
                                                     )
 
                                                     AppRoute.LX_SOURCES -> {
@@ -1957,6 +2096,31 @@ fun MeloxApp(
                                                             miniPlayerTop = miniPlayerTop,
                                                             playerContentBounds = playerContentBounds,
                                                         )
+                                                    }
+
+                                                    AppRoute.ASMR_WORK_DETAIL -> {
+                                                        val work = selectedAsmrWork
+                                                        if (work != null) {
+                                                            AsmrWorkDetailScreen(
+                                                                work = work,
+                                                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                                                bottomContentPadding = routeBottomPadding,
+                                                                onBack = navigateBack,
+                                                                onPlayTracks = { tracks, index, startPos ->
+                                                                    viewModel.playTracks(tracks, index, startPos)
+                                                                },
+                                                                onSubtitleChanged = { uri ->
+                                                                    viewModel.refreshPlaybackLyrics(uri)
+                                                                },
+                                                                onTagClick = { tagQuery ->
+                                                                    navigateBack()
+                                                                    songSearchQuery.setTextAndPlaceCursorAtEnd(tagQuery)
+                                                                    songSearchVisible = true
+                                                                    songSearchFocused = false
+                                                                    playerPagerState.animateToPage(SONGS_TAB_INDEX)
+                                                                },
+                                                            )
+                                                        }
                                                     }
 
                                                     AppRoute.PLAYLIST_DETAIL -> {

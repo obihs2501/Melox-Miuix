@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Audio disk cache -->
+    <string name="audio_cache_section">音频缓存</string>
+    <string name="audio_cache_limit_title">本地缓存上限</string>
+    <string name="audio_cache_limit_summary">边播边缓存已听歌曲，超出上限自动清理最久未播放内容</string>
+    <string name="audio_cache_limit_off">关闭</string>
+    <string name="audio_cache_clear_title">清理音频缓存</string>
+    <string name="audio_cache_used_summary">当前已使用 %1$s</string>
+    <string name="audio_cache_clear_summary">将清除已缓存的 %1$s 音频文件，不会影响歌单与收藏。</string>
+    <string name="audio_cache_cleared">已清理音频缓存</string>
+
+    <!-- Desktop lyrics / floating subtitles enhancements -->
+    <string name="lyrics_desktop_background">悬浮字幕底框</string>
+    <string name="lyrics_desktop_background_summary">显示半透明圆角底框，在浅色应用与视频上更易阅读</string>
+    <string name="lyrics_desktop_translation">悬浮显示译文</string>
+    <string name="lyrics_desktop_translation_summary">同时显示双语歌词或字幕翻译</string>
+
+    <!-- ASMR.one independent space -->
+    <string name="asmr_space_section">独立空间</string>
+    <string name="asmr_space_title">ASMR.one 空间</string>
+    <string name="asmr_space_summary">开启后切换为 ASMR.one 音声空间，播放队列与记录独立隔离</string>
+    <string name="asmr_space_active_summary">当前处于 ASMR.one 空间，关闭即可切回网易云音乐</string>
+    <string name="asmr_mirror_title">线路镜像</string>
+    <string name="asmr_mirror_custom">自定义地址…</string>
+    <string name="asmr_mirror_dialog_title">自定义镜像地址</string>
+    <string name="asmr_mirror_dialog_hint">https://api.asmr-200.com</string>
+    <string name="asmr_mirror_invalid">请输入以 http:// 或 https:// 开头的地址</string>
+    <string name="asmr_subtitle_only_title">默认仅看带字幕</string>
+    <string name="asmr_subtitle_only_summary">浏览与发现列表优先筛选包含字幕的作品</string>
+    <string name="asmr_account_title">ASMR.one 账号</string>
+    <string name="asmr_account_guest">未登录（游客模式可用）</string>
+    <string name="asmr_account_signed_in">已登录：%1$s</string>
+    <string name="asmr_account_login_title">登录 ASMR.one</string>
+    <string name="asmr_account_username">用户名</string>
+    <string name="asmr_account_password">密码</string>
+    <string name="asmr_account_logout">退出登录</string>
+    <string name="asmr_account_login_success">已登录 %1$s</string>
+
+    <!-- ASMR 4-tab UI strings -->
+    <string name="asmr_home_hero_subtitled">带字幕精选</string>
+    <string name="asmr_home_hero_subtitled_summary">附带 VTT/LRC 字幕 · 可悬浮阅读</string>
+    <string name="asmr_home_hero_random">随机漫游</string>
+    <string name="asmr_home_hero_random_summary">换一批随机音声作品</string>
+    <string name="asmr_home_quick_latest">最新发售</string>
+    <string name="asmr_home_quick_popular">热门销量</string>
+    <string name="asmr_home_quick_rated">高分好评</string>
+    <string name="asmr_home_quick_subtitle">带字幕</string>
+    <string name="asmr_home_quick_refresh">换一批</string>
+    <string name="asmr_home_section_subtitled">带字幕新作</string>
+    <string name="asmr_home_section_popular">热门畅销</string>
+    <string name="asmr_home_section_rated">高分好评</string>
+    <string name="asmr_search_hint">搜索关键词、RJ 号、CV 或标签</string>
+    <string name="asmr_load_failed">加载失败，请检查网络或切换镜像线路</string>
+    <string name="asmr_empty">暂无作品</string>
+    <string name="asmr_load_more">加载更多</string>
+    <string name="asmr_subtitle_badge">字幕</string>
+
+    <!-- ASMR Discover categories -->
+    <string name="asmr_cat_subtitled">带字幕</string>
+    <string name="asmr_cat_latest">最新发售</string>
+    <string name="asmr_cat_popular">热门销量</string>
+    <string name="asmr_cat_rated">高分好评</string>
+    <string name="asmr_cat_sleep">助眠向</string>
+    <string name="asmr_cat_ear">耳搔</string>
+    <string name="asmr_cat_heal">治愈</string>
+    <string name="asmr_cat_whisper">耳语</string>
+    <string name="asmr_cat_binaural">双声道</string>
+
+    <!-- ASMR Library -->
+    <string name="asmr_library_favorites">我的收藏</string>
+    <string name="asmr_library_recent">最近浏览</string>
+    <string name="asmr_library_resume">断点续播</string>
+    <string name="asmr_library_favorites_empty">还没有收藏的作品</string>
+    <string name="asmr_library_recent_empty">暂无最近浏览记录</string>
+    <string name="asmr_library_resume_empty">暂无断点续播记录</string>
+
+    <!-- ASMR Work detail -->
+    <string name="asmr_detail_tracks_title">音轨目录</string>
+    <string name="asmr_detail_subtitles_title">可用字幕（点击绑定到当前播放）</string>
+    <string name="asmr_detail_favorite_add">收藏作品</string>
+    <string name="asmr_detail_favorite_remove">已收藏</string>
+    <string name="asmr_detail_play_all">顺序播放</string>
+    <string name="asmr_detail_folder_up">返回上一级</string>
+    <string name="asmr_detail_no_tracks">该作品暂无可播放音轨</string>
+    <string name="asmr_detail_subtitle_bound">已切换字幕：%1$s</string>
+    <string name="asmr_detail_subtitle_matched">已匹配字幕</string>
+</resources>

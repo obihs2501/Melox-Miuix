@@ -81,11 +81,116 @@ internal object LyricsParser {
         val looksLikeTtml = preferredFormat == LyricsFormat.TTML ||
             bounded.startsWith("<?xml", ignoreCase = true) ||
             Regex("""(?is)<(?:\w+:)?tt(?:\s|>)""").containsMatchIn(bounded)
-        return if (looksLikeTtml) {
-            parseTtml(bounded, source, durationMs) ?: parseLrc(bounded, source, durationMs)
-        } else {
-            parseLrc(bounded, source, durationMs) ?: parseTtml(bounded, source, durationMs)
+        val looksLikeSubtitle = bounded.startsWith("WEBVTT", ignoreCase = true) ||
+            SUBTITLE_CUE_ARROW.containsMatchIn(bounded)
+        return when {
+            looksLikeTtml -> parseTtml(bounded, source, durationMs)
+                ?: parseSubtitle(bounded, source, durationMs)
+                ?: parseLrc(bounded, source, durationMs)
+            looksLikeSubtitle -> parseSubtitle(bounded, source, durationMs)
+                ?: parseLrc(bounded, source, durationMs)
+                ?: parseTtml(bounded, source, durationMs)
+            else -> parseLrc(bounded, source, durationMs)
+                ?: parseSubtitle(bounded, source, durationMs)
+                ?: parseTtml(bounded, source, durationMs)
         }
+    }
+
+    /**
+     * Parses WebVTT (`.vtt`) and SubRip (`.srt`) timed subtitles into a standard [LyricsDocument].
+     * Preserves explicit cue end timestamps so silent intervals clear cleanly on desktop overlays,
+     * and treats 2-line bilingual cues as primary text + translation when appropriate.
+     */
+    private fun parseSubtitle(
+        raw: String,
+        source: LyricsSource,
+        durationMs: Long,
+    ): LyricsDocument? {
+        val normalized = raw.replace("\r\n", "\n").replace('\r', '\n')
+        val blocks = normalized.split(Regex("""\n{2,}"""))
+        val rawLines = ArrayList<RawLine>()
+        for (block in blocks) {
+            if (rawLines.size >= MAX_LYRIC_LINES) break
+            val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.isEmpty()) continue
+            val first = lines.first()
+            if (first.startsWith("WEBVTT", ignoreCase = true) ||
+                first.startsWith("NOTE", ignoreCase = true) ||
+                first.startsWith("STYLE", ignoreCase = true) ||
+                first.startsWith("REGION", ignoreCase = true)
+            ) {
+                continue
+            }
+            val cueIndex = lines.indexOfFirst { SUBTITLE_CUE_LINE.containsMatchIn(it) }
+            if (cueIndex < 0) continue
+            val cueMatch = SUBTITLE_CUE_LINE.find(lines[cueIndex]) ?: continue
+            val startMs = parseSubtitleTimestampMs(cueMatch.groupValues[1]) ?: continue
+            val endMs = parseSubtitleTimestampMs(cueMatch.groupValues[2])
+                ?.takeIf { it > startMs }
+                ?: (startMs + DEFAULT_LINE_DURATION_MS)
+            val payloadLines = lines.drop(cueIndex + 1)
+                .map { cleanSubtitleText(it) }
+                .filter { it.isNotEmpty() }
+            if (payloadLines.isEmpty()) continue
+            val primaryText: String
+            val translationText: String?
+            if (payloadLines.size == 2 && shouldSplitBilingualSubtitle(payloadLines[0], payloadLines[1])) {
+                primaryText = payloadLines[0]
+                translationText = payloadLines[1]
+            } else {
+                primaryText = payloadLines.joinToString("\n")
+                translationText = null
+            }
+            rawLines.add(
+                RawLine(
+                    agent = DEFAULT_AGENT,
+                    startTimeMs = startMs,
+                    explicitEndTimeMs = endMs,
+                    text = primaryText,
+                    words = emptyList(),
+                    translation = translationText,
+                    translations = translationText?.let { listOf(LyricAuxiliaryText(text = it)) }.orEmpty(),
+                ),
+            )
+        }
+        return buildDocument(rawLines, LyricsFormat.LRC, source, durationMs)
+    }
+
+    private fun parseSubtitleTimestampMs(raw: String): Long? {
+        val parts = raw.trim().replace(',', '.').split(':')
+        if (parts.size !in 2..3) return null
+        val hours = if (parts.size == 3) parts[0].toLongOrNull() ?: return null else 0L
+        val minutes = parts[parts.size - 2].toLongOrNull() ?: return null
+        val secParts = parts.last().split('.', limit = 2)
+        val seconds = secParts[0].toLongOrNull() ?: return null
+        val millis = if (secParts.size == 2) {
+            val digits = secParts[1].filter(Char::isDigit).take(3)
+            if (digits.isEmpty()) 0L else digits.padEnd(3, '0').toLong()
+        } else 0L
+        if (hours < 0L || minutes !in 0L..59L || seconds !in 0L..59L) return null
+        return ((hours * 3600L + minutes * 60L + seconds) * 1000L) + millis
+    }
+
+    private fun cleanSubtitleText(line: String): String {
+        val noAss = SUBTITLE_ASS_TAG.replace(line, "")
+        val noHtml = SUBTITLE_HTML_TAG.replace(noAss, "")
+        return noHtml
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .trim()
+    }
+
+    private fun shouldSplitBilingualSubtitle(first: String, second: String): Boolean {
+        val firstHasKana = first.any { it in '\u3040'..'\u30FF' }
+        val secondHasKana = second.any { it in '\u3040'..'\u30FF' }
+        val firstHasHan = first.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+        val secondHasHan = second.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+        return (firstHasKana && !secondHasKana && secondHasHan) ||
+            (!firstHasKana && firstHasHan && secondHasKana)
     }
 
     private fun parseLrc(
@@ -890,6 +995,12 @@ internal object LyricsParser {
 
     private val ttmlNumber = Regex("""\d+(?:\.\d+)?""")
     private val ttmlOffset = Regex("""^(\d+(?:\.\d+)?)(ms|s|m|h|f|t)$""")
+    private val SUBTITLE_CUE_ARROW = Regex("""\d{1,2}:\d{2}(?:[.,]\d{1,3})?\s*-->\s*\d{1,2}:\d{2}""")
+    private val SUBTITLE_CUE_LINE = Regex(
+        """((?:\d{1,2}:)?\d{2}:\d{2}(?:[.,]\d{1,3})?)\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}(?:[.,]\d{1,3})?)""",
+    )
+    private val SUBTITLE_HTML_TAG = Regex("""</?[a-zA-Z][^>]*>""")
+    private val SUBTITLE_ASS_TAG = Regex("""\{\\[^}]*\}""")
     private val AUXILIARY_ROLES = setOf("x-translation", "x-roman", "x-bg")
     private const val JAPANESE_ROMAN_LETTERS = "abcdefghijklmnopqrstuvwxyzāīūēōâîûêô"
     private val LATIN_LITERAL_TOKEN = Regex("""[A-Za-z][A-Za-z0-9]*(?:[.'-][A-Za-z0-9]+)*""")

@@ -1,5 +1,6 @@
 package com.milu.music.ui.viewmodel
 
+import com.milu.music.asmr.isPlayableRemoteTrack
 import com.milu.music.cloud.cloudSongId
 
 import android.app.Application
@@ -367,6 +368,31 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setDesktopLyricsLocked(locked) }
     }
 
+    fun setDesktopLyricsBackground(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setDesktopLyricsBackground(enabled) }
+    }
+
+    fun setDesktopLyricsShowTranslation(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setDesktopLyricsShowTranslation(enabled) }
+    }
+
+    fun setAudioCacheLimitMb(limitMb: Int) {
+        viewModelScope.launch { settingsRepository.setAudioCacheLimitMb(limitMb) }
+    }
+
+    fun setAsmrSpaceEnabled(enabled: Boolean) {
+        playbackController.switchSpace(enabled)
+        viewModelScope.launch { settingsRepository.setAsmrSpaceEnabled(enabled) }
+    }
+
+    fun setAsmrSubtitleOnly(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAsmrSubtitleOnly(enabled) }
+    }
+
+    fun refreshPlaybackLyrics(contentUri: String) {
+        playbackController.refreshPlaybackLyrics(contentUri)
+    }
+
     fun setShowLyricsTranslation(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setShowLyricsTranslation(enabled)
@@ -669,18 +695,23 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun playableCloudTracks(tracks: List<MusicTrack>): List<MusicTrack> =
-        tracks.filter { it.contentUri.cloudSongId() != null }
+        tracks.filter { it.contentUri.isPlayableRemoteTrack() }
 
     fun playTracks(
         tracks: List<MusicTrack>,
         startIndex: Int,
+        startPositionMs: Long = androidx.media3.common.C.TIME_UNSET,
     ) {
         val visible = playableCloudTracks(tracks)
         if (visible.isEmpty()) return
         val retainedUris = visible.mapTo(HashSet(), MusicTrack::contentUri)
         val sourceIndices = tracks.indices.filter { tracks[it].contentUri in retainedUris }
         val nextSourceIndex = sourceIndices.firstOrNull { it >= startIndex } ?: sourceIndices.first()
-        playbackController.playQueue(visible, sourceIndices.indexOf(nextSourceIndex))
+        playbackController.playQueue(
+            tracks = visible,
+            startIndex = sourceIndices.indexOf(nextSourceIndex),
+            startPositionMs = startPositionMs,
+        )
     }
 
     fun shuffleTracks(tracks: List<MusicTrack>) {

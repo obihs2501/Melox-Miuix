@@ -2,17 +2,19 @@ package com.milu.music.cloud
 
 import android.content.Context
 import android.net.Uri
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.CacheKeyFactory
 import com.milu.cloud.api.AudioQuality
 import com.milu.cloud.api.CloudAudioError
 import com.milu.cloud.api.CloudAudioResult
 import com.milu.music.MeloxApplication
-import androidx.media3.common.C
+import com.milu.music.asmr.asmrTrackRef
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.IOException
@@ -37,7 +39,10 @@ internal class CloudLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
         else super.getRetryDelayMsFor(loadErrorInfo)
 }
 
-/** Only this loader sees expiring URLs. Media3 and its listeners receive the stable URI. */
+/**
+ * Unified ExoPlayer DataSource factory for NetEase (`melox://song/{id}`) and ASMR.one
+ * (`asmr://track/{workId}/{hash}`), backed by Media3's LRU [AudioDiskCache].
+ */
 @UnstableApi
 internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
     private val app = context.applicationContext as MeloxApplication
@@ -46,9 +51,6 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
         .setConnectTimeoutMs(12_000)
         .setReadTimeoutMs(20_000)
     private val preferences = CloudPlaybackPreferences(app)
-    // Seeking re-opens the progressive stream at a new byte offset, and the player prefetches
-    // the next queue item ahead of time. Reusing the resolved URL avoids running the
-    // official/LX resolver (and its probe) again on every seek or track change.
     private val streams = ConcurrentHashMap<Long, CachedStream>()
     private val prefetchJobs = ConcurrentHashMap<Long, Job>()
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -127,19 +129,92 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
         return resolved as CloudAudioResult.Stream
     }
 
-    override fun createDataSource(): DataSource = object : DataSource {
+    private val cacheKeyFactory = CacheKeyFactory { spec ->
+        val raw = spec.uri.toString()
+        raw.cloudSongId()?.let { id ->
+            return@CacheKeyFactory "wy:$id:${preferences.quality.name}"
+        }
+        raw.asmrTrackRef()?.let { ref ->
+            return@CacheKeyFactory ref.cacheKey
+        }
+        spec.key ?: raw
+    }
+
+    override fun createDataSource(): DataSource {
+        val upstream = createUpstreamDataSource()
+        return object : DataSource {
+            private var delegate: DataSource = upstream
+            private var original: Uri? = null
+
+            override fun addTransferListener(transferListener: TransferListener) {
+                // Do not expose signed request URIs to external transfer listeners.
+            }
+
+            override fun open(dataSpec: DataSpec): Long {
+                original = dataSpec.uri
+                delegate = if (app.audioDiskCache.isEnabled) {
+                    app.audioDiskCache.buildDataSource(upstream, cacheKeyFactory)
+                } else {
+                    upstream
+                }
+                return delegate.open(dataSpec)
+            }
+
+            override fun getUri(): Uri? = original
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                delegate.read(buffer, offset, length)
+
+            override fun close() {
+                try {
+                    delegate.close()
+                } finally {
+                    original = null
+                }
+            }
+        }
+    }
+
+    private fun createUpstreamDataSource(): DataSource = object : DataSource {
         private val network = http.createDataSource()
         private var original: Uri? = null
-        private var songId: Long? = null
+        private var activeId: Long? = null
 
         override fun addTransferListener(transferListener: TransferListener) {
             // Do not expose signed request URIs to external transfer listeners.
         }
 
         override fun open(dataSpec: DataSpec): Long {
-            val id = dataSpec.uri.toString().cloudSongId() ?: throw IOException("Unsupported media source")
+            val rawUri = dataSpec.uri.toString()
             original = dataSpec.uri
-            songId = id
+            val asmrRef = rawUri.asmrTrackRef()
+            if (asmrRef != null) {
+                activeId = asmrRef.workId
+                val streamUrl = app.asmrStore.resolveStreamUrl(rawUri)
+                    ?: throw CloudPlaybackFailure(asmrRef.workId, CloudAudioError.NoMatch)
+                val headers = buildMap {
+                    put("User-Agent", ASMR_USER_AGENT)
+                    put("Referer", "https://asmr.one/")
+                    app.asmrStore.account.value?.token?.takeIf { it.isNotBlank() }?.let { token ->
+                        put("Authorization", "Bearer $token")
+                    }
+                }
+                return try {
+                    network.open(dataSpec.withUri(Uri.parse(streamUrl)).withRequestHeaders(headers))
+                } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                    val reason = when (e.responseCode) {
+                        401 -> CloudAudioError.LoginExpired
+                        403, 404 -> CloudAudioError.NoMatch
+                        else -> CloudAudioError.NetworkError
+                    }
+                    throw CloudPlaybackFailure(asmrRef.workId, reason)
+                } catch (_: Exception) {
+                    throw CloudPlaybackFailure(asmrRef.workId, CloudAudioError.NetworkError)
+                }
+            }
+
+            val id = rawUri.cloudSongId() ?: throw IOException("Unsupported media source")
+            activeId = id
             val quality = preferences.quality
             val autoSwitch = preferences.autoSwitch
             val revision = app.cloud.auth.state.value.revision
@@ -172,7 +247,6 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
                     return network.open(dataSpec.withUri(Uri.parse(stream.url)).withRequestHeaders(stream.headers))
                 } catch (e: HttpDataSource.InvalidResponseCodeException) {
                     if (!retried && fromCache && e.responseCode in setOf(401, 403, 404)) {
-                        // Signed URLs can expire while a track is paused. Resolve once more.
                         streams.remove(id)
                         fromCache = false
                         retried = true
@@ -187,25 +261,39 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
                         else -> CloudAudioError.NetworkError
                     }
                     throw CloudPlaybackFailure(id, reason)
-                } catch (_: Exception) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
+                } catch (_: Exception) {
+                    throw CloudPlaybackFailure(id, CloudAudioError.NetworkError)
+                }
             }
         }
 
         override fun getUri(): Uri? = original
+
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            val id = songId ?: throw IOException("Stream is closed")
-            return try { network.read(buffer, offset, length) }
-            catch (_: IOException) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
+            val id = activeId ?: throw IOException("Stream is closed")
+            return try {
+                network.read(buffer, offset, length)
+            } catch (_: IOException) {
+                throw CloudPlaybackFailure(id, CloudAudioError.NetworkError)
+            }
         }
+
         override fun close() {
-            val id = songId ?: return
-            try { network.close() }
-            catch (_: IOException) { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
-            finally { songId = null; original = null }
+            val id = activeId ?: return
+            try {
+                network.close()
+            } catch (_: IOException) {
+                throw CloudPlaybackFailure(id, CloudAudioError.NetworkError)
+            } finally {
+                activeId = null
+                original = null
+            }
         }
     }
 
     private companion object {
         const val STREAM_CACHE_MS = 30 * 60 * 1000L
+        const val ASMR_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     }
 }

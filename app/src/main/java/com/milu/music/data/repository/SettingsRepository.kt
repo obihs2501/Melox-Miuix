@@ -185,9 +185,16 @@ class SettingsRepository(context: Context) {
             showArtworkLyrics = preferences[Keys.ShowArtworkLyrics] ?: false,
             showDesktopLyrics = preferences[Keys.ShowDesktopLyrics] ?: false,
             desktopLyricsLocked = preferences[Keys.DesktopLyricsLocked] ?: false,
+            desktopLyricsBackground = preferences[Keys.DesktopLyricsBackground] ?: true,
+            desktopLyricsShowTranslation = preferences[Keys.DesktopLyricsShowTranslation] ?: true,
             desktopLyricsTextArgb = preferences[Keys.DesktopLyricsTextArgb] ?: -1,
             desktopLyricsTextSizeSp = (preferences[Keys.DesktopLyricsTextSizeSp] ?: 18).coerceIn(12, 24),
             desktopLyricsTopOffsetDp = preferences[Keys.DesktopLyricsTopOffsetDp],
+            audioCacheLimitMb = com.milu.music.cloud.normalizeAudioCacheLimitMb(
+                preferences[Keys.AudioCacheLimitMb] ?: com.milu.music.cloud.DEFAULT_AUDIO_CACHE_LIMIT_MB,
+            ),
+            asmrSpaceEnabled = preferences[Keys.AsmrSpaceEnabled] ?: false,
+            asmrSubtitleOnly = preferences[Keys.AsmrSubtitleOnly] ?: false,
             showMusicTagEditor = preferences[Keys.ShowMusicTagEditor] ?: true,
             showLyricoEditor = preferences[Keys.ShowLyricoEditor] ?: true,
             showLunaBeatEditor = preferences[Keys.ShowLunaBeatEditor] ?: true,
@@ -488,6 +495,27 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[Keys.DesktopLyricsLocked] = locked }
     }
 
+    suspend fun setDesktopLyricsBackground(enabled: Boolean) {
+        dataStore.edit { it[Keys.DesktopLyricsBackground] = enabled }
+    }
+
+    suspend fun setDesktopLyricsShowTranslation(enabled: Boolean) {
+        dataStore.edit { it[Keys.DesktopLyricsShowTranslation] = enabled }
+    }
+
+    suspend fun setAudioCacheLimitMb(limitMb: Int) {
+        val normalized = com.milu.music.cloud.normalizeAudioCacheLimitMb(limitMb)
+        dataStore.edit { it[Keys.AudioCacheLimitMb] = normalized }
+    }
+
+    suspend fun setAsmrSpaceEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AsmrSpaceEnabled] = enabled }
+    }
+
+    suspend fun setAsmrSubtitleOnly(enabled: Boolean) {
+        dataStore.edit { it[Keys.AsmrSubtitleOnly] = enabled }
+    }
+
     suspend fun setDesktopLyricsTextColor(argb: Int) {
         dataStore.edit { it[Keys.DesktopLyricsTextArgb] = argb }
     }
@@ -674,9 +702,14 @@ class SettingsRepository(context: Context) {
         val ShowArtworkLyrics = booleanPreferencesKey("show_artwork_lyrics")
         val ShowDesktopLyrics = booleanPreferencesKey("show_desktop_lyrics")
         val DesktopLyricsLocked = booleanPreferencesKey("desktop_lyrics_locked")
+        val DesktopLyricsBackground = booleanPreferencesKey("desktop_lyrics_background")
+        val DesktopLyricsShowTranslation = booleanPreferencesKey("desktop_lyrics_show_translation")
         val DesktopLyricsTextArgb = intPreferencesKey("desktop_lyrics_text_argb")
         val DesktopLyricsTextSizeSp = intPreferencesKey("desktop_lyrics_text_size_sp")
         val DesktopLyricsTopOffsetDp = intPreferencesKey("desktop_lyrics_top_offset_dp")
+        val AudioCacheLimitMb = intPreferencesKey("audio_cache_limit_mb")
+        val AsmrSpaceEnabled = booleanPreferencesKey("asmr_space_enabled")
+        val AsmrSubtitleOnly = booleanPreferencesKey("asmr_subtitle_only")
         val ShowMusicTagEditor = booleanPreferencesKey("show_music_tag_editor")
         val ShowLyricoEditor = booleanPreferencesKey("show_lyrico_editor")
         val ShowLunaBeatEditor = booleanPreferencesKey("show_luna_beat_editor")

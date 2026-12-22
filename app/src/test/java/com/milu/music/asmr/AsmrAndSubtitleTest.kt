@@ -1,0 +1,89 @@
+package com.milu.music.asmr
+
+import com.milu.music.cloud.formatCacheBytes
+import com.milu.music.cloud.normalizeAudioCacheLimitMb
+import com.milu.music.data.lyrics.LyricsParser
+import com.milu.music.model.LyricsSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AsmrAndSubtitleTest {
+    @Test
+    fun asmrUriRoundTripsWithSlashesInHash() {
+        val uri = asmrTrackUri(1234567L, "1234567/98765")
+        val ref = uri.asmrTrackRef()
+        assertNotNull(ref)
+        assertEquals(1234567L, ref!!.workId)
+        assertEquals("1234567/98765", ref.hash)
+        assertTrue(uri.isPlayableRemoteTrack())
+        assertTrue(ref.stableTrackId < 0L)
+        assertNull("melox://song/123".asmrTrackRef())
+    }
+
+    @Test
+    fun matchesSubtitlesByStemAndFolderPriority() {
+        val audios = listOf(
+            AsmrTrackNode.Audio("01_耳かき.wav", "h1", "https://example.test/1", 600L, "WAV"),
+            AsmrTrackNode.Audio("02_添い寝.mp3", "h2", "https://example.test/2", 900L, "MP3"),
+        )
+        val subtitles = listOf(
+            AsmrSubtitleCandidate("01_耳かき.wav.vtt", "s1", "https://example.test/s1", "WAV"),
+            AsmrSubtitleCandidate("01_耳かき.srt", "s1b", "https://example.test/s1b", "SUB"),
+            AsmrSubtitleCandidate("02_添い寝_zh.lrc", "s2", "https://example.test/s2", "SUB"),
+        )
+        val matched = AsmrSubtitleMatcher.matchSubtitles(audios, subtitles)
+        assertEquals("s1", matched["h1"]?.hash)
+        assertEquals("s2", matched["h2"]?.hash)
+    }
+
+    @Test
+    fun parsesWebVttAndBilingualSrtSubtitles() {
+        val vtt = """
+            WEBVTT
+
+            00:00:01.200 --> 00:00:04.500
+            おかえりなさい
+            欢迎回来
+
+            00:00:06.000 --> 00:00:09.000
+            <i>ゆっくり休んでね</i>
+        """.trimIndent()
+        val doc = LyricsParser.parse(vtt, LyricsSource.EXTERNAL, durationMs = 20_000L)
+        assertNotNull(doc)
+        assertEquals(2, doc!!.lines.size)
+        assertEquals(1_200L, doc.lines[0].startTimeMs)
+        assertEquals(4_500L, doc.lines[0].endTimeMs)
+        assertEquals("おかえりなさい", doc.lines[0].displayText)
+        assertEquals("欢迎回来", doc.lines[0].translation)
+        assertEquals("ゆっくり休んでね", doc.lines[1].displayText)
+        assertNull(doc.lines[1].translation)
+
+        val srt = """
+            1
+            00:01:02,500 --> 00:01:05,000
+            {\an8}第一句台词
+        """.trimIndent()
+        val srtDoc = LyricsParser.parse(srt, LyricsSource.EXTERNAL, durationMs = 120_000L)
+        assertNotNull(srtDoc)
+        assertEquals(1, srtDoc!!.lines.size)
+        assertEquals(62_500L, srtDoc.lines[0].startTimeMs)
+        assertEquals("第一句台词", srtDoc.lines[0].displayText)
+    }
+
+    @Test
+    fun normalizesAudioCacheLimitsAndFormatsBytes() {
+        assertEquals(0, normalizeAudioCacheLimitMb(0))
+        assertEquals(256, normalizeAudioCacheLimitMb(256))
+        assertEquals(512, normalizeAudioCacheLimitMb(512))
+        assertEquals(1024, normalizeAudioCacheLimitMb(1024))
+        assertEquals(2048, normalizeAudioCacheLimitMb(2048))
+        assertEquals(512, normalizeAudioCacheLimitMb(999))
+        assertEquals("0 B", formatCacheBytes(0L))
+        assertEquals("1.0 MB", formatCacheBytes(1024L * 1024L))
+        assertFalse("https://example.test/a.mp3".isPlayableRemoteTrack())
+    }
+}
