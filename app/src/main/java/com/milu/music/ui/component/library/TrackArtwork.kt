@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.milu.music.MeloxApplication
+import com.milu.music.asmr.AsmrArtisticCover
 import com.milu.music.asmr.isAsmrSpaceTrack
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.data.library.PlaceholderArtworkPalette
@@ -992,8 +993,22 @@ private fun loadAsmrArtworkThumbnail(
     targetSizePx: Int,
 ): ArtworkExtractionResult {
     val app = context.applicationContext as? MeloxApplication ?: return ArtworkExtractionResult.Failed
-    val coverUrl = app.asmrStore.resolveCoverUrl(contentUri) ?: return ArtworkExtractionResult.Missing
-    return loadAsmrArtworkFromUrl(coverUrl, targetSizePx)
+    val coverUrl = app.asmrStore.resolveCoverUrl(contentUri)
+    if (coverUrl != null) {
+        val loaded = loadAsmrArtworkFromUrl(coverUrl, targetSizePx)
+        if (loaded is ArtworkExtractionResult.Loaded) return loaded
+    }
+    val (title, subtitle) = app.asmrStore.resolveDisplayMeta(contentUri)
+    val seed = "${title}|${subtitle}".ifBlank { contentUri }
+    val artistic = runCatching {
+        AsmrArtisticCover.render(
+            seedKey = seed,
+            title = title,
+            subtitle = subtitle,
+            targetSizePx = targetSizePx,
+        )
+    }.getOrNull() ?: return ArtworkExtractionResult.Missing
+    return ArtworkExtractionResult.Loaded(artistic)
 }
 
 private fun loadAsmrArtworkFromUrl(

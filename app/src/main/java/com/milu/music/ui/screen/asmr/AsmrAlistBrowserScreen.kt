@@ -1,7 +1,6 @@
 package com.milu.music.ui.screen.asmr
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,10 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,6 +42,7 @@ import com.milu.music.asmr.AsmrSubtitleMatcher
 import com.milu.music.asmr.AsmrTrackNode
 import com.milu.music.asmr.alistTrackUri
 import com.milu.music.asmr.formatAlistDate
+import com.milu.music.asmr.pickPreferredCoverImage
 import com.milu.music.asmr.sortAlistEntries
 import com.milu.music.cloud.formatCacheBytes
 import com.milu.music.model.MusicTrack
@@ -133,9 +131,6 @@ internal fun AsmrAlistDirectoryContent(
     }
 
     val canGoUp = normalizedPath != "/"
-    BackHandler(enabled = handleBackToParent && canGoUp) {
-        onPathChange(AlistApiClient.parentPathOf(normalizedPath))
-    }
 
     val dirs = remember(entries, sortOption) { sortAlistEntries(entries.filter { it.isDir }, sortOption) }
     val audios = remember(entries, sortOption) { sortAlistEntries(entries.filter { it.isAudio }, sortOption) }
@@ -144,11 +139,17 @@ internal fun AsmrAlistDirectoryContent(
     val matchedSubMap = remember(audios, subtitles, normalizedPath) {
         matchAlistSubtitles(normalizedPath, audios, subtitles)
     }
-    val folderCoverUrl = remember(entries) {
-        entries.firstOrNull { it.isImage }?.let { img ->
+    val folderCoverUrl = remember(entries, normalizedPath) {
+        val local = pickPreferredCoverImage(entries)?.let { img ->
             img.thumb.takeIf { it.startsWith("http", true) }
                 ?: app.alistApi.directDownloadUrl(img.path, img.sign)
-        }.orEmpty()
+        }
+        if (!local.isNullOrBlank()) {
+            app.asmrStore.rememberAlistDirCover(normalizedPath, local)
+            local
+        } else {
+            app.asmrStore.findInheritedAlistCover(normalizedPath).orEmpty()
+        }
     }
     val isCurrentFav = favDirs.any { it.path == normalizedPath }
 
@@ -530,12 +531,28 @@ internal fun AsmrAlistBrowserScreen(
     onPlayTracks: (List<MusicTrack>, Int, Long) -> Unit,
     onSubtitleChanged: (String) -> Unit,
     onOpenScript: (AsmrScriptDocumentRequest) -> Unit,
+    onLocalBackChanged: (Boolean, (() -> Unit)?) -> Unit = { _, _ -> },
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
-    var activePath by rememberSaveable(initialPath) { mutableStateOf(AlistApiClient.normalizePath(initialPath)) }
+    val rootPath = remember(initialPath) { AlistApiClient.normalizePath(initialPath) }
+    var activePath by rememberSaveable(initialPath) { mutableStateOf(rootPath) }
     val title = activePath.substringAfterLast('/').ifBlank { "ASMR.gay" }
     val backIcon = navigationBackIcon()
+    val canPopInsideBrowser = activePath != rootPath && activePath != "/"
+
+    LaunchedEffect(canPopInsideBrowser, activePath) {
+        if (canPopInsideBrowser) {
+            onLocalBackChanged(true) {
+                activePath = AlistApiClient.parentPathOf(activePath)
+            }
+        } else {
+            onLocalBackChanged(false, null)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { onLocalBackChanged(false, null) }
+    }
 
     PageScaffold(
         topBar = {
@@ -544,7 +561,15 @@ internal fun AsmrAlistBrowserScreen(
                     title = title,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        IconButton(
+                            onClick = {
+                                if (canPopInsideBrowser) {
+                                    activePath = AlistApiClient.parentPathOf(activePath)
+                                } else {
+                                    onBack()
+                                }
+                            },
+                        ) {
                             Icon(
                                 imageVector = backIcon,
                                 contentDescription = stringResource(R.string.back),
@@ -567,7 +592,7 @@ internal fun AsmrAlistBrowserScreen(
             onPlayTracks = onPlayTracks,
             onSubtitleChanged = onSubtitleChanged,
             onOpenScript = onOpenScript,
-            handleBackToParent = true,
+            handleBackToParent = false,
         )
     }
 }
@@ -620,14 +645,18 @@ private fun registerDirectoryTracks(
     folderPath: String,
     entries: List<AlistEntry>,
 ) {
+    val localCover = pickPreferredCoverImage(entries)?.let { img ->
+        img.thumb.takeIf { it.startsWith("http", true) }
+            ?: app.alistApi.directDownloadUrl(img.path, img.sign)
+    }.orEmpty()
+    if (localCover.isNotBlank()) {
+        app.asmrStore.rememberAlistDirCover(folderPath, localCover)
+    }
     val audios = entries.filter { it.isAudio }
     if (audios.isEmpty()) return
     val subs = entries.filter { it.isSubtitle }
     val matched = matchAlistSubtitles(folderPath, audios, subs)
-    val cover = entries.firstOrNull { it.isImage }?.let { img ->
-        img.thumb.takeIf { it.startsWith("http", true) }
-            ?: app.alistApi.directDownloadUrl(img.path, img.sign)
-    }.orEmpty()
+    val cover = localCover.ifBlank { app.asmrStore.findInheritedAlistCover(folderPath).orEmpty() }
     val records = buildAlistTrackRecords(app, folderPath, audios, matched, cover)
     app.asmrStore.registerAlistTracks(records)
 }

@@ -138,4 +138,20 @@ class AsmrAndSubtitleTest {
         assertEquals(0L, estimated.lines[0].startTimeMs)
         assertTrue(estimated.lines[2].endTimeMs <= 30_000L)
     }
+
+    @Test
+    fun extractsRjWorkIdsAndPreferredCovers() {
+        assertEquals(1029326L, extractRjWorkId("/asmr/中文音声/[RJ01029326]晚自习的危险诱惑/01.mp3"))
+        assertEquals(357657L, extractRjWorkId("rj357657 汉化合集"))
+        assertNull(extractRjWorkId("/asmr/中文音声/35夏天/1 宿舍.mp3"))
+
+        val cover = pickPreferredCoverImage(
+            listOf(
+                AlistEntry("01.mp3", "/a/01.mp3", isDir = false),
+                AlistEntry("preview.jpg", "/a/preview.jpg", isDir = false),
+                AlistEntry("cover_main.png", "/a/cover_main.png", isDir = false),
+            ),
+        )
+        assertEquals("cover_main.png", cover?.name)
+    }
 }

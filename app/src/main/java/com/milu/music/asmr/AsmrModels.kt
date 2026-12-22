@@ -172,6 +172,22 @@ internal data class AlistTrackRecord(
     )
 }
 
+internal fun extractRjWorkId(text: String): Long? {
+    val match = RJ_CODE_REGEX.find(text) ?: return null
+    val digits = match.groupValues.getOrNull(1)?.trimStart('0').orEmpty()
+    return digits.toLongOrNull()?.takeIf { it > 0L }
+}
+
+internal fun pickPreferredCoverImage(entries: List<AlistEntry>): AlistEntry? {
+    val images = entries.filter { it.isImage }
+    if (images.isEmpty()) return null
+    return images.firstOrNull { img ->
+        val lower = img.name.lowercase()
+        "cover" in lower || "main" in lower || "folder" in lower || "封面" in lower || "thumb" in lower
+    } ?: images.first()
+}
+
+private val RJ_CODE_REGEX = Regex("(?i)RJ(\\d{6,9})")
 private val ALIST_AUDIO_EXTS = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "alac")
 private val ALIST_IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "bmp")
 private val ALIST_SCRIPT_TEXT_EXTS = setOf("txt", "md")

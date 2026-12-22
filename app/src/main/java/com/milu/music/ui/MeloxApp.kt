@@ -338,6 +338,10 @@ fun MeloxApp(
     var selectedAlistDirPath by rememberSaveable { mutableStateOf("/asmr/中文音声") }
     var selectedScriptRequest by remember { mutableStateOf<AsmrScriptDocumentRequest?>(null) }
     var scriptParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
+    var asmrWorkDetailCanGoUp by remember { mutableStateOf(false) }
+    var asmrWorkDetailGoUp by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var asmrAlistBrowserCanGoUp by remember { mutableStateOf(false) }
+    var asmrAlistBrowserGoUp by remember { mutableStateOf<(() -> Unit)?>(null) }
     val cloudMusic = remember(context) {
         (context.applicationContext as MeloxApplication).cloud.music
     }
@@ -1822,6 +1826,40 @@ fun MeloxApp(
                                 CompositionLocalProvider(
                                     LocalAlphabetIndexBottomPadding provides indexBottomPadding,
                                 ) {
+                                val asmrDiscoverCanGoUp = currentRoute == AppRoute.ROOT &&
+                                    asmrSpace &&
+                                    pagerState.currentPage == SONGS_TAB_INDEX &&
+                                    asmrDiscoverSource == 1 &&
+                                    !songSearchVisible &&
+                                    AlistApiClient.normalizePath(alistDiscoverPath) != "/"
+                                val asmrHasLocalBack = when {
+                                    asmrDiscoverCanGoUp -> true
+                                    currentRoute == AppRoute.ASMR_WORK_DETAIL && asmrWorkDetailCanGoUp -> true
+                                    currentRoute == AppRoute.ASMR_ALIST_DIR && asmrAlistBrowserCanGoUp -> true
+                                    else -> false
+                                }
+                                val consumeAsmrLocalBack: () -> Unit = {
+                                    when {
+                                        asmrDiscoverCanGoUp -> {
+                                            alistDiscoverPath = AlistApiClient.parentPathOf(alistDiscoverPath)
+                                        }
+                                        currentRoute == AppRoute.ASMR_WORK_DETAIL && asmrWorkDetailCanGoUp -> {
+                                            asmrWorkDetailGoUp?.invoke()
+                                        }
+                                        currentRoute == AppRoute.ASMR_ALIST_DIR && asmrAlistBrowserCanGoUp -> {
+                                            asmrAlistBrowserGoUp?.invoke()
+                                        }
+                                    }
+                                }
+                                BackHandler(
+                                    enabled = !playerTransition.isMounted &&
+                                        !showQueue &&
+                                        !menuOwnsBack &&
+                                        !settings.predictiveBackEnabled &&
+                                        asmrHasLocalBack,
+                                ) {
+                                    consumeAsmrLocalBack()
+                                }
                                 PredictiveNavDisplay(
                                     backStack = navBackStack,
                                     predictiveBackEnabled =
@@ -1829,12 +1867,14 @@ fun MeloxApp(
                                     backEnabled = !playerTransition.isMounted,
                                     menuOwnsBack = { menuOwnsBack },
                                     withinPageBackEnabled = (currentRoute == AppRoute.CLOUD_WEB && webBack.hasLocalBack) ||
-                                        currentSearchAction?.searchOpen?.value == true,
+                                        currentSearchAction?.searchOpen?.value == true ||
+                                        asmrHasLocalBack,
                                     transitionStyle = settings.navigationTransitionStyle,
                                     isDark = isDark,
                                     onBack = {
                                         if (currentRoute == AppRoute.CLOUD_WEB && !showQueue) webBack.back(navigateBack)
                                         else if (currentSearchAction?.searchOpen?.value == true) currentSearchAction.onClick.value()
+                                        else if (!showQueue && asmrHasLocalBack) consumeAsmrLocalBack()
                                         else navigateBack()
                                     },
                                     modifier = Modifier.fillMaxSize(),
@@ -1848,6 +1888,7 @@ fun MeloxApp(
                                         swipeDismiss = when {
                                             menuOwnsBack -> NavSwipeDirection.None
                                             currentRoute == AppRoute.CLOUD_WEB && webBack.hasLocalBack -> NavSwipeDirection.None
+                                            asmrHasLocalBack -> NavSwipeDirection.None
                                             else -> null
                                         },
                                     ) { route ->
@@ -2210,6 +2251,10 @@ fun MeloxApp(
                                                                 onOpenScript = { req ->
                                                                     openAsmrScript(req, AppRoute.ASMR_WORK_DETAIL)
                                                                 },
+                                                                onLocalBackChanged = { canGoUp, action ->
+                                                                    asmrWorkDetailCanGoUp = canGoUp
+                                                                    asmrWorkDetailGoUp = action
+                                                                },
                                                             )
                                                         }
                                                     }
@@ -2228,6 +2273,10 @@ fun MeloxApp(
                                                             },
                                                             onOpenScript = { req ->
                                                                 openAsmrScript(req, AppRoute.ASMR_ALIST_DIR)
+                                                            },
+                                                            onLocalBackChanged = { canGoUp, action ->
+                                                                asmrAlistBrowserCanGoUp = canGoUp
+                                                                asmrAlistBrowserGoUp = action
                                                             },
                                                         )
                                                     }

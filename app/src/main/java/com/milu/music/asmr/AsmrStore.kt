@@ -28,6 +28,7 @@ internal class AsmrStore(context: Context) {
 
     private val trackRegistry = ConcurrentHashMap<String, AsmrTrackRecord>()
     private val alistTrackRegistry = ConcurrentHashMap<String, AlistTrackRecord>()
+    private val alistDirCovers = ConcurrentHashMap<String, String>()
     private val resumeMap = ConcurrentHashMap<String, AsmrResumeEntry>()
 
     private val _mirrorUrl = MutableStateFlow(
@@ -123,6 +124,45 @@ internal class AsmrStore(context: Context) {
 
     fun alistTrackRecord(contentUri: String): AlistTrackRecord? = alistTrackRegistry[contentUri]
 
+    fun rememberAlistDirCover(dirPath: String, coverUrl: String) {
+        val cleanUrl = coverUrl.trim()
+        if (cleanUrl.isEmpty()) return
+        alistDirCovers[AlistApiClient.normalizePath(dirPath)] = cleanUrl
+    }
+
+    fun findInheritedAlistCover(path: String): String? {
+        var cursor = AlistApiClient.normalizePath(path)
+        repeat(5) {
+            alistDirCovers[cursor]?.takeIf { it.isNotBlank() }?.let { return it }
+            if (cursor == "/") return null
+            cursor = AlistApiClient.parentPathOf(cursor)
+        }
+        return null
+    }
+
+    fun resolveDisplayMeta(contentUri: String): Pair<String, String> {
+        alistTrackRegistry[contentUri]?.let { rec ->
+            val primary = rec.album.ifBlank { rec.title }
+            val secondary = rec.artist.ifBlank { rec.title }
+            return primary to secondary
+        }
+        trackRegistry[contentUri]?.let { rec ->
+            val primary = rec.album.ifBlank { rec.title }
+            val secondary = rec.artist.ifBlank { rec.title }
+            return primary to secondary
+        }
+        contentUri.alistTrackPath()?.let { path ->
+            val file = path.substringAfterLast('/')
+            val parent = AlistApiClient.parentPathOf(path).substringAfterLast('/')
+            return parent.ifBlank { file } to file
+        }
+        contentUri.asmrTrackRef()?.let { ref ->
+            val rj = if (ref.workId >= 1_000_000L) "RJ%08d".format(ref.workId) else "RJ%06d".format(ref.workId)
+            return rj to "ASMR"
+        }
+        return "ASMR" to ""
+    }
+
     fun setAccount(account: AsmrAccount?) {
         if (account == null) {
             prefs.edit().remove(KEY_ACCOUNT_USER).remove(KEY_ACCOUNT_TOKEN).apply()
@@ -190,6 +230,13 @@ internal class AsmrStore(context: Context) {
 
     fun resolveCoverUrl(contentUri: String): String? {
         alistTrackRegistry[contentUri]?.coverUrl?.takeIf { it.isNotBlank() }?.let { return it }
+        contentUri.alistTrackPath()?.let { path ->
+            findInheritedAlistCover(AlistApiClient.parentPathOf(path))?.let { return it }
+            extractRjWorkId(path)?.let { rjId ->
+                val base = _mirrorUrl.value.removeSuffix("/")
+                return "$base/api/cover/$rjId.jpg?type=main"
+            }
+        }
         trackRegistry[contentUri]?.coverUrl?.takeIf { it.isNotBlank() }?.let { return it }
         val ref = contentUri.asmrTrackRef() ?: return null
         val base = _mirrorUrl.value.removeSuffix("/")

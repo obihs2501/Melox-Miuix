@@ -1,7 +1,6 @@
 package com.milu.music.ui.screen.asmr
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +92,7 @@ internal fun AsmrWorkDetailScreen(
     onSubtitleChanged: (String) -> Unit,
     onTagClick: (String) -> Unit,
     onOpenScript: (AsmrScriptDocumentRequest) -> Unit,
+    onLocalBackChanged: (Boolean, (() -> Unit)?) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as MeloxApplication }
@@ -149,8 +150,17 @@ internal fun AsmrWorkDetailScreen(
         }
     }
 
-    BackHandler(enabled = folderStack.isNotEmpty()) {
-        folderStack = folderStack.dropLast(1)
+    LaunchedEffect(folderStack) {
+        if (folderStack.isNotEmpty()) {
+            onLocalBackChanged(true) {
+                folderStack = folderStack.dropLast(1)
+            }
+        } else {
+            onLocalBackChanged(false, null)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { onLocalBackChanged(false, null) }
     }
 
     val currentNodes = folderStack.lastOrNull()?.children ?: tree
@@ -194,7 +204,15 @@ internal fun AsmrWorkDetailScreen(
                     title = work.rjCode,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        IconButton(
+                            onClick = {
+                                if (folderStack.isNotEmpty()) {
+                                    folderStack = folderStack.dropLast(1)
+                                } else {
+                                    onBack()
+                                }
+                            },
+                        ) {
                             Icon(
                                 imageVector = backIcon,
                                 contentDescription = stringResource(R.string.back),
