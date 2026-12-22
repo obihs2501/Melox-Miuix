@@ -58,6 +58,7 @@
 
     <!-- ASMR Discover categories -->
     <string name="asmr_cat_subtitled">带字幕</string>
+    <string name="asmr_cat_chinese_gay">中文音声</string>
     <string name="asmr_cat_latest">最新发售</string>
     <string name="asmr_cat_popular">热门销量</string>
     <string name="asmr_cat_rated">高分好评</string>
@@ -98,4 +99,15 @@
     <string name="update_dialog_download">立即下载</string>
     <string name="update_dialog_mirror_download">加速下载（国内镜像）</string>
     <string name="update_dialog_later">稍后</string>
+
+    <!-- ASMR.gay (AList) -->
+    <string name="asmr_alist_mirror_title">ASMR.gay 镜像线路</string>
+    <string name="asmr_alist_mirror_dialog_title">自定义 ASMR.gay / AList 地址</string>
+    <string name="asmr_alist_mirror_dialog_hint">https://one.asmr.gay</string>
+    <string name="asmr_search_tab_one">ASMR.one</string>
+    <string name="asmr_search_tab_gay">ASMR.gay 中文库</string>
+    <string name="asmr_alist_favorite_dirs_title">ASMR.gay 收藏目录</string>
+    <string name="asmr_alist_empty_dir">当前目录为空</string>
+    <string name="asmr_alist_dir_favorite_added">已收藏目录</string>
+    <string name="asmr_alist_dir_favorite_removed">已取消收藏</string>
 </resources>

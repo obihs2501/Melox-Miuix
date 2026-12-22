@@ -2,6 +2,7 @@ package com.milu.music
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import com.milu.music.asmr.AlistApiClient
 import com.milu.music.asmr.AsmrApiClient
 import com.milu.music.asmr.AsmrStore
 import com.milu.music.cloud.AudioDiskCache
@@ -43,6 +44,11 @@ class MeloxApplication : Application() {
         AsmrApiClient(
             baseUrlProvider = { asmrStore.mirrorUrl.value },
             tokenProvider = { asmrStore.account.value?.token },
+        )
+    }
+    internal val alistApi by lazy {
+        AlistApiClient(
+            baseUrlProvider = { asmrStore.alistMirrorUrl.value },
         )
     }
 

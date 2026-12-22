@@ -1,0 +1,578 @@
+package com.milu.music.ui.screen.asmr
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.milu.music.MeloxApplication
+import com.milu.music.R
+import com.milu.music.asmr.AlistApiClient
+import com.milu.music.asmr.AlistEntry
+import com.milu.music.asmr.AlistTrackRecord
+import com.milu.music.asmr.AsmrSubtitleCandidate
+import com.milu.music.asmr.AsmrSubtitleMatcher
+import com.milu.music.asmr.AsmrTrackNode
+import com.milu.music.asmr.alistTrackUri
+import com.milu.music.cloud.formatCacheBytes
+import com.milu.music.model.MusicTrack
+import com.milu.music.ui.component.Icon
+import com.milu.music.ui.component.IconButton
+import com.milu.music.ui.component.LazyColumn
+import com.milu.music.ui.component.PageCard
+import com.milu.music.ui.component.PageScaffold
+import com.milu.music.ui.component.TopAppBar
+import com.milu.music.ui.component.TopBarBackdrop
+import com.milu.music.ui.component.adjustPadding
+import com.milu.music.ui.component.navigationBackIcon
+import com.milu.music.ui.component.overScrollVertical
+import com.milu.music.ui.component.topBarIconSize
+import kotlinx.coroutines.CancellationException
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Translate
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+@Composable
+internal fun AsmrAlistDirectoryContent(
+    initialPath: String,
+    currentTrackContentUri: String?,
+    listState: LazyListState,
+    scrollBehavior: ScrollBehavior,
+    activeScrollBehavior: ScrollBehavior?,
+    contentPadding: PaddingValues,
+    showQuickChips: Boolean,
+    onPlayTracks: (List<MusicTrack>, Int, Long) -> Unit,
+    onSubtitleChanged: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onCurrentPathChanged: ((String) -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as MeloxApplication }
+    val favDirs by app.asmrStore.alistFavoriteDirs.collectAsStateWithLifecycle()
+
+    var currentPath by rememberSaveable(initialPath) { mutableStateOf(AlistApiClient.normalizePath(initialPath)) }
+    var entries by remember { mutableStateOf<List<AlistEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var retryToken by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(currentPath) {
+        onCurrentPathChanged?.invoke(currentPath)
+    }
+
+    LaunchedEffect(currentPath, retryToken) {
+        loading = true
+        failed = false
+        try {
+            val page = app.alistApi.listDir(currentPath, page = 1, perPage = 200)
+            entries = page.entries
+            registerDirectoryTracks(app, currentPath, page.entries)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+            entries = emptyList()
+        } finally {
+            loading = false
+        }
+    }
+
+    val canGoUp = currentPath != "/"
+    BackHandler(enabled = !showQuickChips && canGoUp) {
+        currentPath = AlistApiClient.parentPathOf(currentPath)
+    }
+
+    val dirs = remember(entries) { entries.filter { it.isDir } }
+    val audios = remember(entries) { entries.filter { it.isAudio } }
+    val subtitles = remember(entries) { entries.filter { it.isSubtitle } }
+    val matchedSubMap = remember(audios, subtitles, currentPath) {
+        matchAlistSubtitles(currentPath, audios, subtitles)
+    }
+    val folderCoverUrl = remember(entries) {
+        entries.firstOrNull { it.isImage }?.let { img ->
+            img.thumb.takeIf { it.startsWith("http", true) }
+                ?: app.alistApi.directDownloadUrl(img.path, img.sign)
+        }.orEmpty()
+    }
+    val isCurrentFav = favDirs.any { it.path == currentPath }
+
+    val folderIcon = remember { MiuixIcons.Symbol.Folder.toImageVector() }
+    val audioIcon = remember { MiuixIcons.Symbol.Music1.toImageVector() }
+    val playIcon = remember { MiuixIcons.Symbol.Play.toImageVector() }
+    val upIcon = remember { MiuixIcons.Symbol.ChevronBackward.toImageVector() }
+    val subIcon = remember { MiuixIcons.Symbol.Translate.toImageVector() }
+    val favIcon = remember { MiuixIcons.Symbol.Favorites.toImageVector() }
+    val favFillIcon = remember { MiuixIcons.Symbol.FavoritesFill.toImageVector() }
+    val boundFormat = stringResource(R.string.asmr_detail_subtitle_bound)
+    val favAddedMsg = stringResource(R.string.asmr_alist_dir_favorite_added)
+    val favRemovedMsg = stringResource(R.string.asmr_alist_dir_favorite_removed)
+
+    fun buildTracks(list: List<AlistEntry>): List<MusicTrack> {
+        val records = buildAlistTrackRecords(app, currentPath, list, matchedSubMap, folderCoverUrl)
+        app.asmrStore.registerAlistTracks(records)
+        return records.map(AlistTrackRecord::toMusicTrack)
+    }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = contentPadding.adjustPadding(
+            top = { it + 4.dp },
+            bottom = { it + 20.dp },
+        ),
+        modifier = modifier
+            .fillMaxSize()
+            .scrollEndHaptic()
+            .overScrollVertical(scrollBehavior = activeScrollBehavior)
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        overscrollEffect = null,
+    ) {
+        if (showQuickChips) {
+            item(key = "alist_quick_chips") {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(AlistApiClient.QUICK_PATHS, key = { it.second }) { (label, targetPath) ->
+                        val active = currentPath == targetPath ||
+                            (targetPath != "/" && currentPath.startsWith("$targetPath/"))
+                        PageCard(
+                            cornerRadius = 16.dp,
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                            colors = if (active) {
+                                CardDefaults.defaultColors(color = MiuixTheme.colorScheme.primaryContainer)
+                            } else {
+                                CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer)
+                            },
+                            pressFeedbackType = PressFeedbackType.Sink,
+                            onClick = { currentPath = targetPath },
+                        ) {
+                            Text(
+                                text = label,
+                                style = MiuixTheme.textStyles.footnote1,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) {
+                                    MiuixTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MiuixTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "alist_path_header") {
+            PageCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 10.dp),
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = currentPath,
+                        modifier = Modifier.weight(1f),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (currentPath != "/") {
+                        IconButton(
+                            onClick = {
+                                val title = currentPath.substringAfterLast('/')
+                                val added = app.asmrStore.toggleAlistFavorite(title, currentPath, folderCoverUrl)
+                                Toast.makeText(
+                                    context,
+                                    if (added) favAddedMsg else favRemovedMsg,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            glassEnabled = false,
+                        ) {
+                            Icon(
+                                imageVector = if (isCurrentFav) favFillIcon else favIcon,
+                                contentDescription = stringResource(R.string.asmr_detail_favorite_add),
+                                modifier = Modifier.size(20.dp),
+                                tint = if (isCurrentFav) {
+                                    MiuixTheme.colorScheme.primary
+                                } else {
+                                    MiuixTheme.colorScheme.onSurfaceVariantActions
+                                },
+                            )
+                        }
+                    }
+                }
+                if (audios.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            val tracks = buildTracks(audios)
+                            val resumeMs = app.asmrStore.resumePositionMs(tracks.first().contentUri)
+                            onPlayTracks(
+                                tracks,
+                                0,
+                                if (resumeMs > 0L) resumeMs else androidx.media3.common.C.TIME_UNSET,
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = playIcon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MiuixTheme.colorScheme.onPrimary,
+                            )
+                            Text(
+                                text = "${stringResource(R.string.asmr_detail_play_all)}（${audios.size}）",
+                                style = MiuixTheme.textStyles.button,
+                                color = MiuixTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        when {
+            loading -> item(key = "alist_loading") {
+                PageCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(84.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+
+            failed -> item(key = "alist_failed") {
+                PageCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    BasicComponent(
+                        title = stringResource(R.string.asmr_load_failed),
+                        summary = stringResource(R.string.cloud_library_retry),
+                        onClick = { retryToken++ },
+                    )
+                }
+            }
+
+            dirs.isEmpty() && audios.isEmpty() -> item(key = "alist_empty") {
+                PageCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    if (canGoUp) {
+                        BasicComponent(
+                            title = stringResource(R.string.asmr_detail_folder_up),
+                            startAction = {
+                                Icon(
+                                    imageVector = upIcon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                )
+                            },
+                            onClick = { currentPath = AlistApiClient.parentPathOf(currentPath) },
+                        )
+                    }
+                    BasicComponent(title = stringResource(R.string.asmr_alist_empty_dir))
+                }
+            }
+
+            else -> {
+                item(key = "alist_entries_card") {
+                    PageCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        if (canGoUp) {
+                            BasicComponent(
+                                title = stringResource(R.string.asmr_detail_folder_up),
+                                startAction = {
+                                    Icon(
+                                        imageVector = upIcon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                },
+                                onClick = { currentPath = AlistApiClient.parentPathOf(currentPath) },
+                            )
+                        }
+                        dirs.forEach { dir ->
+                            ArrowPreference(
+                                title = dir.name,
+                                startAction = {
+                                    Icon(
+                                        imageVector = folderIcon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp),
+                                        tint = MiuixTheme.colorScheme.primary,
+                                    )
+                                },
+                                onClick = { currentPath = dir.path },
+                            )
+                        }
+                        audios.forEachIndexed { index, audio ->
+                            val uri = alistTrackUri(audio.path)
+                            val isPlaying = uri == currentTrackContentUri
+                            val matchedSub = matchedSubMap[audio.path]
+                            val resumeMs = app.asmrStore.resumePositionMs(uri)
+                            val summary = buildList {
+                                if (audio.sizeBytes > 0L) add(formatCacheBytes(audio.sizeBytes))
+                                if (matchedSub != null) add(stringResource(R.string.asmr_detail_subtitle_matched))
+                                if (resumeMs > 0L) add("续播 ${formatAsmrTime(resumeMs / 1000L)}")
+                            }.joinToString(" · ").ifBlank { null }
+                            BasicComponent(
+                                title = audio.name,
+                                summary = summary,
+                                startAction = {
+                                    Icon(
+                                        imageVector = if (isPlaying) playIcon else audioIcon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = if (isPlaying) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurfaceVariantActions
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    val tracks = buildTracks(audios)
+                                    val startPos = if (resumeMs > 0L) resumeMs else androidx.media3.common.C.TIME_UNSET
+                                    onPlayTracks(tracks, index, startPos)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (subtitles.isNotEmpty()) {
+            item(key = "alist_subs_title") {
+                SmallTitle(text = stringResource(R.string.asmr_detail_subtitles_title))
+            }
+            item(key = "alist_subs_card") {
+                PageCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    subtitles.forEach { sub ->
+                        BasicComponent(
+                            title = sub.name,
+                            startAction = {
+                                Icon(
+                                    imageVector = subIcon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MiuixTheme.colorScheme.primary,
+                                )
+                            },
+                            onClick = {
+                                val targetUri = currentTrackContentUri?.takeIf { it.startsWith("asmr://alist/") }
+                                    ?: audios.firstOrNull()?.let { alistTrackUri(it.path) }
+                                if (targetUri != null) {
+                                    app.asmrStore.updateAlistTrackSubtitle(targetUri, sub.path, sub.sign, sub.name)
+                                    onSubtitleChanged(targetUri)
+                                    Toast.makeText(context, boundFormat.format(sub.name), Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AsmrAlistBrowserScreen(
+    initialPath: String,
+    currentTrackContentUri: String?,
+    bottomContentPadding: Dp,
+    onBack: () -> Unit,
+    onPlayTracks: (List<MusicTrack>, Int, Long) -> Unit,
+    onSubtitleChanged: (String) -> Unit,
+) {
+    val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
+    var activePath by rememberSaveable(initialPath) { mutableStateOf(AlistApiClient.normalizePath(initialPath)) }
+    val title = activePath.substringAfterLast('/').ifBlank { "ASMR.gay" }
+    val backIcon = navigationBackIcon()
+
+    PageScaffold(
+        topBar = {
+            TopBarBackdrop {
+                TopAppBar(
+                    title = title,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = backIcon,
+                                contentDescription = stringResource(R.string.back),
+                                modifier = Modifier.topBarIconSize(),
+                            )
+                        }
+                    },
+                )
+            }
+        },
+    ) { padding ->
+        AsmrAlistDirectoryContent(
+            initialPath = initialPath,
+            currentTrackContentUri = currentTrackContentUri,
+            listState = listState,
+            scrollBehavior = scrollBehavior,
+            activeScrollBehavior = scrollBehavior,
+            contentPadding = padding.adjustPadding(bottom = { maxOf(it, bottomContentPadding) }),
+            showQuickChips = false,
+            onPlayTracks = onPlayTracks,
+            onSubtitleChanged = onSubtitleChanged,
+            onCurrentPathChanged = { activePath = it },
+        )
+    }
+}
+
+private fun matchAlistSubtitles(
+    folderPath: String,
+    audios: List<AlistEntry>,
+    subtitles: List<AlistEntry>,
+): Map<String, AlistEntry> {
+    if (audios.isEmpty() || subtitles.isEmpty()) return emptyMap()
+    val audioNodes = audios.map { AsmrTrackNode.Audio(it.name, it.path, "", 0L, folderPath) }
+    val subCandidates = subtitles.map { AsmrSubtitleCandidate(it.name, it.path, it.path, folderPath) }
+    val subByPath = subtitles.associateBy { it.path }
+    return AsmrSubtitleMatcher.matchSubtitles(audioNodes, subCandidates)
+        .mapNotNull { (audioPath, sub) -> subByPath[sub.hash]?.let { audioPath to it } }
+        .toMap()
+}
+
+private fun buildAlistTrackRecords(
+    app: MeloxApplication,
+    folderPath: String,
+    audios: List<AlistEntry>,
+    matchedSubs: Map<String, AlistEntry>,
+    folderCoverUrl: String,
+): List<AlistTrackRecord> {
+    val album = folderPath.substringAfterLast('/').ifBlank { "ASMR.gay" }
+    val parent = AlistApiClient.parentPathOf(folderPath).substringAfterLast('/').ifBlank { "ASMR.gay" }
+    return audios.map { audio ->
+        val uri = alistTrackUri(audio.path)
+        val existing = app.asmrStore.alistTrackRecord(uri)
+        val matched = matchedSubs[audio.path]
+        AlistTrackRecord(
+            path = audio.path,
+            title = audio.name,
+            artist = parent,
+            album = album,
+            coverUrl = audio.thumb.takeIf { it.startsWith("http", true) } ?: folderCoverUrl,
+            rawUrl = existing?.rawUrl.orEmpty(),
+            sign = audio.sign,
+            subtitlePath = existing?.subtitlePath ?: matched?.path,
+            subtitleSign = existing?.subtitleSign?.ifBlank { matched?.sign.orEmpty() } ?: matched?.sign.orEmpty(),
+            subtitleTitle = existing?.subtitleTitle ?: matched?.name,
+            durationMs = existing?.durationMs ?: 0L,
+        )
+    }
+}
+
+private fun registerDirectoryTracks(
+    app: MeloxApplication,
+    folderPath: String,
+    entries: List<AlistEntry>,
+) {
+    val audios = entries.filter { it.isAudio }
+    if (audios.isEmpty()) return
+    val subs = entries.filter { it.isSubtitle }
+    val matched = matchAlistSubtitles(folderPath, audios, subs)
+    val cover = entries.firstOrNull { it.isImage }?.let { img ->
+        img.thumb.takeIf { it.startsWith("http", true) }
+            ?: app.alistApi.directDownloadUrl(img.path, img.sign)
+    }.orEmpty()
+    val records = buildAlistTrackRecords(app, folderPath, audios, matched, cover)
+    app.asmrStore.registerAlistTracks(records)
+}

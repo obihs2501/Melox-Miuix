@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milu.music.MeloxApplication
 import com.milu.music.R
+import com.milu.music.asmr.AlistApiClient
 import com.milu.music.asmr.AsmrApiClient
 import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.OverlayDialog
@@ -70,9 +71,11 @@ fun SettingsScreen(
     val app = remember(context) { context.applicationContext as MeloxApplication }
     val scope = rememberCoroutineScope()
     val asmrMirror by app.asmrStore.mirrorUrl.collectAsStateWithLifecycle()
+    val alistMirror by app.asmrStore.alistMirrorUrl.collectAsStateWithLifecycle()
     val asmrAccount by app.asmrStore.account.collectAsStateWithLifecycle()
 
     var showMirrorDialog by remember { mutableStateOf(false) }
+    var editingAlistMirror by remember { mutableStateOf(false) }
     val customMirrorState = rememberTextFieldState()
     var mirrorError by remember { mutableStateOf<String?>(null) }
 
@@ -93,6 +96,13 @@ fun SettingsScreen(
         list + customMirrorLabel
     }
     val selectedMirrorIndex = mirrorOptions.indexOf(asmrMirror).coerceAtLeast(0)
+
+    val alistMirrorOptions = remember(alistMirror, customMirrorLabel) {
+        val base = AlistApiClient.BUILTIN_MIRRORS
+        val list = if (alistMirror in base) base else listOf(alistMirror) + base
+        list + customMirrorLabel
+    }
+    val selectedAlistMirrorIndex = alistMirrorOptions.indexOf(alistMirror).coerceAtLeast(0)
 
     LazyColumn(
         modifier = modifier
@@ -177,11 +187,28 @@ fun SettingsScreen(
                         onSelectedIndexChange = { index ->
                             val picked = mirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
                             if (picked == customMirrorLabel) {
+                                editingAlistMirror = false
                                 mirrorError = null
                                 customMirrorState.setTextAndPlaceCursorAtEnd(asmrMirror)
                                 showMirrorDialog = true
                             } else {
                                 app.asmrStore.setMirrorUrl(picked)
+                            }
+                        },
+                    )
+                    OverlayDropdownPreference(
+                        items = alistMirrorOptions,
+                        selectedIndex = selectedAlistMirrorIndex,
+                        title = stringResource(R.string.asmr_alist_mirror_title),
+                        onSelectedIndexChange = { index ->
+                            val picked = alistMirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
+                            if (picked == customMirrorLabel) {
+                                editingAlistMirror = true
+                                mirrorError = null
+                                customMirrorState.setTextAndPlaceCursorAtEnd(alistMirror)
+                                showMirrorDialog = true
+                            } else {
+                                app.asmrStore.setAlistMirrorUrl(picked)
                             }
                         },
                     )
@@ -225,7 +252,9 @@ fun SettingsScreen(
 
     OverlayDialog(
         show = showMirrorDialog,
-        title = stringResource(R.string.asmr_mirror_dialog_title),
+        title = stringResource(
+            if (editingAlistMirror) R.string.asmr_alist_mirror_dialog_title else R.string.asmr_mirror_dialog_title,
+        ),
         enableWindowDim = true,
         onDismissRequest = { showMirrorDialog = false },
     ) {
@@ -233,7 +262,9 @@ fun SettingsScreen(
             TextField(
                 state = customMirrorState,
                 modifier = Modifier.fillMaxWidth(),
-                label = stringResource(R.string.asmr_mirror_dialog_hint),
+                label = stringResource(
+                    if (editingAlistMirror) R.string.asmr_alist_mirror_dialog_hint else R.string.asmr_mirror_dialog_hint,
+                ),
                 useLabelAsPlaceholder = true,
                 lineLimits = TextFieldLineLimits.SingleLine,
             )
@@ -252,7 +283,8 @@ fun SettingsScreen(
                 onConfirm = {
                     val value = customMirrorState.text.toString().trim()
                     if (value.startsWith("http://", true) || value.startsWith("https://", true)) {
-                        app.asmrStore.setMirrorUrl(value)
+                        if (editingAlistMirror) app.asmrStore.setAlistMirrorUrl(value)
+                        else app.asmrStore.setMirrorUrl(value)
                         showMirrorDialog = false
                     } else {
                         mirrorError = mirrorInvalidMsg

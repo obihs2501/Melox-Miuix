@@ -32,7 +32,10 @@ import androidx.media3.session.SessionResult
 import com.milu.music.MainActivity
 import com.milu.music.MeloxApplication
 import com.milu.music.R
+import com.milu.music.asmr.alistStableId
+import com.milu.music.asmr.alistTrackPath
 import com.milu.music.asmr.asmrTrackRef
+import com.milu.music.asmr.isAsmrSpaceTrack
 import com.milu.music.asmr.isPlayableRemoteTrack
 import com.milu.music.cloud.CloudDataSourceFactory
 import com.milu.music.cloud.CloudFailureCounter
@@ -804,7 +807,8 @@ class PlaybackService : MediaSessionService() {
         val item = owner.currentMediaItem ?: return
         val queueItem = item.toPlaybackQueueItem()
         val matchesCloud = queueItem.contentUri.cloudSongId() == failure.id
-        val matchesAsmr = queueItem.contentUri.asmrTrackRef()?.workId == failure.id
+        val matchesAsmr = queueItem.contentUri.asmrTrackRef()?.workId == failure.id ||
+            queueItem.contentUri.alistTrackPath()?.let(::alistStableId) == failure.id
         if (!matchesCloud && !matchesAsmr) return
         val requested = owner.playWhenReady
         val index = owner.currentMediaItemIndex
@@ -1428,7 +1432,7 @@ class PlaybackService : MediaSessionService() {
         val player = activePlayer ?: return
         trackTransitions.reset()
         val currentItem = player.currentMediaItem?.toPlaybackQueueItem()
-        if (currentItem != null && currentItem.contentUri.asmrTrackRef() != null) {
+        if (currentItem != null && currentItem.contentUri.isAsmrSpaceTrack()) {
             val pos = player.currentPosition.coerceAtLeast(0L)
             val dur = player.duration.takeIf { it > 0L } ?: currentItem.durationMs
             (application as MeloxApplication).asmrStore.recordResumePosition(
@@ -1491,7 +1495,7 @@ class PlaybackService : MediaSessionService() {
             ?.toPlaybackQueueItem()
             ?.takeIf { it.contentUri.isNotEmpty() }
             ?.let { if (it.durationMs <= 0L && player.duration > 0L) it.copy(durationMs = player.duration) else it }
-        if (item != null && item.contentUri.asmrTrackRef() != null) {
+        if (item != null && item.contentUri.isAsmrSpaceTrack()) {
             val pos = player.currentPosition.coerceAtLeast(0L)
             if (pos >= 5_000L) {
                 (application as MeloxApplication).asmrStore.recordResumePosition(

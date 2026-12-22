@@ -27,8 +27,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milu.music.MeloxApplication
 import com.milu.music.R
+import androidx.compose.foundation.layout.size
 import com.milu.music.asmr.AsmrResumeEntry
 import com.milu.music.asmr.AsmrWork
+import com.milu.music.ui.component.Icon
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import com.milu.music.ui.adaptiveWindowSize
 import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.PageCard
@@ -53,6 +60,7 @@ internal fun AsmrLibraryScreen(
     listState: LazyListState,
     scrollBehavior: ScrollBehavior,
     onWorkClick: (AsmrWork) -> Unit,
+    onAlistDirClick: (String) -> Unit,
     onResumeTrackClick: (AsmrResumeEntry) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
@@ -60,8 +68,10 @@ internal fun AsmrLibraryScreen(
     val context = LocalContext.current
     val store = remember(context) { (context.applicationContext as MeloxApplication).asmrStore }
     val favorites by store.favorites.collectAsStateWithLifecycle()
+    val alistFavDirs by store.alistFavoriteDirs.collectAsStateWithLifecycle()
     val recentWorks by store.recentWorks.collectAsStateWithLifecycle()
     val resumeEntries by store.resumeEntries.collectAsStateWithLifecycle()
+    val folderIcon = remember { MiuixIcons.Symbol.Folder.toImageVector() }
     var selectedIndex by rememberSaveable { mutableIntStateOf(AsmrLibraryTab.FAVORITES.ordinal) }
     val selected = AsmrLibraryTab.entries.getOrElse(selectedIndex) { AsmrLibraryTab.FAVORITES }
     val window = adaptiveWindowSize()
@@ -95,7 +105,7 @@ internal fun AsmrLibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     val tabs = listOf(
-                        Triple(AsmrLibraryTab.FAVORITES, stringResource(R.string.asmr_library_favorites), favorites.size),
+                        Triple(AsmrLibraryTab.FAVORITES, stringResource(R.string.asmr_library_favorites), favorites.size + alistFavDirs.size),
                         Triple(AsmrLibraryTab.RECENT, stringResource(R.string.asmr_library_recent), recentWorks.size),
                         Triple(AsmrLibraryTab.RESUME, stringResource(R.string.asmr_library_resume), resumeEntries.size),
                     )
@@ -143,23 +153,54 @@ internal fun AsmrLibraryScreen(
 
             when (selected) {
                 AsmrLibraryTab.FAVORITES -> {
-                    if (favorites.isEmpty()) {
+                    if (favorites.isEmpty() && alistFavDirs.isEmpty()) {
                         item(key = "asmr_fav_empty") {
                             CloudPlaylistsMessageCard(message = stringResource(R.string.asmr_library_favorites_empty))
                         }
                     } else {
-                        items(favorites.chunked(columns), key = { "fav_${it.first().id}" }) { row ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = PlaylistGridHorizontalPadding)
-                                    .padding(bottom = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                row.forEach { work ->
-                                    AsmrWorkCard(work = work, onClick = { onWorkClick(work) }, modifier = Modifier.weight(1f))
+                        if (alistFavDirs.isNotEmpty()) {
+                            item(key = "asmr_alist_fav_title") {
+                                SmallTitle(text = stringResource(R.string.asmr_alist_favorite_dirs_title))
+                            }
+                            item(key = "asmr_alist_fav_card") {
+                                PageCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                        .padding(bottom = 12.dp),
+                                ) {
+                                    alistFavDirs.forEach { dir ->
+                                        ArrowPreference(
+                                            title = dir.name,
+                                            summary = dir.path,
+                                            startAction = {
+                                                Icon(
+                                                    imageVector = folderIcon,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(22.dp),
+                                                    tint = MiuixTheme.colorScheme.primary,
+                                                )
+                                            },
+                                            onClick = { onAlistDirClick(dir.path) },
+                                        )
+                                    }
                                 }
-                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                        if (favorites.isNotEmpty()) {
+                            items(favorites.chunked(columns), key = { "fav_${it.first().id}" }) { row ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = PlaylistGridHorizontalPadding)
+                                        .padding(bottom = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    row.forEach { work ->
+                                        AsmrWorkCard(work = work, onClick = { onWorkClick(work) }, modifier = Modifier.weight(1f))
+                                    }
+                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         }
                     }
@@ -195,7 +236,11 @@ internal fun AsmrLibraryScreen(
                         }
                     } else {
                         items(resumeEntries, key = { it.contentUri }) { entry ->
-                            val rj = if (entry.workId >= 1_000_000L) "RJ%08d".format(entry.workId) else "RJ%06d".format(entry.workId)
+                            val prefix = if (entry.workId > 0L) {
+                                if (entry.workId >= 1_000_000L) "RJ%08d".format(entry.workId) else "RJ%06d".format(entry.workId)
+                            } else {
+                                "ASMR.gay"
+                            }
                             val posText = formatAsmrTime(entry.positionMs / 1000L)
                             val durText = if (entry.durationMs > 0L) " / ${formatAsmrTime(entry.durationMs / 1000L)}" else ""
                             PageCard(
@@ -205,8 +250,8 @@ internal fun AsmrLibraryScreen(
                                     .padding(bottom = 10.dp),
                             ) {
                                 BasicComponent(
-                                    title = entry.trackTitle.ifBlank { rj },
-                                    summary = "$rj · 上次播至 $posText$durText",
+                                    title = entry.trackTitle.ifBlank { prefix },
+                                    summary = "$prefix · 上次播至 $posText$durText",
                                     onClick = { onResumeTrackClick(entry) },
                                 )
                             }

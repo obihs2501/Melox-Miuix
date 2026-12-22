@@ -14,6 +14,8 @@ import com.milu.cloud.api.AudioQuality
 import com.milu.cloud.api.CloudAudioError
 import com.milu.cloud.api.CloudAudioResult
 import com.milu.music.MeloxApplication
+import com.milu.music.asmr.alistStableId
+import com.milu.music.asmr.alistTrackPath
 import com.milu.music.asmr.asmrTrackRef
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -137,6 +139,9 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
         raw.asmrTrackRef()?.let { ref ->
             return@CacheKeyFactory ref.cacheKey
         }
+        raw.alistTrackPath()?.let { path ->
+            return@CacheKeyFactory "alist:${alistStableId(path)}"
+        }
         spec.key ?: raw
     }
 
@@ -187,6 +192,44 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
         override fun open(dataSpec: DataSpec): Long {
             val rawUri = dataSpec.uri.toString()
             original = dataSpec.uri
+            val alistPath = rawUri.alistTrackPath()
+            if (alistPath != null) {
+                val stableId = alistStableId(alistPath)
+                activeId = stableId
+                val record = app.asmrStore.alistTrackRecord(rawUri)
+                val cachedRaw = record?.rawUrl?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+                val sign = record?.sign.orEmpty()
+                val streamUrl = cachedRaw ?: try {
+                    runBlocking { app.alistApi.resolveRawUrl(alistPath, sign) }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException()
+                } catch (_: Exception) {
+                    app.alistApi.directDownloadUrl(alistPath, sign)
+                }
+                val headers = mapOf("User-Agent" to ASMR_USER_AGENT)
+                return try {
+                    network.open(dataSpec.withUri(Uri.parse(streamUrl)).withRequestHeaders(headers))
+                } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                    if (cachedRaw != null && e.responseCode in setOf(401, 403, 404)) {
+                        val fresh = runCatching { runBlocking { app.alistApi.resolveRawUrl(alistPath, sign) } }
+                            .getOrElse { app.alistApi.directDownloadUrl(alistPath, sign) }
+                        return runCatching {
+                            network.open(dataSpec.withUri(Uri.parse(fresh)).withRequestHeaders(headers))
+                        }.getOrElse {
+                            throw CloudPlaybackFailure(stableId, CloudAudioError.NetworkError)
+                        }
+                    }
+                    val reason = when (e.responseCode) {
+                        403, 404 -> CloudAudioError.NoMatch
+                        else -> CloudAudioError.NetworkError
+                    }
+                    throw CloudPlaybackFailure(stableId, reason)
+                } catch (_: Exception) {
+                    throw CloudPlaybackFailure(stableId, CloudAudioError.NetworkError)
+                }
+            }
+
             val asmrRef = rawUri.asmrTrackRef()
             if (asmrRef != null) {
                 activeId = asmrRef.workId

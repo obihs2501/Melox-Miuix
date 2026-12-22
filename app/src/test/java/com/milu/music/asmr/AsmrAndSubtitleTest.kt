@@ -97,4 +97,19 @@ class AsmrAndSubtitleTest {
         assertFalse(AppUpdateChecker.isRemoteVersionNewer("2.2.0", "v2.1.9"))
         assertFalse(AppUpdateChecker.isRemoteVersionNewer("2.1.0", "v2.1.0-beta1"))
     }
+
+    @Test
+    fun alistUriAndPathHelpersHandleUnicodeAndNestedDirs() {
+        val rawPath = "/asmr/中文音声/35夏天/1 宿舍.mp3"
+        val uri = alistTrackUri(rawPath)
+        assertEquals(rawPath, uri.alistTrackPath())
+        assertTrue(uri.isAsmrSpaceTrack())
+        assertTrue(uri.isPlayableRemoteTrack())
+        assertEquals("/asmr/中文音声/35夏天", AlistApiClient.parentPathOf(rawPath))
+        assertEquals("/", AlistApiClient.parentPathOf("/asmr"))
+        assertTrue(AlistApiClient.shouldIgnoreFile("._01.mp3"))
+        assertTrue(AlistApiClient.shouldIgnoreFile("readme.md"))
+        assertFalse(AlistApiClient.shouldIgnoreFile("01.lrc"))
+        assertFalse(AlistApiClient.shouldIgnoreFile("01.mp3"))
+    }
 }

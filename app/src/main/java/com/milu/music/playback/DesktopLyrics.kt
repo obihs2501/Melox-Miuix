@@ -29,7 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.Player
 import com.milu.music.R
-import com.milu.music.asmr.asmrTrackRef
+import com.milu.music.asmr.isAsmrSpaceTrack
 import com.milu.music.data.repository.LyricsRepository
 import com.milu.music.data.repository.LyricsRequest
 import com.milu.music.data.repository.SettingsRepository
@@ -193,7 +193,7 @@ internal class DesktopLyrics(
         val currentPlayer = player
         val position = currentPlayer?.currentPosition ?: 0L
         val currentUri = request?.contentUri.orEmpty()
-        val isAsmrSubtitle = currentUri.asmrTrackRef() != null
+        val isAsmrSubtitle = currentUri.isAsmrSpaceTrack()
         val activeLine = document?.let { currentDocument ->
             val index = currentDocument.visualLineIndex(position)
             val candidate = currentDocument.lines.getOrNull(index)?.takeUnless { it.isBackground }

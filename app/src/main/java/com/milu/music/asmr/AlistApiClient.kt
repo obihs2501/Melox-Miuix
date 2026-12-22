@@ -1,0 +1,349 @@
+package com.milu.music.asmr
+
+import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+import java.util.zip.GZIPInputStream
+import java.util.zip.InflaterInputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class AlistListPage(
+    val path: String,
+    val entries: List<AlistEntry>,
+    val total: Int,
+    val page: Int,
+    val perPage: Int,
+) {
+    val hasMore: Boolean
+        get() = page * perPage < total && entries.isNotEmpty()
+}
+
+/**
+ * Standard AList v3 client for `asmr.gay` (`one.asmr.gay` / `www.asmrgay.com`) and any
+ * user-configured AList audio server.
+ */
+internal class AlistApiClient(
+    private val baseUrlProvider: () -> String,
+) {
+    private fun normalizedBase(raw: String): String =
+        raw.trim().removeSuffix("/").ifBlank { DEFAULT_MIRROR }
+
+    private fun candidateBases(): List<String> {
+        val preferred = normalizedBase(baseUrlProvider())
+        return (listOf(preferred) + BUILTIN_MIRRORS).distinct()
+    }
+
+    fun directDownloadUrl(path: String, sign: String = "", baseUrl: String = normalizedBase(baseUrlProvider())): String {
+        val normalized = normalizePath(path)
+        val encodedSegments = normalized.split('/').joinToString("/") { segment ->
+            if (segment.isEmpty()) "" else URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+        }
+        return buildString {
+            append(baseUrl.removeSuffix("/"))
+            append("/d")
+            append(encodedSegments)
+            if (sign.isNotBlank()) {
+                append("?sign=").append(URLEncoder.encode(sign, "UTF-8"))
+            }
+        }
+    }
+
+    suspend fun listDir(
+        path: String,
+        page: Int = 1,
+        perPage: Int = 100,
+    ): AlistListPage {
+        val safePath = normalizePath(path)
+        val safePage = page.coerceAtLeast(1)
+        val safePerPage = perPage.coerceIn(1, 200)
+        val payload = JSONObject()
+            .put("path", safePath)
+            .put("password", "")
+            .put("page", safePage)
+            .put("per_page", safePerPage)
+            .put("refresh", false)
+            .toString()
+        val (_, body) = postJsonWithFallback("/api/fs/list", payload)
+        val root = JSONObject(body)
+        if (root.optInt("code", 0) != 200) {
+            throw IOException(root.optString("message").ifBlank { "HTTP ${root.optInt("code")}" })
+        }
+        val data = root.optJSONObject("data") ?: JSONObject()
+        val arr = data.optJSONArray("content") ?: JSONArray()
+        val entries = parseEntries(arr, parentPath = safePath)
+        val total = data.optInt("total", entries.size)
+        return AlistListPage(
+            path = safePath,
+            entries = entries,
+            total = total,
+            page = safePage,
+            perPage = safePerPage,
+        )
+    }
+
+    suspend fun search(
+        keywords: String,
+        parent: String = "/",
+        page: Int = 1,
+        perPage: Int = 40,
+    ): AlistListPage {
+        val trimmed = keywords.trim()
+        if (trimmed.isEmpty()) return listDir(parent, page, perPage)
+        val safePage = page.coerceAtLeast(1)
+        val safePerPage = perPage.coerceIn(1, 100)
+        val payload = JSONObject()
+            .put("parent", normalizePath(parent))
+            .put("keywords", trimmed)
+            .put("scope", 0)
+            .put("page", safePage)
+            .put("per_page", safePerPage)
+            .put("password", "")
+            .toString()
+        val (_, body) = postJsonWithFallback("/api/fs/search", payload)
+        val root = JSONObject(body)
+        if (root.optInt("code", 0) != 200) {
+            throw IOException(root.optString("message").ifBlank { "搜索失败" })
+        }
+        val data = root.optJSONObject("data") ?: JSONObject()
+        val arr = data.optJSONArray("content") ?: JSONArray()
+        val entries = parseEntries(arr, parentPath = null)
+        val total = data.optInt("total", entries.size)
+        return AlistListPage(
+            path = normalizePath(parent),
+            entries = entries,
+            total = total,
+            page = safePage,
+            perPage = safePerPage,
+        )
+    }
+
+    /** Resolves a direct streamable URL for an AList file path, falling back to `/d/...`. */
+    suspend fun resolveRawUrl(path: String, sign: String = ""): String = withContext(Dispatchers.IO) {
+        val safePath = normalizePath(path)
+        val payload = JSONObject()
+            .put("path", safePath)
+            .put("password", "")
+            .toString()
+        for (base in candidateBases()) {
+            try {
+                val raw = httpPostJson("$base/api/fs/get", payload)
+                val root = JSONObject(raw)
+                if (root.optInt("code", 0) == 200) {
+                    val data = root.optJSONObject("data")
+                    val rawUrl = data?.optString("raw_url")?.trim().orEmpty()
+                    if (rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true)) {
+                        return@withContext rawUrl
+                    }
+                    val resolvedSign = data?.optString("sign")?.trim().orEmpty().ifBlank { sign }
+                    return@withContext directDownloadUrl(safePath, resolvedSign, base)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Log.w(TAG, "AList get failed on $base for $safePath: ${error.message}")
+            }
+        }
+        directDownloadUrl(safePath, sign)
+    }
+
+    suspend fun fetchSubtitleText(path: String, sign: String = ""): String? = withContext(Dispatchers.IO) {
+        try {
+            val url = resolveRawUrl(path, sign)
+            val bytes = httpGetBytes(url)
+            decodeSubtitleBytes(bytes)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Log.w(TAG, "Failed to fetch AList subtitle $path: ${error.message}")
+            null
+        }
+    }
+
+    internal fun parseEntries(array: JSONArray, parentPath: String?): List<AlistEntry> {
+        val out = ArrayList<AlistEntry>(array.length())
+        for (index in 0 until array.length()) {
+            val o = array.optJSONObject(index) ?: continue
+            val name = o.optString("name").trim()
+            if (name.isEmpty() || shouldIgnoreFile(name)) continue
+            val isDir = o.optBoolean("is_dir", false)
+            val parent = parentPath ?: o.optString("parent", "/")
+            val fullPath = joinPath(parent, name)
+            out.add(
+                AlistEntry(
+                    name = name,
+                    path = fullPath,
+                    isDir = isDir,
+                    sizeBytes = o.optLong("size", 0L).coerceAtLeast(0L),
+                    modified = o.optString("modified").trim(),
+                    sign = o.optString("sign").trim(),
+                    thumb = o.optString("thumb").trim(),
+                ),
+            )
+        }
+        return out
+    }
+
+    private suspend fun postJsonWithFallback(endpoint: String, jsonBody: String): Pair<String, String> =
+        withContext(Dispatchers.IO) {
+            var lastError: Throwable? = null
+            for (base in candidateBases()) {
+                try {
+                    val reply = httpPostJson("$base$endpoint", jsonBody)
+                    return@withContext base to reply
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    lastError = error
+                    Log.w(TAG, "AList mirror $base failed for $endpoint: ${error.message}")
+                }
+            }
+            throw (lastError ?: IOException("ASMR.gay 线路暂不可用"))
+        }
+
+    private fun httpPostJson(rawUrl: String, jsonBody: String): String {
+        val conn = URL(rawUrl).openConnection() as HttpURLConnection
+        return try {
+            val bytes = jsonBody.toByteArray(Charsets.UTF_8)
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 12_000
+            conn.useCaches = false
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
+            conn.outputStream.use { it.write(bytes) }
+            val code = conn.responseCode
+            val body = readBody(conn).toString(Charsets.UTF_8)
+            if (code !in 200..299) throw IOException("HTTP $code")
+            body
+        } finally {
+            runCatching { conn.disconnect() }
+        }
+    }
+
+    private fun httpGetBytes(rawUrl: String): ByteArray {
+        val conn = URL(rawUrl).openConnection() as HttpURLConnection
+        return try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 12_000
+            conn.instanceFollowRedirects = true
+            conn.useCaches = false
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("Accept", "*/*")
+            conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code")
+            readBody(conn)
+        } finally {
+            runCatching { conn.disconnect() }
+        }
+    }
+
+    private fun readBody(conn: HttpURLConnection): ByteArray {
+        val encoding = conn.contentEncoding.orEmpty().lowercase()
+        val raw = if (conn.responseCode >= 400) conn.errorStream else conn.inputStream
+        if (raw == null) return ByteArray(0)
+        val input: InputStream = when {
+            "gzip" in encoding -> GZIPInputStream(raw)
+            "deflate" in encoding -> InflaterInputStream(raw)
+            else -> raw
+        }
+        return input.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val read = stream.read(buf)
+                if (read < 0) break
+                total += read
+                if (total > MAX_RESPONSE_BYTES) throw IOException("Response too large")
+                out.write(buf, 0, read)
+            }
+            out.toByteArray()
+        }
+    }
+
+    private fun decodeSubtitleBytes(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        }
+        for (name in listOf("UTF-8", "GB18030", "Shift_JIS", "UTF-16")) {
+            val charset = runCatching { Charset.forName(name) }.getOrNull() ?: continue
+            val decoded = runCatching {
+                charset.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString()
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    companion object {
+        private const val TAG = "AlistApi"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+        const val DEFAULT_MIRROR = "https://one.asmr.gay"
+        val BUILTIN_MIRRORS = listOf(
+            "https://one.asmr.gay",
+            "https://www.asmrgay.com",
+            "https://asmrgay.net",
+        )
+
+        val QUICK_PATHS = listOf(
+            "中文音声" to "/asmr/中文音声",
+            "音声汉化" to "/asmr/音声汉化",
+            "橙澄子汉化组" to "/asmr/橙澄子汉化组",
+            "风花雪月汉化组" to "/asmr/风花雪月汉化组",
+            "清软喵" to "/asmr/清软喵",
+            "全部目录" to "/",
+        )
+
+        internal fun shouldIgnoreFile(name: String): Boolean {
+            if (name.startsWith("._") || name.equals(".DS_Store", ignoreCase = true)) return true
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return ext in setOf("md", "txt", "url", "lnk", "nfo", "torrent", "db", "ini") &&
+                !AsmrSubtitleMatcher.isSubtitleFileName(name)
+        }
+
+        internal fun normalizePath(path: String): String {
+            val trimmed = path.trim()
+            if (trimmed.isEmpty() || trimmed == "/") return "/"
+            val withLeading = if (trimmed.startsWith('/')) trimmed else "/$trimmed"
+            return withLeading.replace(Regex("/{2,}"), "/").removeSuffix("/").ifEmpty { "/" }
+        }
+
+        internal fun joinPath(parent: String, name: String): String {
+            val base = normalizePath(parent)
+            val cleanName = name.trimStart('/')
+            return if (base == "/") "/$cleanName" else "$base/$cleanName"
+        }
+
+        internal fun parentPathOf(path: String): String {
+            val normalized = normalizePath(path)
+            if (normalized == "/") return "/"
+            val idx = normalized.lastIndexOf('/')
+            return if (idx <= 0) "/" else normalized.substring(0, idx)
+        }
+    }
+}

@@ -152,8 +152,11 @@ import com.milu.music.ui.screen.library.LibraryOverviewScreen
 import com.milu.music.ui.screen.library.LikedSongsHeader
 import com.milu.music.ui.screen.library.rememberCloudLikedSongsState
 import com.milu.music.ui.screen.library.rememberCloudRecentSongsState
+import com.milu.music.asmr.AlistApiClient
 import com.milu.music.asmr.AsmrWork
+import com.milu.music.asmr.alistTrackPath
 import com.milu.music.ui.navigation.secondaryPageEnterMotion
+import com.milu.music.ui.screen.asmr.AsmrAlistBrowserScreen
 import com.milu.music.ui.screen.asmr.AsmrDiscoverCategory
 import com.milu.music.ui.screen.asmr.AsmrDiscoverScreen
 import com.milu.music.ui.screen.asmr.AsmrDiscoverTabBar
@@ -328,6 +331,7 @@ fun MeloxApp(
     val asmrSpace = settings.asmrSpaceEnabled
     val asmrDiscoverState = rememberAsmrDiscoverState { settings.asmrSubtitleOnly }
     var selectedAsmrWork by remember { mutableStateOf<AsmrWork?>(null) }
+    var selectedAlistDirPath by rememberSaveable { mutableStateOf("/asmr/中文音声") }
     val cloudMusic = remember(context) {
         (context.applicationContext as MeloxApplication).cloud.music
     }
@@ -684,6 +688,10 @@ fun MeloxApp(
             selectedAsmrWork = work
             currentRoute = AppRoute.ASMR_WORK_DETAIL
         }
+        val openAlistDir: (String) -> Unit = { path ->
+            selectedAlistDirPath = AlistApiClient.normalizePath(path)
+            currentRoute = AppRoute.ASMR_ALIST_DIR
+        }
         val jumpToAsmrDiscoverCategory: (AsmrDiscoverCategory) -> Unit = { category ->
             asmrDiscoverState.select(category, debounce = false)
             rootScope.launch { asmrDiscoverPagerState.springAnimateToPage(category.ordinal) }
@@ -953,6 +961,10 @@ fun MeloxApp(
                                 listState = librarySearchListState,
                                 scrollBehavior = scroll,
                                 onWorkClick = openAsmrWork,
+                                onOpenAlistDir = openAlistDir,
+                                onPlayTracks = { tracks, index, startPos ->
+                                    viewModel.playTracks(tracks, index, startPos)
+                                },
                                 contentPadding = padding,
                             )
                         } else {
@@ -961,16 +973,18 @@ fun MeloxApp(
                                 listState = list,
                                 scrollBehavior = scroll,
                                 onWorkClick = openAsmrWork,
+                                onAlistDirClick = openAlistDir,
                                 onResumeTrackClick = { entry ->
                                     val rec = app.asmrStore.trackRecord(entry.contentUri)
-                                    if (rec != null) {
-                                        viewModel.playTracks(
-                                            listOf(rec.toMusicTrack()),
-                                            0,
-                                            entry.positionMs.takeIf { it > 0L } ?: androidx.media3.common.C.TIME_UNSET,
-                                        )
-                                    } else if (entry.workId > 0L) {
-                                        rootScope.launch {
+                                    val alistRec = app.asmrStore.alistTrackRecord(entry.contentUri)
+                                    val resumePos = entry.positionMs.takeIf { it > 0L } ?: androidx.media3.common.C.TIME_UNSET
+                                    when {
+                                        rec != null -> viewModel.playTracks(listOf(rec.toMusicTrack()), 0, resumePos)
+                                        alistRec != null -> viewModel.playTracks(listOf(alistRec.toMusicTrack()), 0, resumePos)
+                                        entry.contentUri.alistTrackPath() != null -> {
+                                            openAlistDir(AlistApiClient.parentPathOf(entry.contentUri.alistTrackPath()!!))
+                                        }
+                                        entry.workId > 0L -> rootScope.launch {
                                             val work = app.asmrApi.fetchWorkInfo(entry.workId)
                                             if (work != null) openAsmrWork(work)
                                         }
@@ -1106,6 +1120,10 @@ fun MeloxApp(
                                     listState = homeSearchListState,
                                     scrollBehavior = scrollBehavior,
                                     onWorkClick = openAsmrWork,
+                                    onOpenAlistDir = openAlistDir,
+                                    onPlayTracks = { tracks, index, startPos ->
+                                        viewModel.playTracks(tracks, index, startPos)
+                                    },
                                     contentPadding = contentPadding,
                                 )
                             } else {
@@ -1279,6 +1297,10 @@ fun MeloxApp(
                                         listState = songsSearchListState,
                                         scrollBehavior = scrollBehavior,
                                         onWorkClick = openAsmrWork,
+                                        onOpenAlistDir = openAlistDir,
+                                        onPlayTracks = { tracks, index, startPos ->
+                                            viewModel.playTracks(tracks, index, startPos)
+                                        },
                                         contentPadding = contentPadding,
                                     )
                                 } else {
@@ -1287,7 +1309,14 @@ fun MeloxApp(
                                         pagerState = asmrDiscoverPagerState,
                                         listState = songsListState,
                                         scrollBehavior = scrollBehavior,
+                                        currentTrackContentUri = compactPlayback.currentItem?.contentUri,
                                         onWorkClick = openAsmrWork,
+                                        onPlayTracks = { tracks, index, startPos ->
+                                            viewModel.playTracks(tracks, index, startPos)
+                                        },
+                                        onSubtitleChanged = { uri ->
+                                            viewModel.refreshPlaybackLyrics(uri)
+                                        },
                                         contentPadding = contentPadding,
                                     )
                                 }
@@ -1372,6 +1401,7 @@ fun MeloxApp(
             AppRoute.CLOUD_ARTIST_DETAIL -> selectedCloudArtistId.takeIf { it > 0L }?.toString()
             AppRoute.CLOUD_HOME_LIST -> "${cloudHomeListKind.name}:$cloudHomeListTagId"
             AppRoute.ASMR_WORK_DETAIL -> selectedAsmrWork?.id?.toString()
+            AppRoute.ASMR_ALIST_DIR -> selectedAlistDirPath
             else -> null
         }
         val baseNavBackStack = remember(
@@ -2130,6 +2160,21 @@ fun MeloxApp(
                                                                 },
                                                             )
                                                         }
+                                                    }
+
+                                                    AppRoute.ASMR_ALIST_DIR -> {
+                                                        AsmrAlistBrowserScreen(
+                                                            initialPath = selectedAlistDirPath,
+                                                            currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                                            bottomContentPadding = routeBottomPadding,
+                                                            onBack = navigateBack,
+                                                            onPlayTracks = { tracks, index, startPos ->
+                                                                viewModel.playTracks(tracks, index, startPos)
+                                                            },
+                                                            onSubtitleChanged = { uri ->
+                                                                viewModel.refreshPlaybackLyrics(uri)
+                                                            },
+                                                        )
                                                     }
 
                                                     AppRoute.PLAYLIST_DETAIL -> {

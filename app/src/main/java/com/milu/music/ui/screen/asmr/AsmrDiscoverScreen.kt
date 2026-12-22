@@ -4,12 +4,14 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -18,10 +20,12 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -37,10 +41,16 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.milu.music.MeloxApplication
 import com.milu.music.R
+import com.milu.music.asmr.AlistApiClient
+import com.milu.music.asmr.AlistEntry
+import com.milu.music.asmr.AlistTrackRecord
 import com.milu.music.asmr.AsmrApiClient
 import com.milu.music.asmr.AsmrWork
 import com.milu.music.asmr.AsmrWorkOrder
+import com.milu.music.cloud.formatCacheBytes
+import com.milu.music.model.MusicTrack
 import com.milu.music.ui.adaptiveWindowSize
+import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.PageCard
 import com.milu.music.ui.component.adjustPadding
@@ -60,6 +70,11 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -70,8 +85,10 @@ internal enum class AsmrDiscoverCategory(
     val tagAliases: List<String> = emptyList(),
     val fallbackKeyword: String = "",
     val forceSubtitle: Boolean = false,
+    val isAlistDirectory: Boolean = false,
 ) {
     SUBTITLED(R.string.asmr_cat_subtitled, order = AsmrWorkOrder.CREATE_DATE, forceSubtitle = true),
+    CHINESE_GAY(R.string.asmr_cat_chinese_gay, isAlistDirectory = true),
     LATEST(R.string.asmr_cat_latest, order = AsmrWorkOrder.RELEASE),
     POPULAR(R.string.asmr_cat_popular, order = AsmrWorkOrder.DL_COUNT),
     RATED(R.string.asmr_cat_rated, order = AsmrWorkOrder.RATING),
@@ -132,6 +149,7 @@ internal class AsmrDiscoverState(
     }
 
     fun ensureCategoryLoaded(cat: AsmrDiscoverCategory, debounce: Boolean = false) {
+        if (cat.isAlistDirectory) return
         val current = feeds[cat]
         if (current != null && (current.loading || (current.loaded && !current.failed))) return
         loadPage(cat, nextPage = 1, append = false, debounce = debounce)
@@ -257,7 +275,10 @@ internal fun AsmrDiscoverScreen(
     pagerState: PagerState,
     listState: LazyListState,
     scrollBehavior: ScrollBehavior,
+    currentTrackContentUri: String?,
     onWorkClick: (AsmrWork) -> Unit,
+    onPlayTracks: (List<MusicTrack>, Int, Long) -> Unit,
+    onSubtitleChanged: (String) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -289,26 +310,40 @@ internal fun AsmrDiscoverScreen(
         key = { page -> categories.getOrNull(page)?.name ?: page },
     ) { page ->
         val category = categories[page]
-        val feed = state.feedFor(category)
         val activeScroll = scrollBehavior.takeIf { page == pagerState.currentPage }
-        AsmrWorkGridPage(
-            pageKey = category.name,
-            works = feed.works,
-            loading = feed.loading,
-            loadingMore = feed.loadingMore,
-            loaded = feed.loaded,
-            failed = feed.failed,
-            hasMore = feed.hasMore,
-            listState = listStates[page],
-            scrollBehavior = scrollBehavior,
-            activeScrollBehavior = activeScroll,
-            landscape = landscape,
-            direction = direction,
-            contentPadding = contentPadding,
-            onRetry = { state.retry(category) },
-            onLoadMore = { state.loadMore(category) },
-            onWorkClick = onWorkClick,
-        )
+        if (category.isAlistDirectory) {
+            AsmrAlistDirectoryContent(
+                initialPath = "/asmr/中文音声",
+                currentTrackContentUri = currentTrackContentUri,
+                listState = listStates[page],
+                scrollBehavior = scrollBehavior,
+                activeScrollBehavior = activeScroll,
+                contentPadding = contentPadding,
+                showQuickChips = true,
+                onPlayTracks = onPlayTracks,
+                onSubtitleChanged = onSubtitleChanged,
+            )
+        } else {
+            val feed = state.feedFor(category)
+            AsmrWorkGridPage(
+                pageKey = category.name,
+                works = feed.works,
+                loading = feed.loading,
+                loadingMore = feed.loadingMore,
+                loaded = feed.loaded,
+                failed = feed.failed,
+                hasMore = feed.hasMore,
+                listState = listStates[page],
+                scrollBehavior = scrollBehavior,
+                activeScrollBehavior = activeScroll,
+                landscape = landscape,
+                direction = direction,
+                contentPadding = contentPadding,
+                onRetry = { state.retry(category) },
+                onLoadMore = { state.loadMore(category) },
+                onWorkClick = onWorkClick,
+            )
+        }
     }
 }
 
@@ -319,12 +354,16 @@ internal fun AsmrSearchResultsScreen(
     listState: LazyListState,
     scrollBehavior: ScrollBehavior,
     onWorkClick: (AsmrWork) -> Unit,
+    onOpenAlistDir: (String) -> Unit,
+    onPlayTracks: (List<MusicTrack>, Int, Long) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as MeloxApplication }
     val scope = rememberCoroutineScope()
+    var sourceTab by rememberSaveable { mutableIntStateOf(0) } // 0 = ASMR.one, 1 = ASMR.gay
+
     var works by remember { mutableStateOf<List<AsmrWork>>(emptyList()) }
     var page by remember { mutableStateOf(1) }
     var hasMore by remember { mutableStateOf(false) }
@@ -333,20 +372,22 @@ internal fun AsmrSearchResultsScreen(
     var loaded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
 
-    fun runSearch(targetPage: Int, append: Boolean) {
+    var alistEntries by remember { mutableStateOf<List<AlistEntry>>(emptyList()) }
+    var alistPage by remember { mutableStateOf(1) }
+    var alistHasMore by remember { mutableStateOf(false) }
+    var alistLoading by remember { mutableStateOf(false) }
+    var alistLoadingMore by remember { mutableStateOf(false) }
+    var alistLoaded by remember { mutableStateOf(false) }
+    var alistFailed by remember { mutableStateOf(false) }
+
+    fun runOneSearch(targetPage: Int, append: Boolean) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            works = emptyList()
-            loaded = false
-            loading = false
-            failed = false
+            works = emptyList(); loaded = false; loading = false; failed = false
             return
         }
         scope.launch {
-            if (append) loadingMore = true else {
-                loading = true
-                failed = false
-            }
+            if (append) loadingMore = true else { loading = true; failed = false }
             try {
                 val res = app.asmrApi.searchWorks(
                     keyword = trimmed,
@@ -371,40 +412,213 @@ internal fun AsmrSearchResultsScreen(
         }
     }
 
-    LaunchedEffect(query, subtitleOnly) {
+    fun runAlistSearch(targetPage: Int, append: Boolean) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            works = emptyList()
-            loaded = false
-            loading = false
-            return@LaunchedEffect
+            alistEntries = emptyList(); alistLoaded = false; alistLoading = false; alistFailed = false
+            return
         }
-        delay(320L)
-        runSearch(1, append = false)
+        scope.launch {
+            if (append) alistLoadingMore = true else { alistLoading = true; alistFailed = false }
+            try {
+                val res = app.alistApi.search(keywords = trimmed, page = targetPage, perPage = 40)
+                val filtered = res.entries.filter { it.isDir || it.isAudio }
+                alistEntries = if (append) (alistEntries + filtered).distinctBy(AlistEntry::path) else filtered
+                alistPage = targetPage
+                alistHasMore = res.hasMore
+                alistLoaded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!append) alistFailed = true
+                alistLoaded = true
+            } finally {
+                alistLoading = false
+                alistLoadingMore = false
+            }
+        }
     }
 
+    LaunchedEffect(query, subtitleOnly, sourceTab) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            works = emptyList(); alistEntries = emptyList()
+            loaded = false; alistLoaded = false
+            loading = false; alistLoading = false
+            return@LaunchedEffect
+        }
+        delay(300L)
+        if (sourceTab == 0) runOneSearch(1, append = false)
+        else runAlistSearch(1, append = false)
+    }
+
+    val searchTabs = listOf(
+        stringResource(R.string.asmr_search_tab_one),
+        stringResource(R.string.asmr_search_tab_gay),
+    )
     val window = adaptiveWindowSize()
     val landscape = window.width > window.height
     val direction = LocalLayoutDirection.current
-    AsmrWorkGridPage(
-        pageKey = "search_$query",
-        works = works,
-        loading = loading,
-        loadingMore = loadingMore,
-        loaded = loaded,
-        failed = failed,
-        hasMore = hasMore,
-        listState = listState,
-        scrollBehavior = scrollBehavior,
-        activeScrollBehavior = scrollBehavior,
-        landscape = landscape,
-        direction = direction,
-        contentPadding = contentPadding,
-        onRetry = { runSearch(1, append = false) },
-        onLoadMore = { runSearch(page + 1, append = true) },
-        onWorkClick = onWorkClick,
-        modifier = modifier,
-    )
+    val folderIcon = remember { MiuixIcons.Symbol.Folder.toImageVector() }
+    val audioIcon = remember { MiuixIcons.Symbol.Music1.toImageVector() }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = contentPadding.calculateTopPadding() + 4.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            TabRow(
+                tabs = searchTabs,
+                selectedTabIndex = sourceTab,
+                onTabSelected = { sourceTab = it },
+                minWidth = 110.dp,
+                maxWidth = 160.dp,
+            )
+        }
+        val innerPadding = PaddingValues(
+            start = contentPadding.calculateLeftPadding(direction),
+            top = 4.dp,
+            end = contentPadding.calculateRightPadding(direction),
+            bottom = contentPadding.calculateBottomPadding(),
+        )
+        if (sourceTab == 0) {
+            AsmrWorkGridPage(
+                pageKey = "search_$query",
+                works = works,
+                loading = loading,
+                loadingMore = loadingMore,
+                loaded = loaded,
+                failed = failed,
+                hasMore = hasMore,
+                listState = listState,
+                scrollBehavior = scrollBehavior,
+                activeScrollBehavior = scrollBehavior,
+                landscape = landscape,
+                direction = direction,
+                contentPadding = innerPadding,
+                onRetry = { runOneSearch(1, append = false) },
+                onLoadMore = { runOneSearch(page + 1, append = true) },
+                onWorkClick = onWorkClick,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                contentPadding = innerPadding.adjustPadding(bottom = { it + 16.dp }),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .scrollEndHaptic()
+                    .overScrollVertical(scrollBehavior = scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                overscrollEffect = null,
+            ) {
+                when {
+                    alistLoading && alistEntries.isEmpty() -> item(key = "alist_s_loading") {
+                        CloudPlaylistsLoadingCard()
+                    }
+                    alistFailed && alistEntries.isEmpty() -> item(key = "alist_s_error") {
+                        CloudPlaylistsMessageCard(
+                            message = stringResource(R.string.asmr_load_failed),
+                            actionLabel = stringResource(R.string.cloud_library_retry),
+                            onAction = { runAlistSearch(1, append = false) },
+                        )
+                    }
+                    alistEntries.isEmpty() && alistLoaded -> item(key = "alist_s_empty") {
+                        CloudPlaylistsMessageCard(
+                            message = stringResource(R.string.asmr_empty),
+                            actionLabel = stringResource(R.string.cloud_library_refresh),
+                            onAction = { runAlistSearch(1, append = false) },
+                        )
+                    }
+                    else -> {
+                        items(alistEntries, key = { it.path }) { entry ->
+                            val parentPath = AlistApiClient.parentPathOf(entry.path)
+                            PageCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .padding(bottom = 8.dp),
+                            ) {
+                                if (entry.isDir) {
+                                    ArrowPreference(
+                                        title = entry.name,
+                                        summary = parentPath,
+                                        startAction = {
+                                            Icon(
+                                                imageVector = folderIcon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(22.dp),
+                                                tint = MiuixTheme.colorScheme.primary,
+                                            )
+                                        },
+                                        onClick = { onOpenAlistDir(entry.path) },
+                                    )
+                                } else {
+                                    val sizeLabel = if (entry.sizeBytes > 0L) " · ${formatCacheBytes(entry.sizeBytes)}" else ""
+                                    BasicComponent(
+                                        title = entry.name,
+                                        summary = "$parentPath$sizeLabel",
+                                        startAction = {
+                                            Icon(
+                                                imageVector = audioIcon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                            )
+                                        },
+                                        onClick = {
+                                            val folderName = parentPath.substringAfterLast('/').ifBlank { "ASMR.gay" }
+                                            val rec = AlistTrackRecord(
+                                                path = entry.path,
+                                                title = entry.name,
+                                                artist = AlistApiClient.parentPathOf(parentPath).substringAfterLast('/').ifBlank { "ASMR.gay" },
+                                                album = folderName,
+                                                sign = entry.sign,
+                                            )
+                                            app.asmrStore.registerAlistTracks(listOf(rec))
+                                            val resumeMs = app.asmrStore.resumePositionMs(rec.contentUri)
+                                            onPlayTracks(
+                                                listOf(rec.toMusicTrack()),
+                                                0,
+                                                if (resumeMs > 0L) resumeMs else androidx.media3.common.C.TIME_UNSET,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (alistHasMore) {
+                            item(key = "alist_s_more") {
+                                PageCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                        .padding(bottom = 12.dp),
+                                ) {
+                                    BasicComponent(
+                                        onClick = if (alistLoadingMore) null else ({ runAlistSearch(alistPage + 1, append = true) }),
+                                    ) {
+                                        Text(
+                                            text = if (alistLoadingMore) {
+                                                stringResource(R.string.cloud_home_quick_loading)
+                                            } else {
+                                                stringResource(R.string.asmr_load_more)
+                                            },
+                                            style = MiuixTheme.textStyles.button,
+                                            color = MiuixTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

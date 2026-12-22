@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.milu.music.MeloxApplication
-import com.milu.music.asmr.asmrTrackRef
+import com.milu.music.asmr.isAsmrSpaceTrack
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.data.library.PlaceholderArtworkPalette
 import com.milu.music.data.library.probeMp4FileType
@@ -657,7 +657,7 @@ private fun rememberArtworkBitmapForTargetSize(
         createArtworkCacheKey(contentUri, dateModifiedEpochSeconds, fileSizeBytes, targetSizePx)
     }
     val cloudTrackId = contentUri.cloudSongId()
-    val isAsmr = contentUri.asmrTrackRef() != null
+    val isAsmr = contentUri.isAsmrSpaceTrack()
     val memoryResult = remember(cacheKey) { ArtworkCache.get(cacheKey) }
     val result = memoryResult ?: rememberArtworkLoad(cacheKey) {
         if (cloudTrackId != null) {
@@ -730,7 +730,7 @@ internal suspend fun loadArtworkBitmap(
     )
     val appContext = context.applicationContext
     val cloudTrackId = contentUri.cloudSongId()
-    val isAsmr = contentUri.asmrTrackRef() != null
+    val isAsmr = contentUri.isAsmrSpaceTrack()
     val result = if (cloudTrackId != null) {
         ArtworkCache.getOrLoadSuspend(
             appContext,
@@ -841,7 +841,7 @@ internal suspend fun loadFullPlayerArtworkBitmap(
     )
     val appContext = context.applicationContext
     val cloudTrackId = contentUri.cloudSongId()
-    val isAsmr = contentUri.asmrTrackRef() != null
+    val isAsmr = contentUri.isAsmrSpaceTrack()
     val result = if (cloudTrackId != null) {
         ArtworkCache.getOrLoadSuspend(
             context = appContext,

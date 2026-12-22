@@ -222,6 +222,9 @@ internal fun AsmrHomeScreen(
 
         item(key = "asmr_quick_row", contentType = "quick") {
             val actions = listOf(
+                Triple(stringResource(R.string.asmr_cat_chinese_gay), heartIcon) {
+                    onSelectDiscoverCategory(AsmrDiscoverCategory.CHINESE_GAY)
+                },
                 Triple(stringResource(R.string.asmr_home_quick_subtitle), subtitleIcon) {
                     onSelectDiscoverCategory(AsmrDiscoverCategory.SUBTITLED)
                 },
@@ -233,9 +236,6 @@ internal fun AsmrHomeScreen(
                 },
                 Triple(stringResource(R.string.asmr_home_quick_rated), ratedIcon) {
                     onSelectDiscoverCategory(AsmrDiscoverCategory.RATED)
-                },
-                Triple(stringResource(R.string.asmr_cat_sleep), heartIcon) {
-                    onSelectDiscoverCategory(AsmrDiscoverCategory.SLEEP)
                 },
                 Triple(stringResource(R.string.asmr_home_quick_refresh), refreshIcon) {
                     loadHome()

@@ -23,8 +23,11 @@ internal class AsmrStore(context: Context) {
     private val recentFile = File(dir, "recent.json")
     private val tracksFile = File(dir, "tracks.json")
     private val resumeFile = File(dir, "resume.json")
+    private val alistTracksFile = File(dir, "alist_tracks.json")
+    private val alistFavDirsFile = File(dir, "alist_fav_dirs.json")
 
     private val trackRegistry = ConcurrentHashMap<String, AsmrTrackRecord>()
+    private val alistTrackRegistry = ConcurrentHashMap<String, AlistTrackRecord>()
     private val resumeMap = ConcurrentHashMap<String, AsmrResumeEntry>()
 
     private val _mirrorUrl = MutableStateFlow(
@@ -34,11 +37,21 @@ internal class AsmrStore(context: Context) {
     )
     val mirrorUrl: StateFlow<String> = _mirrorUrl.asStateFlow()
 
+    private val _alistMirrorUrl = MutableStateFlow(
+        prefs.getString(KEY_ALIST_MIRROR, AlistApiClient.DEFAULT_MIRROR)
+            ?.takeIf { it.isNotBlank() }
+            ?: AlistApiClient.DEFAULT_MIRROR,
+    )
+    val alistMirrorUrl: StateFlow<String> = _alistMirrorUrl.asStateFlow()
+
     private val _account = MutableStateFlow(loadAccount())
     val account: StateFlow<AsmrAccount?> = _account.asStateFlow()
 
     private val _favorites = MutableStateFlow(loadWorks(favoritesFile))
     val favorites: StateFlow<List<AsmrWork>> = _favorites.asStateFlow()
+
+    private val _alistFavoriteDirs = MutableStateFlow(loadAlistFavDirs())
+    val alistFavoriteDirs: StateFlow<List<AlistFavoriteDir>> = _alistFavoriteDirs.asStateFlow()
 
     private val _recentWorks = MutableStateFlow(loadWorks(recentFile))
     val recentWorks: StateFlow<List<AsmrWork>> = _recentWorks.asStateFlow()
@@ -48,6 +61,7 @@ internal class AsmrStore(context: Context) {
 
     init {
         loadTrackRegistry()
+        loadAlistTrackRegistry()
         loadResumeMap()
     }
 
@@ -57,6 +71,57 @@ internal class AsmrStore(context: Context) {
         prefs.edit().putString(KEY_MIRROR, clean).apply()
         _mirrorUrl.value = clean
     }
+
+    fun setAlistMirrorUrl(url: String) {
+        val clean = url.trim().removeSuffix("/")
+        if (!clean.startsWith("http://") && !clean.startsWith("https://")) return
+        prefs.edit().putString(KEY_ALIST_MIRROR, clean).apply()
+        _alistMirrorUrl.value = clean
+    }
+
+    fun isAlistFavorite(path: String): Boolean {
+        val normalized = AlistApiClient.normalizePath(path)
+        return _alistFavoriteDirs.value.any { it.path == normalized }
+    }
+
+    fun toggleAlistFavorite(name: String, path: String, coverUrl: String = ""): Boolean {
+        val normalized = AlistApiClient.normalizePath(path)
+        val current = _alistFavoriteDirs.value
+        val exists = current.any { it.path == normalized }
+        val updated = if (exists) {
+            current.filterNot { it.path == normalized }
+        } else {
+            listOf(AlistFavoriteDir(name = name.ifBlank { normalized.substringAfterLast('/') }, path = normalized, coverUrl = coverUrl)) +
+                current.filterNot { it.path == normalized }
+        }
+        _alistFavoriteDirs.value = updated
+        saveAlistFavDirs(updated)
+        return !exists
+    }
+
+    fun registerAlistTracks(records: List<AlistTrackRecord>) {
+        if (records.isEmpty()) return
+        for (rec in records) {
+            alistTrackRegistry[rec.contentUri] = rec
+        }
+        if (alistTrackRegistry.size > MAX_TRACK_REGISTRY) {
+            val keys = alistTrackRegistry.keys.take(alistTrackRegistry.size - MAX_TRACK_REGISTRY)
+            keys.forEach { alistTrackRegistry.remove(it) }
+        }
+        saveAlistTrackRegistry()
+    }
+
+    fun updateAlistTrackSubtitle(contentUri: String, subtitlePath: String?, subtitleSign: String, subtitleTitle: String?) {
+        val existing = alistTrackRegistry[contentUri] ?: return
+        alistTrackRegistry[contentUri] = existing.copy(
+            subtitlePath = subtitlePath,
+            subtitleSign = subtitleSign,
+            subtitleTitle = subtitleTitle,
+        )
+        saveAlistTrackRegistry()
+    }
+
+    fun alistTrackRecord(contentUri: String): AlistTrackRecord? = alistTrackRegistry[contentUri]
 
     fun setAccount(account: AsmrAccount?) {
         if (account == null) {
@@ -124,6 +189,7 @@ internal class AsmrStore(context: Context) {
     }
 
     fun resolveCoverUrl(contentUri: String): String? {
+        alistTrackRegistry[contentUri]?.coverUrl?.takeIf { it.isNotBlank() }?.let { return it }
         trackRegistry[contentUri]?.coverUrl?.takeIf { it.isNotBlank() }?.let { return it }
         val ref = contentUri.asmrTrackRef() ?: return null
         val base = _mirrorUrl.value.removeSuffix("/")
@@ -142,7 +208,8 @@ internal class AsmrStore(context: Context) {
     }
 
     fun recordResumePosition(contentUri: String, title: String, positionMs: Long, durationMs: Long) {
-        val ref = contentUri.asmrTrackRef() ?: return
+        val workId = contentUri.asmrTrackRef()?.workId
+            ?: if (contentUri.alistTrackPath() != null) 0L else return
         if (positionMs < MIN_RESUME_SAVE_MS) return
         val normalizedPos = if (durationMs > 0L && positionMs >= durationMs - RESUME_END_MARGIN_MS) {
             0L
@@ -151,7 +218,7 @@ internal class AsmrStore(context: Context) {
         }
         val entry = AsmrResumeEntry(
             contentUri = contentUri,
-            workId = ref.workId,
+            workId = workId,
             trackTitle = title,
             positionMs = normalizedPos,
             durationMs = durationMs.coerceAtLeast(0L),
@@ -337,9 +404,93 @@ internal class AsmrStore(context: Context) {
         }
     }
 
+    private fun loadAlistFavDirs(): List<AlistFavoriteDir> = runCatching {
+        if (!alistFavDirsFile.isFile) return emptyList()
+        val arr = JSONArray(alistFavDirsFile.readText(Charsets.UTF_8))
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val path = o.optString("path").trim()
+                if (path.isEmpty()) continue
+                add(
+                    AlistFavoriteDir(
+                        name = o.optString("name").ifBlank { path.substringAfterLast('/') },
+                        path = path,
+                        coverUrl = o.optString("coverUrl"),
+                    ),
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveAlistFavDirs(dirs: List<AlistFavoriteDir>) {
+        runCatching {
+            val arr = JSONArray()
+            for (d in dirs) {
+                arr.put(
+                    JSONObject()
+                        .put("name", d.name)
+                        .put("path", d.path)
+                        .put("coverUrl", d.coverUrl),
+                )
+            }
+            writeAtomically(alistFavDirsFile, arr.toString())
+        }.onFailure { Log.w(TAG, "Failed to save alist fav dirs", it) }
+    }
+
+    private fun loadAlistTrackRegistry() {
+        runCatching {
+            if (!alistTracksFile.isFile) return
+            val arr = JSONArray(alistTracksFile.readText(Charsets.UTF_8))
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val path = o.optString("path").trim()
+                if (path.isEmpty()) continue
+                val rec = AlistTrackRecord(
+                    path = path,
+                    title = o.optString("title"),
+                    artist = o.optString("artist"),
+                    album = o.optString("album"),
+                    coverUrl = o.optString("coverUrl"),
+                    rawUrl = o.optString("rawUrl"),
+                    sign = o.optString("sign"),
+                    subtitlePath = o.optString("subtitlePath").takeIf { it.isNotBlank() },
+                    subtitleSign = o.optString("subtitleSign"),
+                    subtitleTitle = o.optString("subtitleTitle").takeIf { it.isNotBlank() },
+                    durationMs = o.optLong("durationMs", 0L),
+                )
+                alistTrackRegistry[rec.contentUri] = rec
+            }
+        }
+    }
+
+    private fun saveAlistTrackRegistry() {
+        runCatching {
+            val arr = JSONArray()
+            for (rec in alistTrackRegistry.values) {
+                arr.put(
+                    JSONObject()
+                        .put("path", rec.path)
+                        .put("title", rec.title)
+                        .put("artist", rec.artist)
+                        .put("album", rec.album)
+                        .put("coverUrl", rec.coverUrl)
+                        .put("rawUrl", rec.rawUrl)
+                        .put("sign", rec.sign)
+                        .put("subtitlePath", rec.subtitlePath.orEmpty())
+                        .put("subtitleSign", rec.subtitleSign)
+                        .put("subtitleTitle", rec.subtitleTitle.orEmpty())
+                        .put("durationMs", rec.durationMs),
+                )
+            }
+            writeAtomically(alistTracksFile, arr.toString())
+        }.onFailure { Log.w(TAG, "Failed to save alist tracks", it) }
+    }
+
     private companion object {
         const val TAG = "AsmrStore"
         const val KEY_MIRROR = "mirror_url"
+        const val KEY_ALIST_MIRROR = "alist_mirror_url"
         const val KEY_ACCOUNT_USER = "account_user"
         const val KEY_ACCOUNT_TOKEN = "account_token"
         const val MAX_RECENT_WORKS = 80

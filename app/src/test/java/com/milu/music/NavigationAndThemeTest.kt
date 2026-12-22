@@ -59,7 +59,7 @@ class NavigationAndThemeTest {
         for (route in AppRoute.entries - setOf(AppRoute.BACKUP, AppRoute.INTERFACE_STYLE,
             AppRoute.SCAN_SETTINGS, AppRoute.MUSIC_STATISTICS, AppRoute.BLOCKED_FOLDERS, AppRoute.HIDDEN_SONGS,
             AppRoute.INTERNAL_STORAGE, AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS,
-            AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL)) {
+            AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL, AppRoute.SPONSOR)) {
             assertEquals(route, route.restoredRoute())
         }
     }

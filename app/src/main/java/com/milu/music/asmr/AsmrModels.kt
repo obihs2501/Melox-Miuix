@@ -38,9 +38,95 @@ internal fun String.asmrTrackRef(): AsmrTrackRef? {
     return AsmrTrackRef(workId, hash)
 }
 
-/** True for any remote track playable by the unified ExoPlayer pipeline (NetEase or ASMR.one). */
+internal fun alistTrackUri(path: String): String {
+    val normalized = if (path.startsWith('/')) path else "/$path"
+    val encoded = URLEncoder.encode(normalized, "UTF-8")
+    return "asmr://alist/$encoded"
+}
+
+internal fun String.alistTrackPath(): String? {
+    if (!startsWith("asmr://alist/")) return null
+    val raw = removePrefix("asmr://alist/")
+    if (raw.isBlank()) return null
+    return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+        .takeIf { it.isNotBlank() }
+}
+
+internal fun String.isAsmrSpaceTrack(): Boolean =
+    asmrTrackRef() != null || alistTrackPath() != null
+
+/** True for any remote track playable by the unified ExoPlayer pipeline (NetEase, ASMR.one, or ASMR.gay/AList). */
 internal fun String.isPlayableRemoteTrack(): Boolean =
-    cloudSongId() != null || asmrTrackRef() != null
+    cloudSongId() != null || isAsmrSpaceTrack()
+
+internal fun alistStableId(path: String): Long {
+    val h1 = path.hashCode().toLong()
+    val h2 = path.reversed().hashCode().toLong()
+    val combined = (h1 * 1_000_003L) xor h2
+    val positive = (combined.absoluteValue % 700_000_000_000L) + 900_000_000_000L
+    return -positive
+}
+
+internal data class AlistEntry(
+    val name: String,
+    val path: String,
+    val isDir: Boolean,
+    val sizeBytes: Long = 0L,
+    val modified: String = "",
+    val sign: String = "",
+    val thumb: String = "",
+) {
+    val isAudio: Boolean
+        get() = !isDir && name.substringAfterLast('.', "").lowercase() in ALIST_AUDIO_EXTS
+
+    val isSubtitle: Boolean
+        get() = !isDir && AsmrSubtitleMatcher.isSubtitleFileName(name)
+
+    val isImage: Boolean
+        get() = !isDir && name.substringAfterLast('.', "").lowercase() in ALIST_IMAGE_EXTS
+}
+
+internal data class AlistFavoriteDir(
+    val name: String,
+    val path: String,
+    val coverUrl: String = "",
+)
+
+internal data class AlistTrackRecord(
+    val path: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val coverUrl: String = "",
+    val rawUrl: String = "",
+    val sign: String = "",
+    val subtitlePath: String? = null,
+    val subtitleSign: String = "",
+    val subtitleTitle: String? = null,
+    val durationMs: Long = 0L,
+) {
+    val contentUri: String
+        get() = alistTrackUri(path)
+
+    fun toMusicTrack(): MusicTrack = MusicTrack(
+        id = alistStableId(path),
+        title = title,
+        artist = artist.ifBlank { album }.ifBlank { null },
+        album = album.ifBlank { null },
+        durationMs = durationMs.coerceAtLeast(0L),
+        dateAddedEpochSeconds = 0L,
+        dateModifiedEpochSeconds = 0L,
+        fileName = title,
+        fileSizeBytes = 0L,
+        contentUri = contentUri,
+        titleSectionKey = "#",
+        titleSortKey = title.lowercase(),
+        audioPropertiesScanned = true,
+    )
+}
+
+private val ALIST_AUDIO_EXTS = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "alac")
+private val ALIST_IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "bmp")
 
 internal data class AsmrTag(
     val id: Long,
