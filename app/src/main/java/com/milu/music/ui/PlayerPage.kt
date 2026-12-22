@@ -42,6 +42,7 @@ internal fun PlayerPage(
     scrollBehavior: ScrollBehavior,
     useSmallTopAppBar: Boolean,
     isRootPage: Boolean = true,
+    allowHorizontalEdgeHandoff: Boolean = false,
     hasAlphabetIndex: Boolean = false,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -90,7 +91,13 @@ internal fun PlayerPage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isRootPage) Modifier.nestedScroll(RootPageHorizontalEdgeGuard) else Modifier)
+                .then(
+                    if (isRootPage && !allowHorizontalEdgeHandoff) {
+                        Modifier.nestedScroll(RootPageHorizontalEdgeGuard)
+                    } else {
+                        Modifier
+                    },
+                )
                 .then(if (showingSearch) Modifier else Modifier.refreshFixedWallpaperSample()),
         ) {
             content(

@@ -153,6 +153,8 @@ import com.milu.music.ui.screen.library.LikedSongsHeader
 import com.milu.music.ui.screen.library.rememberCloudLikedSongsState
 import com.milu.music.ui.screen.library.rememberCloudRecentSongsState
 import com.milu.music.ui.navigation.secondaryPageEnterMotion
+import com.milu.music.ui.screen.discover.DiscoverCategory
+import com.milu.music.ui.screen.discover.DiscoverCategoryTabBar
 import com.milu.music.ui.screen.discover.DiscoverScreen
 import com.milu.music.ui.screen.discover.rememberDiscoverPlaylistsState
 import com.milu.music.ui.screen.home.CloudHomeListKind
@@ -202,6 +204,7 @@ import com.milu.music.ui.viewmodel.MeloxViewModel
 import com.milu.music.ui.viewmodel.AppUiState
 import com.milu.music.ui.theme.MeloxTheme
 import com.milu.music.ui.theme.rememberPlaybackContentColor
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.milu.music.ui.theme.isInDarkTheme
 import com.milu.music.ui.component.library.LocalSongListArtworkVisible
@@ -937,12 +940,10 @@ fun MeloxApp(
                 },
             ) {
             // Each page owns its top bar so the title moves with the Pager, like the Miuix demo.
-            val rootPageNestedScroll = if (requestedBottomBarStyle == BottomBarStyle.GLASS && !landscape) {
-                // Let the root scrollable settle edge drags handed off by its preview rows.
-                remember { object : NestedScrollConnection { } }
-            } else {
-                PagerDefaults.pageNestedScrollConnection(pagerState, Orientation.Horizontal)
-            }
+            // Always forward descendant horizontal edge leftovers to the root pager so
+            // nested pagers (like Discover categories) can seamlessly hand off at their edges
+            // while pages using RootPageHorizontalEdgeGuard stay isolated.
+            val rootPageNestedScroll = PagerDefaults.pageNestedScrollConnection(pagerState, Orientation.Horizontal)
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -1095,65 +1096,84 @@ fun MeloxApp(
                         }
                     }
 
-                    SONGS_TAB_INDEX -> PlayerPage(
-                        title = musicTitle,
-                        outerPadding = outerPadding,
-                        scrollBehavior = songsScrollBehavior,
-                        useSmallTopAppBar = useSmallTopAppBar,
-                        actions = {
-                            val toggleSearch = {
-                                songSearchVisible = !songSearchVisible
-                                songSearchFocused = songSearchVisible
+                    SONGS_TAB_INDEX -> {
+                        val discoverPagerState = rememberPagerState(
+                            initialPage = DiscoverCategory.entries.indexOf(discoverPlaylists.category).coerceAtLeast(0),
+                            pageCount = { DiscoverCategory.entries.size },
+                        )
+                        PlayerPage(
+                            title = musicTitle,
+                            outerPadding = outerPadding,
+                            scrollBehavior = songsScrollBehavior,
+                            useSmallTopAppBar = useSmallTopAppBar,
+                            allowHorizontalEdgeHandoff = true,
+                            actions = {
+                                val toggleSearch = {
+                                    songSearchVisible = !songSearchVisible
+                                    songSearchFocused = songSearchVisible
+                                }
+                                val searchInBottomBar = publishLibraryBottomSearchAction(
+                                    visible = songSearchVisible,
+                                    bottomActionActive = navigationPresentationPage == SONGS_TAB_INDEX,
+                                    onClick = toggleSearch,
+                                )
+                                if (!searchInBottomBar) {
+                                    LibrarySearchButton(visible = songSearchVisible, onClick = toggleSearch)
+                                }
+                            },
+                            bottomContent = {
+                                LibrarySearchBar(
+                                    visible = songSearchVisible,
+                                    focused = songSearchFocused,
+                                    backEnabled = pagerState.currentPage == SONGS_TAB_INDEX,
+                                    queryState = songSearchQuery,
+                                    label = stringResource(R.string.search_hint),
+                                    onFocusedChange = { songSearchFocused = it },
+                                    onVisibleChange = { visible ->
+                                        songSearchVisible = visible
+                                        if (!visible) {
+                                            songSearchFocused = false
+                                        }
+                                    },
+                                )
+                                if (LocalGlassSearchQuery.current == null) {
+                                    DiscoverCategoryTabBar(
+                                        selectedIndex = discoverPagerState.targetPage,
+                                        onSelect = { index ->
+                                            DiscoverCategory.entries.getOrNull(index)?.let {
+                                                discoverPlaylists.select(it, debounce = false)
+                                            }
+                                            rootScope.launch { discoverPagerState.springAnimateToPage(index) }
+                                        },
+                                    )
+                                }
+                            },
+                        ) { contentPadding, scrollBehavior ->
+                            val discoverSearchDraft = LocalGlassSearchQuery.current
+                            if (discoverSearchDraft != null) {
+                                CloudSearchResultsScreen(
+                                    query = discoverSearchDraft,
+                                    onQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
+                                    contentPadding = contentPadding,
+                                    scrollBehavior = scrollBehavior,
+                                    listState = songsSearchListState,
+                                    currentTrackId = currentTrackId,
+                                    currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                    onTrackClick = onSongListTrackClick,
+                                    onAddToQueue = viewModel::insertIntoQueue,
+                                    onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
+                                    onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
+                                )
+                            } else {
+                                DiscoverScreen(
+                                    state = discoverPlaylists,
+                                    pagerState = discoverPagerState,
+                                    listState = songsListState,
+                                    scrollBehavior = scrollBehavior,
+                                    onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
+                                    contentPadding = contentPadding,
+                                )
                             }
-                            val searchInBottomBar = publishLibraryBottomSearchAction(
-                                visible = songSearchVisible,
-                                bottomActionActive = navigationPresentationPage == SONGS_TAB_INDEX,
-                                onClick = toggleSearch,
-                            )
-                            if (!searchInBottomBar) {
-                                LibrarySearchButton(visible = songSearchVisible, onClick = toggleSearch)
-                            }
-                        },
-                        bottomContent = {
-                            LibrarySearchBar(
-                                visible = songSearchVisible,
-                                focused = songSearchFocused,
-                                backEnabled = pagerState.currentPage == SONGS_TAB_INDEX,
-                                queryState = songSearchQuery,
-                                label = stringResource(R.string.search_hint),
-                                onFocusedChange = { songSearchFocused = it },
-                                onVisibleChange = { visible ->
-                                    songSearchVisible = visible
-                                    if (!visible) {
-                                        songSearchFocused = false
-                                    }
-                                },
-                            )
-                        },
-                    ) { contentPadding, scrollBehavior ->
-                        val discoverSearchDraft = LocalGlassSearchQuery.current
-                        if (discoverSearchDraft != null) {
-                            CloudSearchResultsScreen(
-                                query = discoverSearchDraft,
-                                onQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
-                                contentPadding = contentPadding,
-                                scrollBehavior = scrollBehavior,
-                                listState = songsSearchListState,
-                                currentTrackId = currentTrackId,
-                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
-                                onTrackClick = onSongListTrackClick,
-                                onAddToQueue = viewModel::insertIntoQueue,
-                                onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
-                                onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
-                            )
-                        } else {
-                            DiscoverScreen(
-                                state = discoverPlaylists,
-                                listState = songsListState,
-                                scrollBehavior = scrollBehavior,
-                                onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
-                                contentPadding = contentPadding,
-                            )
                         }
                     }
 
@@ -1320,8 +1340,7 @@ fun MeloxApp(
                 if (navBackStack.size > 1) navBackStack.subList(1, navBackStack.size).clear()
                 currentRoute = AppRoute.ROOT
             }
-            if (wideSidebar) playerPagerState.snapToPage(selectedTab)
-            else playerPagerState.animateToPage(selectedTab)
+            playerPagerState.animateToPage(selectedTab)
         }
         var customBackgroundBlurPreview by remember(settings.customBackgroundId) {
             mutableStateOf<Int?>(null)
