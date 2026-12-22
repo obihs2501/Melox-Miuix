@@ -39,14 +39,17 @@ import androidx.core.content.FileProvider
 import com.milu.music.MeloxApplication
 import com.milu.music.R
 import com.milu.music.asmr.AsmrScriptDocumentRequest
+import com.milu.music.asmr.ScriptTextEncoding
 import com.milu.music.asmr.alistTrackPath
 import com.milu.music.asmr.asmrTrackRef
+import com.milu.music.asmr.decodeSmartTextBytes
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.IconButton
 import com.milu.music.ui.component.LazyColumn
+import com.milu.music.ui.component.OverlayIconDropdownMenu
 import com.milu.music.ui.component.PageCard
 import com.milu.music.ui.component.PageScaffold
-import com.milu.music.ui.component.TopAppBar
+import com.milu.music.ui.component.SmallTopAppBar
 import com.milu.music.ui.component.TopBarBackdrop
 import com.milu.music.ui.component.adjustPadding
 import com.milu.music.ui.component.navigationBackIcon
@@ -57,21 +60,24 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Translate
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
  * Zero-dependency script reader for ASMR companions:
- * - `.pdf` scripts are rendered natively via Android's built-in [PdfRenderer] (handles scanned/illustrated PDFs).
- * - `.txt` / `.md` scripts are decoded with automatic charset detection and can optionally be bound
- *   as estimated-timing scrolling subtitles for the current track.
+ * - `.pdf` scripts are rendered natively via Android's built-in [PdfRenderer].
+ * - `.txt` / `.md` scripts auto-score UTF-8 / Shift_JIS / GB18030 to prevent Japanese mojibake,
+ *   provide a manual encoding switcher, and can be bound as estimated-timing scrolling subtitles.
  */
 @Composable
 internal fun AsmrScriptViewerScreen(
@@ -88,10 +94,17 @@ internal fun AsmrScriptViewerScreen(
 
     var loading by remember(request) { mutableStateOf(true) }
     var errorMsg by remember(request) { mutableStateOf<String?>(null) }
-    var textContent by remember(request) { mutableStateOf<String?>(null) }
+    var rawTextBytes by remember(request) { mutableStateOf<ByteArray?>(null) }
+    var encoding by remember(request) { mutableStateOf(ScriptTextEncoding.AUTO) }
     var pdfFile by remember(request) { mutableStateOf<File?>(null) }
     var pdfPages by remember(request) { mutableStateOf<List<Bitmap>>(emptyList()) }
     var retryToken by remember(request) { mutableIntStateOf(0) }
+
+    val decodedText = remember(rawTextBytes, encoding, request.title) {
+        rawTextBytes?.let { bytes ->
+            decodeSmartTextBytes(bytes = bytes, hintName = request.title, forced = encoding)
+        }
+    }
 
     DisposableEffect(pdfPages) {
         onDispose {
@@ -102,7 +115,7 @@ internal fun AsmrScriptViewerScreen(
     LaunchedEffect(request, retryToken) {
         loading = true
         errorMsg = null
-        textContent = null
+        rawTextBytes = null
         pdfFile = null
         pdfPages = emptyList()
         try {
@@ -114,7 +127,6 @@ internal fun AsmrScriptViewerScreen(
                         else -> throw IllegalStateException("Missing PDF source")
                     }
                     val dir = File(context.cacheDir, "asmr_scripts").apply { mkdirs() }
-                    // Keep disk tidy: retain at most 12 recent scripts.
                     dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach { it.delete() }
                     val safeName = "script_${(request.alistPath ?: request.directUrl ?: request.title).hashCode().toUInt()}.pdf"
                     File(dir, safeName).apply { writeBytes(bytes) }
@@ -123,15 +135,24 @@ internal fun AsmrScriptViewerScreen(
                 pdfFile = file
                 pdfPages = rendered
             } else {
-                val text = when {
-                    request.alistPath != null -> app.alistApi.fetchSubtitleText(request.alistPath, request.alistSign)
-                    request.directUrl != null -> app.asmrApi.fetchSubtitleText(request.directUrl)
-                    else -> null
+                val bytes = withContext(Dispatchers.IO) {
+                    when {
+                        request.alistPath != null -> app.alistApi.downloadFileBytes(
+                            request.alistPath,
+                            request.alistSign,
+                            maxBytes = 4 * 1024 * 1024,
+                        )
+                        request.directUrl != null -> app.asmrApi.downloadFileBytes(
+                            request.directUrl,
+                            maxBytes = 4 * 1024 * 1024,
+                        )
+                        else -> ByteArray(0)
+                    }
                 }
-                if (text.isNullOrBlank()) {
+                if (bytes.isEmpty()) {
                     errorMsg = "台本内容为空"
                 } else {
-                    textContent = text
+                    rawTextBytes = bytes
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -145,17 +166,24 @@ internal fun AsmrScriptViewerScreen(
 
     val backIcon = navigationBackIcon()
     val subtitleIcon = remember { MiuixIcons.Symbol.Translate.toImageVector() }
+    val tuneIcon = remember { MiuixIcons.Symbol.Tune.toImageVector() }
     val externalIcon = remember { MiuixIcons.Symbol.Share.toImageVector() }
     val targetBindUri = currentTrackContentUri ?: request.bindTargetUri
     val canBindAsSubtitle = !request.isPdf && targetBindUri != null &&
         (targetBindUri.alistTrackPath() != null || targetBindUri.asmrTrackRef() != null)
     val boundFormat = stringResource(R.string.asmr_detail_subtitle_bound)
     val openExternalFailedMsg = stringResource(R.string.asmr_script_open_external_failed)
+    val encodingLabels = mapOf(
+        ScriptTextEncoding.AUTO to stringResource(R.string.asmr_script_encoding_auto),
+        ScriptTextEncoding.UTF8 to stringResource(R.string.asmr_script_encoding_utf8),
+        ScriptTextEncoding.SHIFT_JIS to stringResource(R.string.asmr_script_encoding_sjis),
+        ScriptTextEncoding.GB18030 to stringResource(R.string.asmr_script_encoding_gb),
+    )
 
     PageScaffold(
         topBar = {
             TopBarBackdrop {
-                TopAppBar(
+                SmallTopAppBar(
                     title = request.title,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
@@ -168,6 +196,28 @@ internal fun AsmrScriptViewerScreen(
                         }
                     },
                     actions = {
+                        if (!request.isPdf && rawTextBytes != null) {
+                            OverlayIconDropdownMenu(
+                                entries = listOf(
+                                    DropdownEntry(
+                                        ScriptTextEncoding.entries.map { option ->
+                                            DropdownItem(
+                                                text = encodingLabels.getValue(option),
+                                                selected = option == encoding,
+                                                onClick = { encoding = option },
+                                            )
+                                        },
+                                    ),
+                                ),
+                                collapseOnSelection = true,
+                            ) {
+                                Icon(
+                                    imageVector = tuneIcon,
+                                    contentDescription = stringResource(R.string.asmr_script_encoding_title),
+                                    modifier = Modifier.topBarIconSize(),
+                                )
+                            }
+                        }
                         if (canBindAsSubtitle && targetBindUri != null) {
                             IconButton(
                                 onClick = {
@@ -297,7 +347,7 @@ internal fun AsmrScriptViewerScreen(
                     }
                 }
 
-                textContent != null -> item(key = "script_text") {
+                decodedText != null -> item(key = "script_text") {
                     PageCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -306,7 +356,7 @@ internal fun AsmrScriptViewerScreen(
                     ) {
                         SelectionContainer {
                             Text(
-                                text = textContent.orEmpty(),
+                                text = decodedText,
                                 style = MiuixTheme.textStyles.body1,
                                 color = MiuixTheme.colorScheme.onSurface,
                             )

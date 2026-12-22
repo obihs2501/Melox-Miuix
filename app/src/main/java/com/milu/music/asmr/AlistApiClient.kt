@@ -7,9 +7,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.nio.ByteBuffer
-import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
+import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
 import kotlinx.coroutines.CancellationException
@@ -17,6 +16,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal class AlistNotFoundException(
+    val missingPath: String,
+    val parentPath: String,
+    message: String = "目录不存在或已移动",
+) : IOException(message)
 
 internal data class AlistListPage(
     val path: String,
@@ -36,6 +41,13 @@ internal data class AlistListPage(
 internal class AlistApiClient(
     private val baseUrlProvider: () -> String,
 ) {
+    private val dirCache = ConcurrentHashMap<String, AlistListPage>()
+
+    fun cachedDir(path: String): AlistListPage? = dirCache[normalizePath(path)]
+
+    fun clearDirCache() {
+        dirCache.clear()
+    }
     private fun normalizedBase(raw: String): String =
         raw.trim().removeSuffix("/").ifBlank { DEFAULT_MIRROR }
 
@@ -63,10 +75,14 @@ internal class AlistApiClient(
         path: String,
         page: Int = 1,
         perPage: Int = 100,
+        forceRefresh: Boolean = false,
     ): AlistListPage {
         val safePath = normalizePath(path)
         val safePage = page.coerceAtLeast(1)
         val safePerPage = perPage.coerceIn(1, 200)
+        if (!forceRefresh && safePage == 1) {
+            dirCache[safePath]?.let { return it }
+        }
         val payload = JSONObject()
             .put("path", safePath)
             .put("password", "")
@@ -76,21 +92,70 @@ internal class AlistApiClient(
             .toString()
         val (_, body) = postJsonWithFallback("/api/fs/list", payload)
         val root = JSONObject(body)
-        if (root.optInt("code", 0) != 200) {
-            throw IOException(root.optString("message").ifBlank { "HTTP ${root.optInt("code")}" })
+        val code = root.optInt("code", 0)
+        if (code != 200) {
+            val msg = root.optString("message").ifBlank { "HTTP $code" }
+            if (safePath != "/" && isNotFoundMessage(msg)) {
+                val recovered = recoverMovedDir(safePath, safePage, safePerPage)
+                if (recovered != null) return recovered
+                throw AlistNotFoundException(
+                    missingPath = safePath,
+                    parentPath = parentPathOf(safePath),
+                    message = "该目录在站点中已移动或失效",
+                )
+            }
+            throw IOException(msg)
         }
         val data = root.optJSONObject("data") ?: JSONObject()
         val arr = data.optJSONArray("content") ?: JSONArray()
         val entries = parseEntries(arr, parentPath = safePath)
         val total = data.optInt("total", entries.size)
-        return AlistListPage(
+        val result = AlistListPage(
             path = safePath,
             entries = entries,
             total = total,
             page = safePage,
             perPage = safePerPage,
         )
+        if (safePage == 1) {
+            if (dirCache.size > MAX_DIR_CACHE_ENTRIES) dirCache.clear()
+            dirCache[safePath] = result
+        }
+        return result
     }
+
+    private suspend fun recoverMovedDir(
+        missingPath: String,
+        page: Int,
+        perPage: Int,
+    ): AlistListPage? {
+        val parent = parentPathOf(missingPath)
+        val targetName = missingPath.substringAfterLast('/')
+        if (targetName.isBlank()) return null
+        val parentPage = runCatching { listDir(parent, page = 1, perPage = 200) }.getOrNull() ?: return null
+        val targetNorm = normalizeFuzzyDirName(targetName)
+        val targetRj = extractRjWorkId(targetName)
+        val matched = parentPage.entries.firstOrNull { entry ->
+            entry.isDir && (
+                normalizeFuzzyDirName(entry.name) == targetNorm ||
+                    (targetRj != null && extractRjWorkId(entry.name) == targetRj)
+                )
+        } ?: return null
+        if (matched.path == missingPath) return null
+        return runCatching { listDir(matched.path, page = page, perPage = perPage) }.getOrNull()
+    }
+
+    private fun isNotFoundMessage(msg: String): Boolean {
+        val lower = msg.lowercase()
+        return "not found" in lower || "no such" in lower || "不存在" in lower
+    }
+
+    private fun normalizeFuzzyDirName(name: String): String =
+        Normalizer.normalize(name, Normalizer.Form.NFKC)
+            .replace("...", "…")
+            .replace("⋯", "…")
+            .replace(Regex("\\s+"), "")
+            .lowercase()
 
     suspend fun search(
         keywords: String,
@@ -161,7 +226,7 @@ internal class AlistApiClient(
         try {
             val url = resolveRawUrl(path, sign)
             val bytes = httpGetBytes(url)
-            decodeSubtitleBytes(bytes)
+            decodeSmartTextBytes(bytes, hintName = path.substringAfterLast('/'))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -284,27 +349,9 @@ internal class AlistApiClient(
         }
     }
 
-    private fun decodeSubtitleBytes(bytes: ByteArray): String {
-        if (bytes.isEmpty()) return ""
-        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
-            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
-        }
-        for (name in listOf("UTF-8", "GB18030", "Shift_JIS", "UTF-16")) {
-            val charset = runCatching { Charset.forName(name) }.getOrNull() ?: continue
-            val decoded = runCatching {
-                charset.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes))
-                    .toString()
-            }.getOrNull()
-            if (decoded != null) return decoded
-        }
-        return String(bytes, Charsets.UTF_8)
-    }
-
     companion object {
         private const val TAG = "AlistApi"
+        private const val MAX_DIR_CACHE_ENTRIES = 80
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024

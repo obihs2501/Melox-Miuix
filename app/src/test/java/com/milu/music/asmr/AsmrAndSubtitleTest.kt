@@ -154,4 +154,21 @@ class AsmrAndSubtitleTest {
         )
         assertEquals("cover_main.png", cover?.name)
     }
+
+    @Test
+    fun decodesShiftJisJapaneseAndGb18030ChineseWithoutMojibake() {
+        val jpOriginal = "「おかえりなさい！今日もゆっくり休んでね♪」\n生イキなメスガキ愛月千佳をわからせる音声台本です。"
+        val sjisBytes = jpOriginal.toByteArray(java.nio.charset.Charset.forName("Shift_JIS"))
+        val decodedJp = decodeSmartTextBytes(sjisBytes, hintName = "[RJ332077]音声台本.txt")
+        assertTrue("Expected Japanese kana, got: $decodedJp", decodedJp.contains("おかえりなさい"))
+        assertTrue("Expected 台本 text, got: $decodedJp", decodedJp.contains("わからせる"))
+
+        val zhOriginal = "欢迎回来，今天辛苦了，请放松心情闭上眼睛好好休息一下吧。"
+        val gbBytes = zhOriginal.toByteArray(java.nio.charset.Charset.forName("GB18030"))
+        val decodedZh = decodeSmartTextBytes(gbBytes, hintName = "中文台本.txt")
+        assertTrue("Expected Chinese text, got: $decodedZh", decodedZh.contains("放松心情"))
+
+        val utf8Bytes = "UTF-8 混合テスト与中文".toByteArray(Charsets.UTF_8)
+        assertEquals("UTF-8 混合テスト与中文", decodeSmartTextBytes(utf8Bytes))
+    }
 }

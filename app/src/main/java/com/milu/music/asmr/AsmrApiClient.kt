@@ -435,25 +435,8 @@ internal class AsmrApiClient(
         return "$baseUrl/api/media/stream/$hash"
     }
 
-    private fun decodeSubtitleBytes(bytes: ByteArray): String {
-        if (bytes.isEmpty()) return ""
-        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
-            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
-        }
-        val candidates = listOf("UTF-8", "GB18030", "Shift_JIS", "UTF-16")
-        for (name in candidates) {
-            val charset = runCatching { Charset.forName(name) }.getOrNull() ?: continue
-            val decoded = runCatching {
-                charset.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes))
-                    .toString()
-            }.getOrNull()
-            if (decoded != null) return decoded
-        }
-        return String(bytes, Charsets.UTF_8)
-    }
+    private fun decodeSubtitleBytes(bytes: ByteArray): String =
+        decodeSmartTextBytes(bytes, hintName = "RJ000000")
 
     companion object {
         private const val TAG = "AsmrApi"

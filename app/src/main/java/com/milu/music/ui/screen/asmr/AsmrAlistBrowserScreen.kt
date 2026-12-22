@@ -34,6 +34,7 @@ import com.milu.music.MeloxApplication
 import com.milu.music.R
 import com.milu.music.asmr.AlistApiClient
 import com.milu.music.asmr.AlistEntry
+import com.milu.music.asmr.AlistNotFoundException
 import com.milu.music.asmr.AlistSortOption
 import com.milu.music.asmr.AlistTrackRecord
 import com.milu.music.asmr.AsmrScriptDocumentRequest
@@ -52,7 +53,7 @@ import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.OverlayIconDropdownMenu
 import com.milu.music.ui.component.PageCard
 import com.milu.music.ui.component.PageScaffold
-import com.milu.music.ui.component.TopAppBar
+import com.milu.music.ui.component.SmallTopAppBar
 import com.milu.music.ui.component.TopBarBackdrop
 import com.milu.music.ui.component.adjustPadding
 import com.milu.music.ui.component.navigationBackIcon
@@ -104,24 +105,51 @@ internal fun AsmrAlistDirectoryContent(
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as MeloxApplication }
     val favDirs by app.asmrStore.alistFavoriteDirs.collectAsStateWithLifecycle()
+    val sortOption by app.asmrStore.alistSortOption.collectAsStateWithLifecycle()
 
     val normalizedPath = AlistApiClient.normalizePath(currentPath)
-    var sortOptionIndex by rememberSaveable { mutableIntStateOf(AlistSortOption.MODIFIED_DESC.ordinal) }
-    val sortOption = AlistSortOption.entries.getOrElse(sortOptionIndex) { AlistSortOption.MODIFIED_DESC }
-    var entries by remember { mutableStateOf<List<AlistEntry>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val scrollPositions = remember { mutableMapOf<String, Pair<Int, Int>>() }
+    var lastObservedPath by remember { mutableStateOf(normalizedPath) }
+    var entries by remember { mutableStateOf(app.alistApi.cachedDir(normalizedPath)?.entries.orEmpty()) }
+    var loading by remember { mutableStateOf(app.alistApi.cachedDir(normalizedPath) == null) }
     var failed by remember { mutableStateOf(false) }
+    var notFoundParentPath by remember { mutableStateOf<String?>(null) }
     var retryToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(normalizedPath, retryToken) {
-        loading = true
+        val isRetry = retryToken > 0
+        if (lastObservedPath != normalizedPath) {
+            scrollPositions[lastObservedPath] =
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            lastObservedPath = normalizedPath
+        }
+        val cached = if (!isRetry) app.alistApi.cachedDir(normalizedPath) else null
         failed = false
+        notFoundParentPath = null
+        if (cached != null) {
+            entries = cached.entries
+            loading = false
+            val saved = scrollPositions[normalizedPath] ?: (0 to 0)
+            listState.scrollToItem(saved.first, saved.second)
+            return@LaunchedEffect
+        }
+        loading = true
         try {
-            val page = app.alistApi.listDir(normalizedPath, page = 1, perPage = 200)
+            val page = app.alistApi.listDir(normalizedPath, page = 1, perPage = 200, forceRefresh = isRetry)
             entries = page.entries
-            registerDirectoryTracks(app, normalizedPath, page.entries)
+            registerDirectoryTracks(app, page.path, page.entries)
+            if (page.path != normalizedPath) {
+                lastObservedPath = page.path
+                onPathChange(page.path)
+            }
+            val saved = scrollPositions[page.path] ?: (0 to 0)
+            listState.scrollToItem(saved.first, saved.second)
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (notFound: AlistNotFoundException) {
+            failed = true
+            notFoundParentPath = notFound.parentPath
+            entries = emptyList()
         } catch (_: Exception) {
             failed = true
             entries = emptyList()
@@ -219,7 +247,7 @@ internal fun AsmrAlistDirectoryContent(
                                     DropdownItem(
                                         text = sortLabels.getValue(option),
                                         selected = option == sortOption,
-                                        onClick = { sortOptionIndex = option.ordinal },
+                                        onClick = { app.asmrStore.setAlistSortOption(option) },
                                     )
                                 },
                             ),
@@ -316,17 +344,38 @@ internal fun AsmrAlistDirectoryContent(
             }
 
             failed -> item(key = "alist_failed") {
+                val fallbackParent = notFoundParentPath
                 PageCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
                 ) {
-                    BasicComponent(
-                        title = stringResource(R.string.asmr_load_failed),
-                        summary = stringResource(R.string.cloud_library_retry),
-                        onClick = { retryToken++ },
-                    )
+                    if (fallbackParent != null) {
+                        BasicComponent(
+                            title = stringResource(R.string.asmr_alist_dir_moved),
+                            summary = normalizedPath,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.asmr_alist_open_parent),
+                            summary = fallbackParent,
+                            startAction = {
+                                Icon(
+                                    imageVector = upIcon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MiuixTheme.colorScheme.primary,
+                                )
+                            },
+                            onClick = { onPathChange(fallbackParent) },
+                        )
+                    } else {
+                        BasicComponent(
+                            title = stringResource(R.string.asmr_load_failed),
+                            summary = stringResource(R.string.cloud_library_retry),
+                            onClick = { retryToken++ },
+                        )
+                    }
                 }
             }
 
@@ -557,7 +606,7 @@ internal fun AsmrAlistBrowserScreen(
     PageScaffold(
         topBar = {
             TopBarBackdrop {
-                TopAppBar(
+                SmallTopAppBar(
                     title = title,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {

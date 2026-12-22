@@ -1392,6 +1392,10 @@ fun MeloxApp(
                         useSmallTopAppBar = useSmallTopAppBar,
                     ) { contentPadding, scrollBehavior ->
                         SettingsScreen(
+                            settings = settings,
+                            liquidGlassSupported = liquidGlassSupported,
+                            onBlurChange = viewModel::setBlurEnabled,
+                            onBottomBarStyleChange = viewModel::setBottomBarStyle,
                             onOpenThemeSettings = {
                                 themeSettingsListState.requestScrollToItem(0)
                                 themeSettingsScrollBehavior.state.heightOffset = 0f

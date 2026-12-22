@@ -1,12 +1,19 @@
 package com.milu.music.ui.screen.settings
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -18,16 +25,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.milu.music.BuildConfig
 import com.milu.music.MeloxApplication
 import com.milu.music.R
 import com.milu.music.asmr.AlistApiClient
 import com.milu.music.asmr.AsmrApiClient
+import com.milu.music.model.AppSettings
+import com.milu.music.model.BottomBarStyle
+import com.milu.music.model.ThemeMode
+import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.OverlayDialog
 import com.milu.music.ui.component.OverlayDialogActions
@@ -39,18 +52,39 @@ import com.milu.music.ui.locale.currentAppLanguage
 import com.milu.music.ui.locale.setAppLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Album1
+import top.yukonga.miuix.kmp.icon.symbol.Background
+import top.yukonga.miuix.kmp.icon.symbol.Compass
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.Profile
+import top.yukonga.miuix.kmp.icon.symbol.SoundWave
+import top.yukonga.miuix.kmp.icon.symbol.Starred
+import top.yukonga.miuix.kmp.icon.symbol.Translate
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 fun SettingsScreen(
+    settings: AppSettings,
+    liquidGlassSupported: Boolean,
+    onBlurChange: (Boolean) -> Unit,
+    onBottomBarStyleChange: (BottomBarStyle) -> Unit,
     onOpenThemeSettings: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onOpenPlaybackBehavior: () -> Unit,
@@ -62,9 +96,9 @@ fun SettingsScreen(
     scrollBehavior: ScrollBehavior,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
-    asmrSpaceEnabled: Boolean = false,
+    asmrSpaceEnabled: Boolean = settings.asmrSpaceEnabled,
     onAsmrSpaceEnabledChange: (Boolean) -> Unit = {},
-    asmrSubtitleOnly: Boolean = false,
+    asmrSubtitleOnly: Boolean = settings.asmrSubtitleOnly,
     onAsmrSubtitleOnlyChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -104,6 +138,51 @@ fun SettingsScreen(
     }
     val selectedAlistMirrorIndex = alistMirrorOptions.indexOf(alistMirror).coerceAtLeast(0)
 
+    val themeIcon = remember { MiuixIcons.Symbol.Background.toImageVector() }
+    val glassIcon = remember { MiuixIcons.Symbol.Album1.toImageVector() }
+    val blurIcon = remember { MiuixIcons.Symbol.Tune.toImageVector() }
+    val lyricsIcon = remember { MiuixIcons.Symbol.Notes.toImageVector() }
+    val langIcon = remember { MiuixIcons.Symbol.Translate.toImageVector() }
+    val audioIcon = remember { MiuixIcons.Symbol.SoundWave.toImageVector() }
+    val cacheIcon = remember { MiuixIcons.Symbol.Download.toImageVector() }
+    val statsIcon = remember { MiuixIcons.Symbol.Starred.toImageVector() }
+    val spaceIcon = remember { MiuixIcons.Symbol.Compass.toImageVector() }
+    val accountIcon = remember { MiuixIcons.Symbol.Profile.toImageVector() }
+    val sourceIcon = remember { MiuixIcons.Symbol.Playlist.toImageVector() }
+    val folderIcon = remember { MiuixIcons.Symbol.Folder.toImageVector() }
+    val infoIcon = remember { MiuixIcons.Symbol.Info.toImageVector() }
+
+    val themeModeSummary = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> stringResource(R.string.theme_mode_system)
+        ThemeMode.LIGHT -> stringResource(R.string.theme_mode_light)
+        ThemeMode.DARK -> stringResource(R.string.theme_mode_dark)
+    }
+    val themeSummary = if (settings.dynamicColorEnabled) {
+        "$themeModeSummary · ${stringResource(R.string.settings_dynamic_color_title)}"
+    } else {
+        "$themeModeSummary · ${stringResource(R.string.settings_theme_settings_summary)}"
+    }
+
+    val cacheLimitLabel = when (settings.audioCacheLimitMb) {
+        0 -> null
+        in 1024..Int.MAX_VALUE -> "${settings.audioCacheLimitMb / 1024} GB"
+        else -> "${settings.audioCacheLimitMb} MB"
+    }
+    val playbackBehaviorSummary = if (cacheLimitLabel != null) {
+        stringResource(R.string.settings_playback_behavior_cache_on, cacheLimitLabel)
+    } else {
+        stringResource(R.string.settings_playback_behavior_cache_off)
+    }
+
+    val bottomBarStyles = remember {
+        listOf(BottomBarStyle.GLASS, BottomBarStyle.LIQUID_GLASS, BottomBarStyle.NORMAL)
+    }
+    val bottomBarLabels = listOf(
+        stringResource(R.string.settings_bottom_bar_glass),
+        stringResource(R.string.settings_bottom_bar_ios_like),
+        stringResource(R.string.settings_bottom_bar_original),
+    )
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -118,18 +197,49 @@ fun SettingsScreen(
         }
         item(key = "personalization") {
             SettingsCard {
-                LanguagePreference()
                 ArrowPreference(
                     title = stringResource(R.string.settings_theme_settings_title),
-                    summary = stringResource(R.string.settings_theme_settings_summary),
+                    summary = themeSummary,
+                    startAction = { SettingsRowIcon(themeIcon) },
                     onClick = onOpenThemeSettings,
+                )
+                OverlayDropdownPreference(
+                    title = stringResource(R.string.settings_bottom_bar_style_title),
+                    summary = if (!liquidGlassSupported) stringResource(R.string.settings_glass_styles_unsupported) else null,
+                    startAction = { SettingsRowIcon(glassIcon) },
+                    entry = DropdownEntry(
+                        items = bottomBarStyles.mapIndexed { index, style ->
+                            DropdownItem(
+                                text = bottomBarLabels[index],
+                                selected = settings.bottomBarStyle == style,
+                                enabled = liquidGlassSupported || style != BottomBarStyle.LIQUID_GLASS,
+                                onClick = { onBottomBarStyleChange(style) },
+                            )
+                        },
+                    ),
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.settings_blur_title),
+                    summary = stringResource(
+                        if (liquidGlassSupported) R.string.settings_blur_summary else R.string.settings_blur_unsupported,
+                    ),
+                    startAction = { SettingsRowIcon(blurIcon) },
+                    checked = settings.blurEnabled && liquidGlassSupported,
+                    enabled = liquidGlassSupported,
+                    onCheckedChange = onBlurChange,
                 )
                 ArrowPreference(
                     title = stringResource(R.string.settings_lyrics_entry_title),
+                    summary = stringResource(
+                        if (settings.showDesktopLyrics) R.string.settings_lyrics_summary_on else R.string.settings_lyrics_summary_off,
+                    ),
+                    startAction = { SettingsRowIcon(lyricsIcon) },
                     onClick = onOpenLyricsSettings,
                 )
+                LanguagePreference(startIcon = langIcon)
             }
         }
+
         item(key = "playback_title") {
             SmallTitle(text = stringResource(R.string.settings_section_playback))
         }
@@ -137,106 +247,132 @@ fun SettingsScreen(
             SettingsCard {
                 ArrowPreference(
                     title = stringResource(R.string.settings_audio_output_title),
+                    summary = stringResource(R.string.settings_audio_output_summary),
+                    startAction = { SettingsRowIcon(audioIcon) },
                     onClick = onOpenAudioOutput,
                 )
                 ArrowPreference(
                     title = stringResource(R.string.settings_playback_behavior_title),
+                    summary = playbackBehaviorSummary,
+                    startAction = { SettingsRowIcon(cacheIcon) },
                     onClick = onOpenPlaybackBehavior,
                 )
-                if (!asmrSpaceEnabled) {
+                AnimatedVisibility(
+                    visible = !asmrSpaceEnabled,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+                ) {
                     ArrowPreference(
                         title = stringResource(R.string.listening_statistics_title),
+                        startAction = { SettingsRowIcon(statsIcon) },
                         onClick = onOpenListeningStatistics,
                     )
                 }
             }
         }
-        if (!asmrSpaceEnabled) {
-            item(key = "cloud_title") {
-                SmallTitle(text = stringResource(R.string.cloud_section))
-            }
-            item(key = "cloud") {
-                SettingsCard {
-                    ArrowPreference(title = stringResource(R.string.cloud_title), onClick = onOpenCloud)
-                    ArrowPreference(
-                        title = stringResource(R.string.lx_sources_title),
-                        summary = stringResource(R.string.lx_sources_entry_summary),
-                        onClick = onOpenLxSources,
-                    )
-                }
-            }
+
+        item(key = "source_space_title") {
+            SmallTitle(text = stringResource(R.string.settings_section_source_and_space))
         }
-        item(key = "space_title") {
-            SmallTitle(text = stringResource(R.string.asmr_space_section))
-        }
-        item(key = "space") {
+        item(key = "source_space") {
             SettingsCard {
                 SwitchPreference(
                     title = stringResource(R.string.asmr_space_title),
                     summary = stringResource(
                         if (asmrSpaceEnabled) R.string.asmr_space_active_summary else R.string.asmr_space_summary,
                     ),
+                    startAction = { SettingsRowIcon(spaceIcon, active = asmrSpaceEnabled) },
                     checked = asmrSpaceEnabled,
                     onCheckedChange = onAsmrSpaceEnabledChange,
                 )
-                if (asmrSpaceEnabled) {
-                    OverlayDropdownPreference(
-                        items = mirrorOptions,
-                        selectedIndex = selectedMirrorIndex,
-                        title = stringResource(R.string.asmr_mirror_title),
-                        onSelectedIndexChange = { index ->
-                            val picked = mirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
-                            if (picked == customMirrorLabel) {
-                                editingAlistMirror = false
-                                mirrorError = null
-                                customMirrorState.setTextAndPlaceCursorAtEnd(asmrMirror)
-                                showMirrorDialog = true
-                            } else {
-                                app.asmrStore.setMirrorUrl(picked)
-                            }
-                        },
-                    )
-                    OverlayDropdownPreference(
-                        items = alistMirrorOptions,
-                        selectedIndex = selectedAlistMirrorIndex,
-                        title = stringResource(R.string.asmr_alist_mirror_title),
-                        onSelectedIndexChange = { index ->
-                            val picked = alistMirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
-                            if (picked == customMirrorLabel) {
-                                editingAlistMirror = true
-                                mirrorError = null
-                                customMirrorState.setTextAndPlaceCursorAtEnd(alistMirror)
-                                showMirrorDialog = true
-                            } else {
-                                app.asmrStore.setAlistMirrorUrl(picked)
-                            }
-                        },
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.asmr_subtitle_only_title),
-                        summary = stringResource(R.string.asmr_subtitle_only_summary),
-                        checked = asmrSubtitleOnly,
-                        onCheckedChange = onAsmrSubtitleOnlyChange,
-                    )
-                    ArrowPreference(
-                        title = stringResource(R.string.asmr_account_title),
-                        summary = asmrAccount?.let {
-                            stringResource(R.string.asmr_account_signed_in, it.username)
-                        } ?: stringResource(R.string.asmr_account_guest),
-                        onClick = {
-                            if (asmrAccount != null) {
-                                showLogoutDialog = true
-                            } else {
-                                loginError = null
-                                userState.setTextAndPlaceCursorAtEnd("")
-                                passState.setTextAndPlaceCursorAtEnd("")
-                                showLoginDialog = true
-                            }
-                        },
-                    )
+                AnimatedVisibility(
+                    visible = !asmrSpaceEnabled,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+                ) {
+                    Column {
+                        ArrowPreference(
+                            title = stringResource(R.string.cloud_title),
+                            startAction = { SettingsRowIcon(accountIcon) },
+                            onClick = onOpenCloud,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.lx_sources_title),
+                            summary = stringResource(R.string.lx_sources_entry_summary),
+                            startAction = { SettingsRowIcon(sourceIcon) },
+                            onClick = onOpenLxSources,
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = asmrSpaceEnabled,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+                ) {
+                    Column {
+                        OverlayDropdownPreference(
+                            items = mirrorOptions,
+                            selectedIndex = selectedMirrorIndex,
+                            title = stringResource(R.string.asmr_mirror_title),
+                            startAction = { SettingsRowIcon(spaceIcon) },
+                            onSelectedIndexChange = { index ->
+                                val picked = mirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
+                                if (picked == customMirrorLabel) {
+                                    editingAlistMirror = false
+                                    mirrorError = null
+                                    customMirrorState.setTextAndPlaceCursorAtEnd(asmrMirror)
+                                    showMirrorDialog = true
+                                } else {
+                                    app.asmrStore.setMirrorUrl(picked)
+                                }
+                            },
+                        )
+                        OverlayDropdownPreference(
+                            items = alistMirrorOptions,
+                            selectedIndex = selectedAlistMirrorIndex,
+                            title = stringResource(R.string.asmr_alist_mirror_title),
+                            startAction = { SettingsRowIcon(folderIcon) },
+                            onSelectedIndexChange = { index ->
+                                val picked = alistMirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
+                                if (picked == customMirrorLabel) {
+                                    editingAlistMirror = true
+                                    mirrorError = null
+                                    customMirrorState.setTextAndPlaceCursorAtEnd(alistMirror)
+                                    showMirrorDialog = true
+                                } else {
+                                    app.asmrStore.setAlistMirrorUrl(picked)
+                                }
+                            },
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.asmr_subtitle_only_title),
+                            summary = stringResource(R.string.asmr_subtitle_only_summary),
+                            startAction = { SettingsRowIcon(langIcon) },
+                            checked = asmrSubtitleOnly,
+                            onCheckedChange = onAsmrSubtitleOnlyChange,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.asmr_account_title),
+                            summary = asmrAccount?.let {
+                                stringResource(R.string.asmr_account_signed_in, it.username)
+                            } ?: stringResource(R.string.asmr_account_guest),
+                            startAction = { SettingsRowIcon(accountIcon) },
+                            onClick = {
+                                if (asmrAccount != null) {
+                                    showLogoutDialog = true
+                                } else {
+                                    loginError = null
+                                    userState.setTextAndPlaceCursorAtEnd("")
+                                    passState.setTextAndPlaceCursorAtEnd("")
+                                    showLoginDialog = true
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
+
         item(key = "other_title") {
             SmallTitle(text = stringResource(R.string.settings_section_other))
         }
@@ -244,6 +380,11 @@ fun SettingsScreen(
             SettingsCard {
                 ArrowPreference(
                     title = stringResource(R.string.settings_about_title),
+                    summary = stringResource(
+                        R.string.settings_about_summary,
+                        BuildConfig.VERSION_NAME.ifBlank { "2.2.1" },
+                    ),
+                    startAction = { SettingsRowIcon(infoIcon) },
                     onClick = onOpenAbout,
                 )
             }
@@ -380,7 +521,22 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun LanguagePreference() {
+private fun SettingsRowIcon(
+    imageVector: ImageVector,
+    active: Boolean = false,
+) {
+    Icon(
+        imageVector = imageVector,
+        contentDescription = null,
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .size(22.dp),
+        tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
+    )
+}
+
+@Composable
+private fun LanguagePreference(startIcon: ImageVector) {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val languages = listOf(
@@ -403,6 +559,7 @@ private fun LanguagePreference() {
             it.first == selectedLanguage
         }.coerceAtLeast(0),
         title = stringResource(R.string.language_title),
+        startAction = { SettingsRowIcon(startIcon) },
         onSelectedIndexChange = { index ->
             languages.getOrNull(index)?.first?.let { language ->
                 if (language != selectedLanguage) {

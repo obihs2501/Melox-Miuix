@@ -2,6 +2,9 @@ package com.milu.music.asmr
 
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.model.MusicTrack
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.net.URLDecoder
 import java.net.URLEncoder
 import kotlin.math.absoluteValue
@@ -186,6 +189,135 @@ internal fun pickPreferredCoverImage(entries: List<AlistEntry>): AlistEntry? {
         "cover" in lower || "main" in lower || "folder" in lower || "封面" in lower || "thumb" in lower
     } ?: images.first()
 }
+
+internal enum class ScriptTextEncoding {
+    AUTO,
+    UTF8,
+    SHIFT_JIS,
+    GB18030,
+}
+
+/**
+ * Decodes subtitle / script bytes without misidentifying Shift_JIS Japanese text as GB18030.
+ * GB18030 accepts almost every two-byte sequence without throwing, so Shift_JIS must be scored
+ * against GB18030 whenever valid UTF-8 decoding fails.
+ */
+internal fun decodeSmartTextBytes(
+    bytes: ByteArray,
+    hintName: String = "",
+    forced: ScriptTextEncoding = ScriptTextEncoding.AUTO,
+): String {
+    if (bytes.isEmpty()) return ""
+    when (forced) {
+        ScriptTextEncoding.UTF8 -> return stripBom(String(bytes, Charsets.UTF_8))
+        ScriptTextEncoding.SHIFT_JIS -> {
+            val cs = runCatching { Charset.forName("MS932") }.getOrNull()
+                ?: runCatching { Charset.forName("Shift_JIS") }.getOrNull()
+                ?: Charsets.UTF_8
+            return stripBom(String(bytes, cs))
+        }
+        ScriptTextEncoding.GB18030 -> {
+            val cs = runCatching { Charset.forName("GB18030") }.getOrNull() ?: Charsets.UTF_8
+            return stripBom(String(bytes, cs))
+        }
+        ScriptTextEncoding.AUTO -> Unit
+    }
+
+    // 1. Explicit BOM checks.
+    if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+        return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+    }
+    if (bytes.size >= 2) {
+        if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+        }
+        if (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
+    }
+
+    // 2. Strict UTF-8 check first (UTF-8 multi-byte grammar is very tight).
+    decodeStrict(bytes, Charsets.UTF_8)?.let { return stripBom(it) }
+
+    // 3. Score Shift_JIS (MS932) vs GB18030 based on natural CJK/Kana readability.
+    val sjisCharset = runCatching { Charset.forName("MS932") }.getOrNull()
+        ?: runCatching { Charset.forName("Shift_JIS") }.getOrNull()
+    val gbCharset = runCatching { Charset.forName("GB18030") }.getOrNull()
+
+    val sjisStrict = sjisCharset?.let { decodeStrict(bytes, it) }
+    val gbStrict = gbCharset?.let { decodeStrict(bytes, it) }
+
+    if (sjisStrict != null && gbStrict == null) return stripBom(sjisStrict)
+    if (gbStrict != null && sjisStrict == null) return stripBom(gbStrict)
+
+    val sjisText = sjisStrict ?: sjisCharset?.let { String(bytes, it) }
+    val gbText = gbStrict ?: gbCharset?.let { String(bytes, it) }
+
+    if (sjisText != null && gbText != null) {
+        val hintJapanese = hasKana(hintName) || extractRjWorkId(hintName) != null
+        val sjisScore = scoreDecodedText(sjisText, preferJapanese = true) + (if (hintJapanese) 80 else 0)
+        val gbScore = scoreDecodedText(gbText, preferJapanese = false)
+        return stripBom(if (sjisScore >= gbScore) sjisText else gbText)
+    }
+    return stripBom(sjisText ?: gbText ?: String(bytes, Charsets.UTF_8))
+}
+
+private fun stripBom(s: String): String = s.removePrefix("\uFEFF")
+
+private fun decodeStrict(bytes: ByteArray, charset: Charset): String? = runCatching {
+    charset.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
+}.getOrNull()
+
+private fun hasKana(text: String): Boolean = text.any { ch ->
+    ch in '\u3040'..'\u309F' || ch in '\u30A0'..'\u30FF'
+}
+
+private fun scoreDecodedText(text: String, preferJapanese: Boolean): Int {
+    val sample = if (text.length > 4000) text.substring(0, 4000) else text
+    var score = 0
+    var kanaCount = 0
+    var commonZhCount = 0
+    var suspiciousCount = 0
+    for (ch in sample) {
+        when {
+            ch == '\uFFFD' -> score -= 40
+            ch.code in 0x00..0x08 || ch.code in 0x0E..0x1F -> score -= 25
+            ch in '\u3041'..'\u3096' || ch in '\u30A1'..'\u30FA' || ch == 'ー' -> {
+                kanaCount++
+                score += if (preferJapanese) 9 else 3
+            }
+            ch in "。、！？「」『』（）…♪～，．：" -> score += 5
+            ch in COMMON_ZH_CHARS -> {
+                commonZhCount++
+                score += if (preferJapanese) 2 else 6
+            }
+            ch in '\u4E00'..'\u9FFF' -> {
+                score += 1
+            }
+            ch in '\uFF61'..'\uFF9F' -> {
+                // Half-width katakana in decoded GB18030 or corrupted SJIS is less common in clean scripts.
+                suspiciousCount++
+                score -= 2
+            }
+            ch.code in 0x0020..0x007E || ch == '\n' || ch == '\r' || ch == '\t' -> Unit
+            else -> {
+                suspiciousCount++
+                score -= 3
+            }
+        }
+    }
+    if (preferJapanese && kanaCount >= 6) score += 200
+    if (!preferJapanese && kanaCount == 0 && commonZhCount >= 8) score += 160
+    if (suspiciousCount > sample.length / 6) score -= 200
+    return score
+}
+
+private const val COMMON_ZH_CHARS =
+    "的一是不了在人有我他这个们中来上大为和国地到以说时要就出会可也你对生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实日军者意无力它与长把机十民第公此已工使情明性知全三又关点正业外将两高间由问很最重并物手应战向头文体政美相见被利什二等产或新己制身果加西斯月话合回特代内信表化老给世位次度门任常先海通教儿原东声提立及比员解水名真论处走义各入几口认条平系气题活尔更别打女变四神总何电数安少报才结反受目太量再感建务做接必场件计管期市直德资命山金指克许统区保至队形社便空决治展马科司五基眼书非则听白却界达光放强即像难且权思王象完设式色路记南品住告类求据程北边死张该交规万取拉格望觉术领共确传师观清今切院让识候带导争运笑飞风步改收根干造言联持组每济车亲极林服快办议往元英士证近失转夫令准布始怎呢存未远叫台单影具罗字爱击流备兵连调深商算质团红细夜学"
 
 private val RJ_CODE_REGEX = Regex("(?i)RJ(\\d{6,9})")
 private val ALIST_AUDIO_EXTS = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "alac")

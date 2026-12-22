@@ -45,6 +45,12 @@ internal class AsmrStore(context: Context) {
     )
     val alistMirrorUrl: StateFlow<String> = _alistMirrorUrl.asStateFlow()
 
+    private val _alistSortOption = MutableStateFlow(
+        AlistSortOption.entries.firstOrNull { it.name == prefs.getString(KEY_ALIST_SORT, null) }
+            ?: AlistSortOption.MODIFIED_DESC,
+    )
+    val alistSortOption: StateFlow<AlistSortOption> = _alistSortOption.asStateFlow()
+
     private val _account = MutableStateFlow(loadAccount())
     val account: StateFlow<AsmrAccount?> = _account.asStateFlow()
 
@@ -78,6 +84,11 @@ internal class AsmrStore(context: Context) {
         if (!clean.startsWith("http://") && !clean.startsWith("https://")) return
         prefs.edit().putString(KEY_ALIST_MIRROR, clean).apply()
         _alistMirrorUrl.value = clean
+    }
+
+    fun setAlistSortOption(option: AlistSortOption) {
+        prefs.edit().putString(KEY_ALIST_SORT, option.name).apply()
+        _alistSortOption.value = option
     }
 
     fun isAlistFavorite(path: String): Boolean {
@@ -538,6 +549,7 @@ internal class AsmrStore(context: Context) {
         const val TAG = "AsmrStore"
         const val KEY_MIRROR = "mirror_url"
         const val KEY_ALIST_MIRROR = "alist_mirror_url"
+        const val KEY_ALIST_SORT = "alist_sort_option"
         const val KEY_ACCOUNT_USER = "account_user"
         const val KEY_ACCOUNT_TOKEN = "account_token"
         const val MAX_RECENT_WORKS = 80

@@ -42,7 +42,7 @@ Language: **中文** | [English](./README.en.md) | [日本語](./README.ja.md)
 
 - 下载地址：[Releases](https://github.com/obihs2501/Melox-Miuix/releases)
 - 安装包命名：`MiluMiuix-<版本>-arm64-v8a-release.apk`
-- 当前版本：`2.2.0`
+- 当前版本：`2.2.1`
 
 ## 从源码构建
 

@@ -122,4 +122,20 @@
     <string name="asmr_home_hero_chinese">中文音声库</string>
     <string name="asmr_home_hero_chinese_summary">ASMR.gay 汉化与中文合集</string>
     <string name="asmr_home_section_chinese_recent">中文音声最新更新</string>
+    <string name="asmr_alist_dir_moved">该目录在站点中已移动或失效</string>
+    <string name="asmr_alist_open_parent">打开上级目录</string>
+    <string name="asmr_script_encoding_title">文本编码</string>
+    <string name="asmr_script_encoding_auto">自动识别</string>
+    <string name="asmr_script_encoding_utf8">UTF-8</string>
+    <string name="asmr_script_encoding_sjis">日文（Shift_JIS）</string>
+    <string name="asmr_script_encoding_gb">中文（GB18030）</string>
+
+    <!-- Refactored Settings summaries & sections -->
+    <string name="settings_section_source_and_space">内容源与空间</string>
+    <string name="settings_audio_output_summary">均衡器、音量控制与无缝过渡</string>
+    <string name="settings_playback_behavior_cache_on">本地缓存上限 %1$s</string>
+    <string name="settings_playback_behavior_cache_off">本地音频缓存已关闭</string>
+    <string name="settings_lyrics_summary_on">桌面悬浮字幕已开启</string>
+    <string name="settings_lyrics_summary_off">歌词样式、翻译与悬浮字幕</string>
+    <string name="settings_about_summary">v%1$s · 检查更新与开源信息</string>
 </resources>
