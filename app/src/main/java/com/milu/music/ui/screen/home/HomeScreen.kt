@@ -333,7 +333,7 @@ internal fun HomeScreen(
                                         item(key = "${keyPrefix}_title") {
                                             HomeSectionTitleText(
                                                 title = block.title ?: if (isRadar) "雷达歌单" else "推荐歌单",
-                                                trailingText = "更多 >",
+                                                trailingText = "更多",
                                                 onTrailingClick = {
                                                     if (isRadar) {
                                                         onOpenRadar()
@@ -379,7 +379,7 @@ internal fun HomeScreen(
                                         item(key = "${keyPrefix}_title") {
                                             HomeSectionTitleText(
                                                 title = block.title ?: "热门播客",
-                                                trailingText = block.moreLabel?.let { "$it >" },
+                                                trailingText = block.moreLabel,
                                                 onTrailingClick = {
                                                     onOpenHomeList(
                                                         CloudHomeListKind.Podcasts,
@@ -441,7 +441,6 @@ private fun HomeHeroCards(
             title = stringResource(R.string.cloud_home_quick_daily),
             subtitle = dailySubtitle,
             symbol = todaySymbol,
-            accent = true,
             loading = dailyLoading && dailyTrackCount == 0,
             onClick = onDailyClick,
             modifier = Modifier.weight(1f),
@@ -450,7 +449,6 @@ private fun HomeHeroCards(
             title = stringResource(R.string.cloud_home_quick_roam),
             subtitle = roamSubtitle,
             symbol = roamSymbol,
-            accent = roamActive,
             loading = roamLoading && !roamActive,
             onClick = onRoamClick,
             modifier = Modifier.weight(1f),
@@ -498,29 +496,16 @@ private fun HomeHeroCard(
     title: String,
     subtitle: String,
     symbol: ImageVector,
-    accent: Boolean,
     loading: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MiuixTheme.colorScheme
-    val cardColor = if (accent) colorScheme.primaryContainer else colorScheme.surfaceContainer
-    val titleColor = if (accent) colorScheme.onPrimaryContainer else colorScheme.onSurface
-    val subtitleColor = if (accent) {
-        colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
-    } else {
-        colorScheme.onSurfaceVariantSummary
-    }
-    val badgeBg = if (accent) {
-        colorScheme.primary
-    } else {
-        colorScheme.secondaryContainer
-    }
-    val badgeTint = if (accent) {
-        colorScheme.onPrimary
-    } else {
-        colorScheme.primary
-    }
+    val cardColor = colorScheme.surfaceContainer
+    val titleColor = colorScheme.onSurface
+    val subtitleColor = colorScheme.onSurfaceVariantSummary
+    val badgeBg = colorScheme.secondaryContainer
+    val badgeTint = colorScheme.primary
     PageCard(
         modifier = modifier,
         cornerRadius = CardDefaults.CornerRadius,
@@ -808,7 +793,7 @@ internal fun HomeSectionTitleText(
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 style = MiuixTheme.textStyles.button,
                 color = if (onTrailingClick != null) {
-                    MiuixTheme.colorScheme.primary
+                    MiuixTheme.colorScheme.onSurfaceVariantActions
                 } else {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 },
@@ -1220,7 +1205,7 @@ internal fun HomeSectionTitle(
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 style = MiuixTheme.textStyles.button,
                 color = if (onTrailingClick != null) {
-                    MiuixTheme.colorScheme.primary
+                    MiuixTheme.colorScheme.onSurfaceVariantActions
                 } else {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 },

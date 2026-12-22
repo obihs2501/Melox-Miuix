@@ -9,29 +9,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.milu.cloud.api.CloudMusicRepository
 import com.milu.cloud.api.CloudPlaylist
 import com.milu.music.MeloxApplication
 import com.milu.music.R
 import com.milu.music.ui.adaptiveWindowSize
-import com.milu.music.ui.component.LazyColumn
-import com.milu.music.ui.component.PageCard
 import com.milu.music.ui.component.adjustPadding
 import com.milu.music.ui.component.library.PlaylistGridHorizontalPadding
 import com.milu.music.ui.component.library.gridViewportWidth
@@ -45,12 +46,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
 /** Explore feed categories; [apiName] is the NetEase category name sent to the server. */
 internal enum class DiscoverCategory(val apiName: String, @StringRes val titleRes: Int) {
@@ -105,13 +105,16 @@ internal class DiscoverPlaylistsState(
             failed = false
             return
         }
-        // Debounce quick category taps so rapid switching sends one request instead of many.
         request(debounce = true)
     }
 
     fun refresh() = request(debounce = false)
 
     fun retry() = request(debounce = false)
+
+    fun peekCached(target: DiscoverCategory): List<CloudPlaylist> = cache[target].orEmpty()
+
+    fun isCached(target: DiscoverCategory): Boolean = cache.containsKey(target)
 
     private fun request(debounce: Boolean) {
         generation++
@@ -159,7 +162,6 @@ internal class DiscoverPlaylistsState(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // NetEase briefly rate-limits bursts; one short backoff usually recovers.
             delay(FAILURE_RETRY_DELAY_MS)
             music.explorePlaylists(requestedCategory.apiName, DISCOVER_PLAYLIST_LIMIT)
         }
@@ -190,10 +192,90 @@ internal fun DiscoverScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
+    val categories = remember { DiscoverCategory.entries }
+    val tabLabels = remember(categories) { categories.map { stringResource(it.titleRes) } }
+    val pagerState = rememberPagerState(
+        initialPage = categories.indexOf(state.category).coerceAtLeast(0),
+        pageCount = { categories.size },
+    )
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(pagerState, state) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            val target = categories.getOrNull(page) ?: return@collect
+            if (target != state.category) {
+                state.select(target)
+            }
+        }
+    }
+
+    LaunchedEffect(state.category, categories) {
+        val targetIndex = categories.indexOf(state.category)
+        if (targetIndex >= 0 && pagerState.currentPage != targetIndex && !pagerState.isScrollInProgress) {
+            pagerState.springAnimateToPage(targetIndex)
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val flingBehavior = PagerDefaults.flingBehavior(
+            state = pagerState,
+            snapAnimationSpec = PagerNavigationSpringSpec,
+        )
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            flingBehavior = flingBehavior,
+            key = { page -> categories.getOrNull(page)?.name ?: page },
+            pageContent = { page ->
+                val pageCategory = categories[page]
+                val isSelectedPage = pageCategory == state.category
+                val pageListState = remember(page) {
+                    if (page == 0) listState else LazyListState()
+                }
+                DiscoverCategoryPage(
+                    state = state,
+                    pageCategory = pageCategory,
+                    selected = isSelectedPage,
+                    listState = pageListState,
+                    scrollBehavior = scrollBehavior,
+                    contentPadding = contentPadding,
+                    onCategorySelected = { index ->
+                        scope.launch { pagerState.springAnimateToPage(index) }
+                    },
+                    onCloudPlaylistClick = onCloudPlaylistClick,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun DiscoverCategoryPage(
+    state: DiscoverPlaylistsState,
+    pageCategory: DiscoverCategory,
+    selected: Boolean,
+    listState: LazyListState,
+    scrollBehavior: ScrollBehavior,
+    contentPadding: PaddingValues,
+    onCategorySelected: (Int) -> Unit,
+    onCloudPlaylistClick: (CloudPlaylist) -> Unit,
+) {
+    val categories = remember { DiscoverCategory.entries }
+    val tabLabels = remember(categories) { categories.map { stringResource(it.titleRes) } }
+    val selectedIndex = categories.indexOf(pageCategory).coerceAtLeast(0)
     val window = adaptiveWindowSize()
     val landscape = window.width > window.height
     val direction = LocalLayoutDirection.current
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    val pagePlaylists = if (selected) {
+        state.playlists
+    } else {
+        state.peekCached(pageCategory)
+    }
+    val pageLoading = selected && state.loading
+    val pageLoaded = if (selected) state.loaded else state.isCached(pageCategory)
+    val pageFailed = selected && state.failed
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = playlistGridColumnCount(
             landscape = landscape,
             availableWidth = contentPadding.gridViewportWidth(maxWidth, direction),
@@ -211,19 +293,24 @@ internal fun DiscoverScreen(
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             overscrollEffect = null,
         ) {
-            item(key = "discover_categories", contentType = "categories") {
-                DiscoverCategoryRow(
-                    selected = state.category,
-                    onSelect = state::select,
+            item(key = "discover_tabs", contentType = "tabs") {
+                TabRow(
+                    tabs = tabLabels,
+                    selectedTabIndex = selectedIndex,
+                    onTabSelected = onCategorySelected,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
                 )
             }
             when {
-                state.loading && state.playlists.isEmpty() ->
+                pageLoading && pagePlaylists.isEmpty() ->
                     item(key = "discover_loading", contentType = "empty") {
                         CloudPlaylistsLoadingCard()
                     }
 
-                state.failed && state.playlists.isEmpty() ->
+                pageFailed && pagePlaylists.isEmpty() ->
                     item(key = "discover_error", contentType = "empty") {
                         CloudPlaylistsMessageCard(
                             message = stringResource(R.string.cloud_discover_load_failed),
@@ -232,7 +319,7 @@ internal fun DiscoverScreen(
                         )
                     }
 
-                state.playlists.isEmpty() && state.loaded ->
+                pagePlaylists.isEmpty() && pageLoaded ->
                     item(key = "discover_empty", contentType = "empty") {
                         CloudPlaylistsMessageCard(
                             message = stringResource(R.string.cloud_discover_empty),
@@ -243,8 +330,8 @@ internal fun DiscoverScreen(
 
                 else -> {
                     items(
-                        items = state.playlists.chunked(columns),
-                        key = { row -> "discover_row_${row.first().id}" },
+                        items = pagePlaylists.chunked(columns),
+                        key = { row -> "discover_row_${pageCategory.name}_${row.first().id}" },
                         contentType = { "discover_row" },
                     ) { row ->
                         Row(
@@ -265,56 +352,6 @@ internal fun DiscoverScreen(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DiscoverCategoryRow(
-    selected: DiscoverCategory,
-    onSelect: (DiscoverCategory) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(
-            items = DiscoverCategory.entries,
-            key = { it.name },
-            contentType = { "category" },
-        ) { category ->
-            val isSelected = category == selected
-            val colors = if (isSelected) {
-                CardDefaults.defaultColors(
-                    color = MiuixTheme.colorScheme.primaryContainer,
-                    contentColor = MiuixTheme.colorScheme.onPrimaryContainer,
-                )
-            } else {
-                CardDefaults.defaultColors()
-            }
-            PageCard(
-                cornerRadius = 20.dp,
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
-                colors = colors,
-                pressFeedbackType = PressFeedbackType.Sink,
-                onClick = { if (!isSelected) onSelect(category) },
-            ) {
-                Text(
-                    text = stringResource(category.titleRes),
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                    color = if (isSelected) {
-                        MiuixTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MiuixTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1,
-                )
             }
         }
     }
