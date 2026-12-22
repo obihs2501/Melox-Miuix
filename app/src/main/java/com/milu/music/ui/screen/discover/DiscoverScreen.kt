@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
@@ -193,7 +194,7 @@ internal fun DiscoverScreen(
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     val categories = remember { DiscoverCategory.entries }
-    val tabLabels = remember(categories) { categories.map { stringResource(it.titleRes) } }
+    val tabLabels = categories.map { stringResource(it.titleRes) }
     val pagerState = rememberPagerState(
         initialPage = categories.indexOf(state.category).coerceAtLeast(0),
         pageCount = { categories.size },
@@ -261,7 +262,7 @@ private fun DiscoverCategoryPage(
     onCloudPlaylistClick: (CloudPlaylist) -> Unit,
 ) {
     val categories = remember { DiscoverCategory.entries }
-    val tabLabels = remember(categories) { categories.map { stringResource(it.titleRes) } }
+    val tabLabels = categories.map { stringResource(it.titleRes) }
     val selectedIndex = categories.indexOf(pageCategory).coerceAtLeast(0)
     val window = adaptiveWindowSize()
     val landscape = window.width > window.height
