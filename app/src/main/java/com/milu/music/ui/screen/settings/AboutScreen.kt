@@ -87,11 +87,12 @@ import com.milu.music.ui.component.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun AboutScreen(
     bottomContentPadding: Dp,
     customBackgroundSelected: Boolean,
     onBack: () -> Unit,
-    onOpenSponsor: () -> Unit,
+    onOpenSponsor: () -> Unit = {},
     autoCheckUpdate: Boolean = true,
     onAutoCheckUpdateChange: (Boolean) -> Unit = {},
 ) {
@@ -149,7 +150,6 @@ fun AboutScreen(
                 scrollProgress = { scrollProgress },
                 bottomContentPadding = bottomContentPadding,
                 customBackgroundSelected = customBackgroundSelected,
-                onOpenSponsor = onOpenSponsor,
                 autoCheckUpdate = autoCheckUpdate,
                 onAutoCheckUpdateChange = onAutoCheckUpdateChange,
             )
@@ -165,7 +165,6 @@ private fun AboutContent(
     scrollProgress: () -> Float,
     bottomContentPadding: Dp,
     customBackgroundSelected: Boolean,
-    onOpenSponsor: () -> Unit,
     autoCheckUpdate: Boolean,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
 ) {
@@ -387,10 +386,6 @@ private fun AboutContent(
                                 onClick = {
                                     uriHandler.openUri(GPLV3_URL)
                                 },
-                            )
-                            ArrowPreference(
-                                title = stringResource(R.string.about_upstream_sponsor_title),
-                                onClick = onOpenSponsor,
                             )
                         }
                         Card(modifier = cardModifier, colors = cardColors) {

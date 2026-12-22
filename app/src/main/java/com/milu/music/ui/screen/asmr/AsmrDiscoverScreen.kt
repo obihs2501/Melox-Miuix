@@ -67,18 +67,39 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 internal enum class AsmrDiscoverCategory(
     @StringRes val titleRes: Int,
     val order: AsmrWorkOrder = AsmrWorkOrder.DL_COUNT,
-    val query: String = "",
+    val tagAliases: List<String> = emptyList(),
+    val fallbackKeyword: String = "",
     val forceSubtitle: Boolean = false,
 ) {
     SUBTITLED(R.string.asmr_cat_subtitled, order = AsmrWorkOrder.CREATE_DATE, forceSubtitle = true),
     LATEST(R.string.asmr_cat_latest, order = AsmrWorkOrder.RELEASE),
     POPULAR(R.string.asmr_cat_popular, order = AsmrWorkOrder.DL_COUNT),
     RATED(R.string.asmr_cat_rated, order = AsmrWorkOrder.RATING),
-    SLEEP(R.string.asmr_cat_sleep, query = "\$tag:安眠\$"),
-    EAR(R.string.asmr_cat_ear, query = "\$tag:掏耳\$"),
-    HEAL(R.string.asmr_cat_heal, query = "\$tag:治愈\$"),
-    WHISPER(R.string.asmr_cat_whisper, query = "\$tag:耳语\$"),
-    BINAURAL(R.string.asmr_cat_binaural, query = "\$tag:双声道\$"),
+    SLEEP(
+        R.string.asmr_cat_sleep,
+        tagAliases = listOf("安眠", "睡眠", "助眠", "哄睡", "添い寝", "陪睡", "催眠音声", "催眠"),
+        fallbackKeyword = "安眠",
+    ),
+    EAR(
+        R.string.asmr_cat_ear,
+        tagAliases = listOf("掏耳", "耳かき", "耳掃除", "舔耳", "耳舐め"),
+        fallbackKeyword = "耳かき",
+    ),
+    HEAL(
+        R.string.asmr_cat_heal,
+        tagAliases = listOf("治愈", "癒し", "治癒", "放松"),
+        fallbackKeyword = "癒し",
+    ),
+    WHISPER(
+        R.string.asmr_cat_whisper,
+        tagAliases = listOf("耳语", "囁き", "ささやき", "呢喃", "低语"),
+        fallbackKeyword = "囁き",
+    ),
+    BINAURAL(
+        R.string.asmr_cat_binaural,
+        tagAliases = listOf("双声道", "立体声", "バイノーラル", "ダミヘ", "バイノーラル/ダミヘ", "人头麦"),
+        fallbackKeyword = "バイノーラル",
+    ),
 }
 
 internal data class AsmrCategoryFeed(
@@ -136,10 +157,28 @@ internal class AsmrDiscoverState(
             try {
                 if (debounce) delay(160L)
                 val subOnly = cat.forceSubtitle || subtitleOnlyDefault()
-                val res = if (cat.query.isBlank()) {
+                val res = if (cat.tagAliases.isEmpty() && cat.fallbackKeyword.isBlank()) {
                     api.fetchWorks(order = cat.order, page = nextPage, pageSize = 20, subtitleOnly = subOnly)
                 } else {
-                    api.searchWorks(keyword = cat.query, order = cat.order, page = nextPage, pageSize = 20, subtitleOnly = subOnly)
+                    val primaryQuery = api.resolveTagQuery(cat.tagAliases, cat.fallbackKeyword)
+                    val primary = api.searchWorks(
+                        keyword = primaryQuery,
+                        order = cat.order,
+                        page = nextPage,
+                        pageSize = 20,
+                        subtitleOnly = subOnly,
+                    )
+                    if (primary.works.isNotEmpty() || primaryQuery == cat.fallbackKeyword) {
+                        primary
+                    } else {
+                        api.searchWorks(
+                            keyword = cat.fallbackKeyword,
+                            order = cat.order,
+                            page = nextPage,
+                            pageSize = 20,
+                            subtitleOnly = subOnly,
+                        )
+                    }
                 }
                 val merged = if (append) {
                     (prev.works + res.works).distinctBy(AsmrWork::id)

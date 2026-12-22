@@ -208,7 +208,6 @@ import com.milu.music.ui.screen.settings.WebBackState
 import com.milu.music.ui.screen.settings.PlaybackBehaviorScreen
 import com.milu.music.ui.screen.settings.AudioOutputScreen
 import com.milu.music.ui.screen.playback.EqualizerScreen
-import com.milu.music.ui.screen.settings.SponsorScreen
 import com.milu.music.ui.screen.settings.ThemeSettingsScreen
 import com.milu.music.ui.screen.settings.MainBackgroundScreen
 import com.milu.music.ui.screen.settings.LyricsSettingsScreen
@@ -1406,11 +1405,6 @@ fun MeloxApp(
                     AppNavDestination(AppRoute.CLOUD, depth = 1),
                     AppNavDestination(currentRoute, depth = 2),
                 )
-                currentRoute == AppRoute.SPONSOR -> listOf(
-                    root,
-                    AppNavDestination(AppRoute.ABOUT, depth = 1),
-                    AppNavDestination(AppRoute.SPONSOR, depth = 2),
-                )
                 currentRoute == AppRoute.PLAYLIST_DETAIL -> playlistStack
                 else -> listOf(
                     root,
@@ -1449,8 +1443,6 @@ fun MeloxApp(
                 currentRoute = AppRoute.THEME_SETTINGS
             } else if (currentRoute.isCloudLogin) {
                 currentRoute = AppRoute.CLOUD
-            } else if (currentRoute == AppRoute.SPONSOR) {
-                currentRoute = AppRoute.ABOUT
             } else if (
                 currentRoute == AppRoute.PLAYLIST_DETAIL &&
                 playlistParentRoute == AppRoute.PLAYLISTS
@@ -1605,9 +1597,13 @@ fun MeloxApp(
                             searchOpen = currentSearchAction?.searchOpen?.value == true,
                             selectedTab = playerPagerState.selectedPage,
                             onTabSelected = onNavigationTabSelected,
-                            sidebarShortcutItems = listOf(
+                            sidebarShortcutItems = if (asmrSpace) {
+                                emptyList()
+                            } else {
+                                listOf(
                                     NavigationItem(stringResource(R.string.cloud_home_my_playlists_title), MiuixIcons.Symbol.Item.toImageVector()),
-                            ),
+                                )
+                            },
                             selectedSidebarShortcut = sidebarSelection,
                             selectedSidebarPrimaryTab = sidebarShortcutPrimaryPage(sidebarSelection?.let { sidebarRoutes[it] }),
                             onSidebarShortcutSelected = { index ->
@@ -2051,16 +2047,8 @@ fun MeloxApp(
                                                         bottomContentPadding = routeBottomPadding,
                                                         customBackgroundSelected = settings.customBackgroundEnabled && settings.customBackgroundId != null,
                                                         onBack = navigateBack,
-                                                        onOpenSponsor = {
-                                                            currentRoute = AppRoute.SPONSOR
-                                                        },
                                                         autoCheckUpdate = settings.autoCheckUpdate,
                                                         onAutoCheckUpdateChange = viewModel::setAutoCheckUpdate,
-                                                    )
-
-                                                    AppRoute.SPONSOR -> SponsorScreen(
-                                                        bottomContentPadding = routeBottomPadding,
-                                                        onBack = navigateBack,
                                                     )
 
                                                     AppRoute.PLAYLISTS ->

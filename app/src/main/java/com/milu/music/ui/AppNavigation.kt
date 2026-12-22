@@ -69,7 +69,8 @@ internal fun AppRoute.restoredRoute(): AppRoute = when (this) {
     AppRoute.BACKUP, AppRoute.SCAN_SETTINGS, AppRoute.MUSIC_STATISTICS,
     AppRoute.BLOCKED_FOLDERS, AppRoute.HIDDEN_SONGS, AppRoute.INTERNAL_STORAGE,
     AppRoute.ALBUMS, AppRoute.ARTISTS, AppRoute.FOLDERS,
-    AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL -> AppRoute.ROOT
+    AppRoute.ALBUM_DETAIL, AppRoute.ARTIST_DETAIL, AppRoute.FOLDER_DETAIL,
+    AppRoute.SPONSOR -> AppRoute.ROOT
     AppRoute.INTERFACE_STYLE -> AppRoute.THEME_SETTINGS
     else -> this
 }

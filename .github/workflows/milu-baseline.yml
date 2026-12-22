@@ -119,7 +119,7 @@ jobs:
           echo "RELEASE_NAME=$name" >> "$GITHUB_ENV"
           mkdir -p app/build/outputs/milu-release
           apk="app/build/outputs/milu-release/$name.apk"
-          cp "app/build/outputs/apk/release/MiluMiuix_2.1.0.apk" "$apk"
+          cp "app/build/outputs/apk/release/MiluMiuix_2.2.0.apk" "$apk"
           apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/release-manifest.xml"
           python3 -I tools/verify_milu.py apk --release --file "$apk" --manifest "$RUNNER_TEMP/release-manifest.xml" | tee "$RUNNER_TEMP/release.txt"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"

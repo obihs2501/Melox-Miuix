@@ -26,10 +26,65 @@ internal enum class AsmrWorkOrder(val apiValue: String) {
     RANDOM("random"),
 }
 
+internal data class AsmrRemoteTag(
+    val id: Long,
+    val name: String,
+    val zhName: String,
+    val enName: String,
+    val count: Int,
+)
+
 internal class AsmrApiClient(
     private val baseUrlProvider: () -> String,
     private val tokenProvider: () -> String?,
 ) {
+    @Volatile
+    private var cachedTags: List<AsmrRemoteTag>? = null
+
+    suspend fun fetchTags(): List<AsmrRemoteTag> {
+        cachedTags?.let { return it }
+        val loaded = runCatching {
+            val (_, body) = getWithFallback("/api/tags/")
+            val arr = JSONArray(body)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optLong("id", -1L)
+                    val name = o.optString("name").trim()
+                    if (id <= 0L || name.isEmpty()) continue
+                    val i18n = o.optJSONObject("i18n")
+                    val zh = i18n?.optJSONObject("zh-cn")?.optString("name")?.trim().orEmpty()
+                    val en = i18n?.optJSONObject("en-us")?.optString("name")?.trim().orEmpty()
+                    val count = o.optInt("count", 0).coerceAtLeast(0)
+                    add(AsmrRemoteTag(id, name, zh, en, count))
+                }
+            }
+        }.getOrDefault(emptyList())
+        if (loaded.isNotEmpty()) cachedTags = loaded
+        return loaded
+    }
+
+    suspend fun resolveTagQuery(aliases: List<String>, fallbackKeyword: String): String {
+        val tags = fetchTags()
+        if (tags.isNotEmpty()) {
+            val exact = aliases.firstNotNullOfOrNull { alias ->
+                tags.filter {
+                    it.zhName.equals(alias, ignoreCase = true) ||
+                        it.name.equals(alias, ignoreCase = true) ||
+                        it.enName.equals(alias, ignoreCase = true)
+                }.maxByOrNull { it.count }
+            }
+            if (exact != null) return "\$tag:${exact.name}\$"
+            val partial = aliases.firstNotNullOfOrNull { alias ->
+                tags.filter {
+                    it.zhName.contains(alias, ignoreCase = true) ||
+                        it.name.contains(alias, ignoreCase = true)
+                }.maxByOrNull { it.count }
+            }
+            if (partial != null) return "\$tag:${partial.name}\$"
+        }
+        return fallbackKeyword
+    }
     private fun normalizedBase(raw: String): String =
         raw.trim().removeSuffix("/").ifBlank { DEFAULT_MIRROR }
 

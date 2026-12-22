@@ -52,7 +52,7 @@ val gitBranch = providers.environmentVariable("GITHUB_REF_NAME").orNull ?: gitRe
 val branchLabel = gitBranch.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "-")
 val buildTime = ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX"))
-val appVersionName = "2.1.0"
+val appVersionName = "2.2.0"
 val debugApkName = "MiluMiuix-$branchLabel-${gitSha.take(7)}-debug.apk"
 val releaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
     taskName.equals("assemble", ignoreCase = true) ||
@@ -103,7 +103,7 @@ android {
         applicationId = "com.milu.music"
         minSdk = 28
         targetSdk = 37
-        versionCode = 12
+        versionCode = 13
         versionName = appVersionName
         buildConfigField("String", "GIT_BRANCH", "\"${gitBranch.replace("\"", "\\\"")}\"")
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")

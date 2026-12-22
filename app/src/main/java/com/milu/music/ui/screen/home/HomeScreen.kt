@@ -764,6 +764,17 @@ internal fun HomeSectionTitleText(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (onTrailingClick != null) {
+                    Modifier.clickable(
+                        interactionSource = trailingInteractionSource,
+                        indication = null,
+                        onClick = onTrailingClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .padding(start = 20.dp, top = topPadding, end = endPadding, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -775,29 +786,10 @@ internal fun HomeSectionTitleText(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (trailingText != null) {
-            Text(
-                text = trailingText,
-                modifier = Modifier
-                    .then(
-                        if (onTrailingClick != null) {
-                            Modifier.clickable(
-                                interactionSource = trailingInteractionSource,
-                                indication = null,
-                                onClick = onTrailingClick,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                style = MiuixTheme.textStyles.button,
-                color = if (onTrailingClick != null) {
-                    MiuixTheme.colorScheme.onSurfaceVariantActions
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
-                maxLines = 1,
+        if (onTrailingClick != null) {
+            PreferenceArrow(
+                contentDescription = trailingText ?: title,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
             )
         }
     }
