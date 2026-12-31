@@ -117,4 +117,64 @@ class LxCrossPlatformMatcherTest {
         assertEquals("我不难过", LxCrossPlatformMatcher.baseTitleKey("我不难过 (电影主题曲)"))
         assertEquals(listOf("孙燕姿", "林俊杰"), LxCrossPlatformMatcher.splitArtists("孙燕姿\\u0026林俊杰"))
     }
+
+    @Test
+    fun rejectsFemaleCoverWhenQueryIsMaleOriginal() {
+        val query = LxTrackQuery(
+            trackId = 4L,
+            title = "稻香",
+            artists = listOf("周杰伦"),
+            album = "魔杰座",
+            durationMs = 223_000L,
+        )
+        val candidates = listOf(
+            LxPlatformTrack(
+                source = LxCrossPlatformMatcher.SOURCE_TX,
+                songmid = "female-cover",
+                name = "稻香 (女声版)",
+                singer = "某女声",
+                albumName = "翻唱集",
+                durationSeconds = 223L,
+            ),
+            LxPlatformTrack(
+                source = LxCrossPlatformMatcher.SOURCE_TX,
+                songmid = "original",
+                name = "稻香",
+                singer = "周杰伦",
+                albumName = "魔杰座",
+                durationSeconds = 223L,
+            ),
+        )
+        assertEquals("original", LxCrossPlatformMatcher.pickBestMatch(query, candidates)?.songmid)
+    }
+
+    @Test
+    fun rejectsCoverOnlyCandidates() {
+        val query = LxTrackQuery(
+            trackId = 5L,
+            title = "稻香",
+            artists = listOf("周杰伦"),
+            album = "魔杰座",
+            durationMs = 223_000L,
+        )
+        val candidates = listOf(
+            LxPlatformTrack(
+                source = LxCrossPlatformMatcher.SOURCE_TX,
+                songmid = "piano",
+                name = "稻香 (钢琴版)",
+                singer = "周杰伦",
+                albumName = "纯音乐",
+                durationSeconds = 223L,
+            ),
+            LxPlatformTrack(
+                source = LxCrossPlatformMatcher.SOURCE_TX,
+                songmid = "child",
+                name = "稻香 - 童声版",
+                singer = "某童声",
+                albumName = "儿歌",
+                durationSeconds = 223L,
+            ),
+        )
+        assertNull(LxCrossPlatformMatcher.pickBestMatch(query, candidates))
+    }
 }

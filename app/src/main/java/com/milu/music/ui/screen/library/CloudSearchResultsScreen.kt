@@ -54,6 +54,7 @@ import com.milu.music.model.QueueInsertion
 import com.milu.music.providers.MusicProviderId
 import com.milu.music.providers.MusicProviderRegistry
 import com.milu.music.providers.playback.ProviderCrossSource
+import com.milu.music.providers.playback.SearchRelevanceRanker
 import com.milu.music.ui.adaptiveWindowSize
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.LazyColumn
@@ -367,7 +368,12 @@ internal fun CloudSearchResultsScreen(
                     // One unified cross-platform list: NetEase songs and other-platform songs
                     // are interleaved so results from multiple sources appear on screen immediately,
                     // each row labelled with its source platform.
-                    val combinedEntries = mergeNeteaseAndCrossTracks(tracks, crossTaggedTracks)
+                    val nativeByProvider = listOf(MusicProviderId.NETEASE to tracks)
+                    val rankedBySource = SearchRelevanceRanker.rank(trimmedQuery, nativeByProvider + crossSongResults)
+                    val sourceByUri = HashMap<String, MusicProviderId>()
+                    crossSongResults.forEach { (src, list) -> list.forEach { sourceByUri.putIfAbsent(it.contentUri, src) } }
+                    tracks.forEach { sourceByUri[it.contentUri] = MusicProviderId.NETEASE }
+                    val combinedEntries = rankedBySource.map { (_, track) -> (sourceByUri[track.contentUri] ?: MusicProviderId.NETEASE) to track }
                     val combinedMusicTracks = combinedEntries.map { it.second }
                     if (combinedEntries.isNotEmpty()) {
                         itemsIndexed(
@@ -384,9 +390,7 @@ internal fun CloudSearchResultsScreen(
                                     CloudSearchHistory.record(trimmedQuery)
                                     onTrackClick(combinedMusicTracks, index)
                                 },
-                                onMoreClick = if (track.contentUri.cloudSongId() != null) {
-                                    { selectedTrack = track }
-                                } else null,
+                                onMoreClick = { selectedTrack = track },
                                 descriptionOverride = listOf(
                                     MusicProviderRegistry.displayName(sourceProvider),
                                     track.artist.orEmpty(),
@@ -588,9 +592,17 @@ internal fun CloudSearchResultsScreen(
             }
         }
     }
-    if (selectedTrack?.contentUri?.cloudSongId() != null) {
+    val activeSelected = selectedTrack
+    if (activeSelected?.contentUri?.cloudSongId() != null) {
         CloudTrackActionsOverlay(
-            track = selectedTrack,
+            track = activeSelected,
+            onDismiss = { selectedTrack = null },
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+        )
+    } else {
+        com.milu.music.ui.component.library.OnlineTrackActionsSheet(
+            track = activeSelected,
             onDismiss = { selectedTrack = null },
             onAddToQueue = onAddToQueue,
             onAddToPlaylist = onAddToPlaylist,

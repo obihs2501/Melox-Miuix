@@ -30,6 +30,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.IOException
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,7 +69,7 @@ class LyricsRepository(context: Context) {
     internal suspend fun loadForPlayback(request: LyricsRequest, refresh: Boolean = false): LyricsDocument? {
         val cloudSongId = cloudSongGuard.begin(request.contentUri.cloudSongId())
         if (cloudSongId != null) {
-            val document = if (refresh) readDocument(request) else load(request)
+            val document = if (refresh) readDocument(request)?.let { applyLyricOffset(it, getOffsetMs(request.contentUri)) } else load(request)
             return document.takeIf { cloudSongGuard.isCurrent(cloudSongId) }
         }
         val uri = Uri.parse(request.contentUri)
@@ -97,7 +100,7 @@ class LyricsRepository(context: Context) {
             fileName = location?.first ?: request.fileName,
             folderPath = location?.second ?: request.folderPath,
         )
-        return if (refresh) readDocument(resolved) else load(resolved)
+        return if (refresh) readDocument(resolved)?.let { applyLyricOffset(it, getOffsetMs(request.contentUri)) } else load(resolved)
     }
 
     suspend fun load(request: LyricsRequest): LyricsDocument? {
@@ -109,14 +112,52 @@ class LyricsRepository(context: Context) {
         }
         try {
             val document = readDocument(request)
-            result.complete(document)
-            return document.takeIf { cloudSongId == null || cloudSongGuard.isCurrent(cloudSongId) }
+            val adjusted = document?.let { applyLyricOffset(it, getOffsetMs(request.contentUri)) }
+            result.complete(adjusted)
+
+            return adjusted.takeIf { cloudSongId == null || cloudSongGuard.isCurrent(cloudSongId) }
         } catch (failure: Throwable) {
             result.completeExceptionally(failure)
             throw failure
         } finally {
             inFlight.remove(request, result)
         }
+    }
+
+    private val lyricOffsetPrefs = applicationContext.getSharedPreferences("lyric_offsets_v1", Context.MODE_PRIVATE)
+    private val _offsetVersion = MutableStateFlow(0L)
+    val offsetVersion: StateFlow<Long> = _offsetVersion.asStateFlow()
+
+    private fun offsetKey(contentUri: String): String = "offset:" + contentUri
+
+    fun getOffsetMs(contentUri: String): Long =
+        lyricOffsetPrefs.getLong(offsetKey(contentUri), 0L).coerceIn(-30_000L, 30_000L)
+
+    /** Persists offset for [contentUri]; playback position advances relative to lyric timestamps. */
+    fun setOffsetMs(contentUri: String, offsetMs: Long) {
+        val clamped = offsetMs.coerceIn(-30_000L, 30_000L)
+        lyricOffsetPrefs.edit().putLong(offsetKey(contentUri), clamped).apply()
+
+        _offsetVersion.value = _offsetVersion.value + 1L
+    }
+
+
+    /** Positive offset shifts lyric timestamps earlier (lyrics appear sooner by offsetMs). */
+    private fun applyLyricOffset(document: LyricsDocument, offsetMs: Long): LyricsDocument {
+        if (offsetMs == 0L) return document
+        val shifted = document.lines.map { line ->
+            line.copy(
+                startTimeMs = (line.startTimeMs - offsetMs).coerceAtLeast(0L),
+                endTimeMs = (line.endTimeMs - offsetMs).coerceAtLeast(0L),
+                words = line.words.map { w ->
+                    w.copy(
+                        startTimeMs = (w.startTimeMs - offsetMs).coerceAtLeast(0L),
+                        endTimeMs = (w.endTimeMs - offsetMs).coerceAtLeast(0L),
+                    )
+                },
+            )
+        }
+        return document.copy(lines = shifted)
     }
 
     private suspend fun readDocument(request: LyricsRequest): LyricsDocument? {

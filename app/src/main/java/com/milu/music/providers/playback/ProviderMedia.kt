@@ -83,6 +83,8 @@ internal fun parseProviderMediaUri(raw: String): ProviderMediaRef? {
 
 internal fun String.isProviderMediaUri(): Boolean = parseProviderMediaUri(this) != null
 
+fun isProviderUriString(raw: String): Boolean = parseProviderMediaUri(raw) != null
+
 internal fun providerMediaCacheKey(raw: String): String? = parseProviderMediaUri(raw)?.cacheKey
 
 /** Stable negative id used by [com.milu.music.cloud.CloudPlaybackFailure] to correlate errors. */

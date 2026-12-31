@@ -100,10 +100,14 @@ internal fun PlayerPage(
             miniBottom,
             innerPadding.calculateBottomPadding(),
         )
+        // Keep a visible gap above the floating mini player so the last visible row never
+        // looks sliced off against the glass bar edge, and add matching scroll padding so the
+        // final rows can scroll fully clear of the bar.
+        val viewportBottom = if (bottomClearance > 0.dp) bottomClearance + 14.dp else 0.dp
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = bottomClearance)
+                .padding(bottom = viewportBottom)
                 .then(
                     if (isRootPage && !allowHorizontalEdgeHandoff) {
                         Modifier.nestedScroll(RootPageHorizontalEdgeGuard)
@@ -115,7 +119,7 @@ internal fun PlayerPage(
         ) {
             content(
                 innerPadding.adjustPadding(
-                    bottom = { inner -> maxOf(inner, 12.dp) },
+                    bottom = { inner -> inner + 24.dp },
                 ),
                 scrollBehavior,
             )

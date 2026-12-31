@@ -1082,6 +1082,29 @@ internal class Music(
         loadLikes(key, force = true)
     }
 
+    override suspend fun vipInfoLabel(): String? {
+        val state = auth.state.value
+        val active = state.active ?: return null
+        val reply = runCatching {
+            api.call(
+                "/api/music-vip-membership/client/vip/info",
+                linkedMapOf("userId" to active.id.toString()),
+                state.revision,
+            )
+        }.getOrNull() ?: return null
+        val data = reply.optJSONObject("data") ?: return null
+        val now = data.optLong("now", System.currentTimeMillis())
+        fun active(item: org.json.JSONObject?): Boolean =
+            item != null && (item.optBoolean("rights", false) || item.optLong("expireTime", 0L) > now)
+        val label = when {
+            active(data.optJSONObject("redplus")) -> "黑胶SVIP"
+            active(data.optJSONObject("associator")) -> "黑胶VIP"
+            active(data.optJSONObject("musicPackage")) -> "音乐包"
+            else -> null
+        }
+        return label
+    }
+
     override suspend fun setLiked(trackId: Long, liked: Boolean, revision: Long) {
         if (trackId <= 0L) throw CloudException(CloudError.InvalidInput)
         val before = auth.state.value

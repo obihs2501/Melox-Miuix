@@ -180,7 +180,8 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
     private val lyricsRequests = combine(
         lyricPlaybackTarget,
         loadedSettings,
-    ) { target, loadedSettings ->
+        lyricsRepository.offsetVersion,
+    ) { target, loadedSettings, _ ->
         val item = target.first ?: return@combine null
         LyricsRequest(
             mediaId = item.mediaId,

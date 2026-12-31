@@ -34,6 +34,7 @@ import com.milu.music.MeloxApplication
 import com.milu.music.R
 import com.milu.music.model.MusicTrack
 import com.milu.music.providers.playback.ProviderCrossSource
+import com.milu.music.providers.playback.SearchRelevanceRanker
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import com.milu.music.providers.MusicProviderId
 import com.milu.music.providers.MusicProviderRegistry
@@ -260,43 +261,13 @@ private fun ProviderSearchResults(
         }
     }
 
-    val combinedEntries = remember(results, crossResults) {
-        val native = results.map { provider to it }
-        val cross = ArrayList<Pair<MusicProviderId, MusicTrack>>()
-        val nonEmpty = crossResults.filter { it.second.isNotEmpty() }
-        val maxLen = nonEmpty.maxOfOrNull { it.second.size } ?: 0
-        val seenCross = HashSet<String>()
-        for (i in 0 until maxLen) {
-            for ((src, list) in nonEmpty) {
-                val tItem = list.getOrNull(i) ?: continue
-                if (seenCross.add(tItem.contentUri)) cross += src to tItem
-            }
-        }
-        if (cross.isEmpty()) return@remember native
-        if (native.isEmpty()) return@remember cross
-        val out = ArrayList<Pair<MusicProviderId, MusicTrack>>()
-        val seen = HashSet<String>()
-        var ni = 0
-        var ci = 0
-        val lead = native.size.coerceAtMost(4)
-        while (ni < lead) {
-            val item = native[ni++]
-            if (seen.add(item.second.contentUri)) out += item
-        }
-        while (ni < native.size || ci < cross.size) {
-            repeat(2) {
-                if (ni < native.size) {
-                    val item = native[ni++]
-                    if (seen.add(item.second.contentUri)) out += item
-                }
-            }
-            if (ci < cross.size) {
-                val item = cross[ci++]
-                if (seen.add(item.second.contentUri)) out += item
-            }
-        }
-        out
+    val combinedEntries = remember(results, crossResults, query) {
+        val groups = ArrayList<Pair<MusicProviderId, List<MusicTrack>>>()
+        groups += provider to results
+        crossResults.forEach { groups += it }
+        SearchRelevanceRanker.rank(query, groups)
     }
+    var actionTrack by remember { mutableStateOf<MusicTrack?>(null) }
     val combinedTracks = remember(combinedEntries) { combinedEntries.map { it.second } }
 
     Box(modifier = modifier) {
@@ -330,7 +301,7 @@ private fun ProviderSearchResults(
                         track = track,
                         isCurrent = track.contentUri == currentTrackContentUri,
                         onClick = { onPlayTracks(combinedTracks, index) },
-                        onMoreClick = null,
+                        onMoreClick = { actionTrack = track },
                         descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
                         descriptionOverride = listOf(
                             MusicProviderRegistry.displayName(sourceProvider),
@@ -361,7 +332,14 @@ private fun ProviderSearchResults(
             }
         }
     }
+    val actionViewModel: com.milu.music.ui.viewmodel.MeloxViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    com.milu.music.ui.component.library.OnlineTrackActionsSheet(
+        track = actionTrack,
+        onDismiss = { actionTrack = null },
+        onAddToQueue = actionViewModel::insertIntoQueue,
+    )
 }
+
 
 @Composable
 internal fun CenteredHint(

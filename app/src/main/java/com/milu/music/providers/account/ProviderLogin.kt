@@ -419,7 +419,12 @@ object ProviderLogin {
             kuwoDevIds.remove(token)
             return ProviderQrPoll(
                 ProviderQrStatus.Confirmed,
-                ProviderAccount(userId = uid, nickname = nickname, cookie = "uid=$uid; sid=$sid"),
+                ProviderAccount(
+                    userId = uid,
+                    nickname = nickname,
+                    cookie = "uid=$uid; sid=$sid",
+                    extra = if (info.optInt("vip", 0) > 0 || info.optBoolean("isVip", false)) "vip=1" else "",
+                ),
             )
         }
         return when (json.optInt("ret", Int.MIN_VALUE)) {

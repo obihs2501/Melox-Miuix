@@ -65,6 +65,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.milu.music.ui.component.overScrollVertical
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 
+private val lastOnlineTrack = androidx.compose.runtime.mutableStateOf<MusicTrack?>(null)
+
 private val TrackActionIconSize = 24.dp
 private val TrackActionSummaryArtworkSize = 56.dp
 private val TrackActionSummaryArtworkCornerRadius = 8.dp
@@ -86,6 +88,12 @@ fun TrackActionsOverlay(
     showSaltAudioAnalyzer: Boolean,
 ) {
     val context = LocalContext.current
+    val activeTrack = track ?: lastOnlineTrack.value
+    if (track != null && track.contentUri.cloudSongId() == null &&
+        com.milu.music.providers.playback.isProviderUriString(track.contentUri)
+    ) {
+        lastOnlineTrack.value = track
+    }
     if (track?.contentUri?.cloudSongId() != null) {
         com.milu.music.ui.screen.playlist.CloudTrackActionsOverlay(
             track,
@@ -93,6 +101,17 @@ fun TrackActionsOverlay(
             onAddToQueue,
             onAddToPlaylist,
             onOpenAudioSettings,
+        )
+        return
+    }
+    if (activeTrack != null && activeTrack.contentUri.cloudSongId() == null &&
+        com.milu.music.providers.playback.isProviderUriString(activeTrack.contentUri)
+    ) {
+        OnlineTrackActionsSheet(
+            track = track,
+            onDismiss = onDismiss,
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
         )
         return
     }

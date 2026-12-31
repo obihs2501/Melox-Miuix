@@ -237,8 +237,31 @@ internal class LxCrossPlatformMatcher {
         private val ARTIST_SPLIT_REGEX = Regex("""\s*(?:、|&|;|；|/|,|，|\||\\)\s*""")
         private val VERSION_MARKERS = listOf(
             "伴奏", "纯音乐", "instrumental", "live", "现场", "dj", "remix",
-            "cover", "翻唱", "片段", "铃声", "钢琴版", "吉他版", "合集", "串烧",
-            "karaoke", "ktv", "消音", "变调", "加快", "慢放",
+            "cover", "翻唱", "片段", "铃声", "钢琴", "吉他", "合集", "串烧",
+            "karaoke", "ktv", "消音", "变调", "加快", "慢放", "童声", "合唱",
+            "女声", "男声", "女生版", "男生版", "治愈", "弹唱", "尤克里里",
+            "指弹", "古筝", "琵琶", "二胡", "八音盒", "助眠", "车载", "慢摇",
+            "降速", "加速", "变速", "升调", "降调", "0.8", "0.9x", "1.1x", "1.2x", "1.5x",
+            "清唱", "阿卡贝拉", "和声", "demo", "试听", "节选", "演唱会", "独奏", "ai版",
+        )
+
+        internal fun hasUnwantedVersionMarker(targetTitle: String, candidateTitle: String): Boolean {
+            val targetLower = decodeHtmlEntities(targetTitle).lowercase()
+            val candidateLower = decodeHtmlEntities(candidateTitle).lowercase()
+            if (VERSION_MARKERS.any { marker -> marker in candidateLower && marker !in targetLower }) {
+                return true
+            }
+            // Also catch parenthesised version qualifiers (e.g. "(童声版)" / "(DJ版)") by raw tag tokens.
+            val tagRegex = Regex("""[\(（\[【]([^\)）\]】]{1,24})[\)）\]】]""")
+            val targetTags = tagRegex.findAll(targetLower).map { it.groupValues[1] }.toSet()
+            val candidateTags = tagRegex.findAll(candidateLower).map { it.groupValues[1] }.toList()
+            return candidateTags.any { tag ->
+                tag !in targetTags && VERSION_TAG_KEYWORDS.any { keyword -> keyword in tag }
+            }
+        }
+
+        private val VERSION_TAG_KEYWORDS = listOf(
+            "版", "cover", "live", "dj", "remix", "翻唱", "伴奏", "钢琴", "吉他", "童声", "合唱", "女声", "男声",
         )
 
         internal fun decodeHtmlEntities(raw: String): String {
@@ -393,9 +416,7 @@ internal class LxCrossPlatformMatcher {
 
             for (cand in candidates) {
                 val candTitleLower = decodeHtmlEntities(cand.name).lowercase()
-                val unwantedVariant = VERSION_MARKERS.any { marker ->
-                    marker in candTitleLower && marker !in targetTitleLower
-                }
+                val unwantedVariant = hasUnwantedVersionMarker(query.title, cand.name)
                 if (unwantedVariant) continue
 
                 if (targetDurationSec > 0L && cand.durationSeconds > 0L) {
@@ -417,11 +438,11 @@ internal class LxCrossPlatformMatcher {
                 val titleExact = candTitle == targetTitle
                 val baseTitleExact = targetBaseTitle.isNotEmpty() && candBaseTitle == targetBaseTitle
                 val titleContains = candTitle.contains(targetTitle) || targetTitle.contains(candTitle)
-                if (!titleExact && !baseTitleExact && !titleContains) continue
 
                 val candAlbum = normalizeKey(cand.albumName)
                 val albumMatch = targetAlbum.isNotEmpty() && candAlbum.isNotEmpty() &&
                     (candAlbum == targetAlbum || candAlbum.contains(targetAlbum) || targetAlbum.contains(candAlbum))
+                if (!titleExact && !baseTitleExact && !(titleContains && artistExact && albumMatch)) continue
 
                 // If only loose substring title matched, require exact artist or album confirmation.
                 if (!titleExact && !baseTitleExact && !artistExact && !albumMatch) continue

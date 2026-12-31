@@ -59,24 +59,37 @@ internal object ProviderCrossSource {
             }
         }
         val providers = audioProviders.filter { it != exclude }
+        val artistQuery = query.artists.firstOrNull { it.isNotBlank() }?.let { "${query.title} $it" } ?: query.title
         val candidatesByProvider: Map<MusicProviderId, List<MusicTrack>> = coroutineScope {
             providers.map { providerId ->
                 async(Dispatchers.IO) {
-                    val tracks = withTimeoutOrNull(CROSS_SEARCH_TIMEOUT_MS) {
+                    val primary = withTimeoutOrNull(CROSS_SEARCH_TIMEOUT_MS) {
                         runCatching {
-                            ProviderPlayback.provider(providerId)?.search(query.title, 0, 10)?.items.orEmpty()
+                            ProviderPlayback.provider(providerId)?.search(artistQuery, 0, 12)?.items.orEmpty()
                         }.getOrDefault(emptyList())
                     }.orEmpty()
-                    providerId to tracks
+                    val merged = LinkedHashMap<String, MusicTrack>()
+                    primary.forEach { merged[it.contentUri] = it }
+                    if (artistQuery != query.title) {
+                        val fallback = withTimeoutOrNull(CROSS_SEARCH_TIMEOUT_MS) {
+                            runCatching {
+                                ProviderPlayback.provider(providerId)?.search(query.title, 0, 10)?.items.orEmpty()
+                            }.getOrDefault(emptyList())
+                        }.orEmpty()
+                        fallback.forEach { if (merged.size < 20) merged.putIfAbsent(it.contentUri, it) }
+                    }
+                    providerId to merged.values.toList()
                 }
             }.awaitAll().toMap()
         }
-        // Pick at most one best-matching track per sibling provider and try them in order.
-        val rankedCandidates = ArrayList<MusicTrack>()
+        // Never substitute another singer or a cover version: only accept strict recording matches.
+        val rankedCandidates = ArrayList<Pair<Long, MusicTrack>>()
         for (providerId in providers) {
             val tracks = candidatesByProvider[providerId].orEmpty().filter { !it.title.isNullOrBlank() }
             if (tracks.isEmpty()) continue
-            val best = if (query.artists.any { it.isNotBlank() }) {
+            val best: MusicTrack?
+            val bestScore: Long
+            if (query.artists.any { it.isNotBlank() }) {
                 val mapped = tracks.map { track ->
                     LxPlatformTrack(
                         source = providerId.wireName,
@@ -88,15 +101,31 @@ internal object ProviderCrossSource {
                     )
                 }
                 val matched = LxCrossPlatformMatcher.pickBestMatch(query, mapped)
-                tracks.firstOrNull { it.contentUri == matched?.songmid }
+                best = tracks.firstOrNull { it.contentUri == matched?.songmid }
+                bestScore = 1000L
             } else {
-                null
-            } ?: pickFallbackByTitleAndDuration(query, tracks)
-            if (best != null) rankedCandidates += best
+                best = null
+                bestScore = 0L
+            }
+            val resolvedBest = best ?: pickStrictTitleDurationMatch(query, tracks)
+            if (resolvedBest != null) {
+                val durationDiff = if (query.durationMs > 0L && resolvedBest.durationMs > 0L) {
+                    abs(resolvedBest.durationMs - query.durationMs)
+                } else 0L
+                val exactTitleBonus = if (normalizeTitle(resolvedBest.title.orEmpty()) == normalizeTitle(query.title)) 50_000L else 0L
+                val priorityBias = when (providerId) {
+                    MusicProviderId.KUWO -> 20_000L
+                    MusicProviderId.BODIAN -> 15_000L
+                    MusicProviderId.QQ -> 10_000L
+                    else -> 0L
+                }
+                rankedCandidates += (priorityBias + exactTitleBonus - durationDiff) to resolvedBest
+            }
         }
+        rankedCandidates.sortByDescending { it.first }
 
         var resolved: Pair<MusicTrack, ResolvedProviderStream>? = null
-        for (candidate in rankedCandidates.take(4)) {
+        for ((_, candidate) in rankedCandidates.take(4)) {
             val stream = withTimeoutOrNull(CROSS_RESOLVE_TIMEOUT_MS) {
                 runCatching { resolveTrack(candidate) }.getOrNull()
             }
@@ -112,25 +141,28 @@ internal object ProviderCrossSource {
         return resolved?.second
     }
 
-    private fun pickFallbackByTitleAndDuration(
+    /**
+     * Only used when the source track itself carries no artist metadata: require identical base
+     * title, no extra version markers (karaoke/piano/children's/live/etc.) and close duration.
+     */
+    private fun pickStrictTitleDurationMatch(
         query: LxTrackQuery,
         candidates: List<MusicTrack>,
     ): MusicTrack? {
+        if (query.artists.any { it.isNotBlank() }) return null
         val target = normalizeTitle(query.title)
         if (target.isEmpty()) return null
         return candidates
             .filter { track ->
-                val cand = normalizeTitle(track.title.orEmpty())
-                (cand == target || (cand.isNotEmpty() && (cand.contains(target) || target.contains(cand)))) &&
-                    (query.durationMs <= 0L || track.durationMs <= 0L || abs(track.durationMs - query.durationMs) <= 6_000L)
+                val rawTitle = track.title.orEmpty()
+                val cand = normalizeTitle(rawTitle)
+                cand == target &&
+                    !LxCrossPlatformMatcher.hasUnwantedVersionMarker(query.title, rawTitle) &&
+                    (query.durationMs <= 0L || track.durationMs <= 0L ||
+                        abs(track.durationMs - query.durationMs) <= 3_000L)
             }
             .minByOrNull { track ->
-                val durationDiff = if (query.durationMs > 0L && track.durationMs > 0L) {
-                    abs(track.durationMs - query.durationMs)
-                } else {
-                    0L
-                }
-                durationDiff + (if (normalizeTitle(track.title.orEmpty()) == target) 0L else 100_000L)
+                if (query.durationMs > 0L && track.durationMs > 0L) abs(track.durationMs - query.durationMs) else 0L
             }
     }
 

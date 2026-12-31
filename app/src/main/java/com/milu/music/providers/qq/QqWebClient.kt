@@ -45,6 +45,8 @@ class QqWebClient(
         account = true,
     )
 
+    private val catalogIds = ConcurrentHashMap<String, Pair<String, String>>()
+
     private data class TrackFileInfo(
         val mediaMid: String,
         val file: JSONObject,
@@ -103,6 +105,7 @@ class QqWebClient(
             if (mediaMid.isNotBlank()) {
                 rememberFileInfo(mid, TrackFileInfo(mediaMid, fileSizesFromSearchRow(row)))
             }
+            rememberCatalogIds(mid, albumMid, row.optJSONArray("singer"))
             tracks += providerTrack(
                 contentUri = uri,
                 title = title,
@@ -610,6 +613,7 @@ class QqWebClient(
             val file = o.optJSONObject("file") ?: fileSizesFromSearchRow(o)
             rememberFileInfo(mid, TrackFileInfo(mediaMid, file))
         }
+        rememberCatalogIds(mid, albumMid, o.optJSONArray("singer"))
         providerTrack(
             contentUri = ProviderMediaRef.Qq(QqTrackId(mid)).uri,
             title = title,
@@ -619,6 +623,77 @@ class QqWebClient(
             artworkUrl = artwork,
             artworkHeaders = ARTWORK_HEADERS,
         )
+    }
+
+    /** Returns (albumMid, singerMid, albumName) recorded for a track mid when available. */
+    fun catalogIdsFor(mid: String): Pair<String, String>? = catalogIds[mid]?.let { it.first to it.second }
+
+    private fun rememberCatalogIds(mid: String, albumMid: String, singers: JSONArray?) {
+        if (catalogIds.size > 2000) catalogIds.clear()
+        val singerMid = (0 until (singers?.length() ?: 0))
+            .asSequence()
+            .mapNotNull { singers?.optJSONObject(it) }
+            .map { it.optString("mid").trim() }
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+        catalogIds[mid] = Pair(albumMid.trim(), singerMid)
+    }
+
+    suspend fun albumInfo(albumMid: String): Triple<String, String, String>? = withContext(Dispatchers.IO) {
+        if (albumMid.isBlank()) return@withContext null
+        runCatching {
+            val data = catalogRequest(
+                "music.musichallAlbum.AlbumInfoServer", "GetAlbumDetail",
+                JSONObject().put("albumMId", albumMid),
+            )
+            val basic = data.optJSONObject("basicInfo") ?: return@runCatching null
+            val name = basic.optString("albumName").ifBlank { basic.optString("name") }.let(ProviderHttp::htmlDecode)
+            val pmid = basic.optString("pmid").ifBlank { albumMid }
+            val singer = data.optJSONArray("singer")?.optJSONObject(0)?.optString("name").orEmpty()
+            Triple(name, pmid, singer)
+        }.getOrNull()
+    }
+
+    suspend fun albumTracks(albumMid: String, offset: Int = 0, limit: Int = 50): ProviderPage<MusicTrack> = withContext(Dispatchers.IO) {
+        if (albumMid.isBlank()) return@withContext ProviderPage(emptyList())
+        runCatching {
+            val data = catalogRequest(
+                "music.musichallAlbum.AlbumSongList", "GetAlbumSongList",
+                JSONObject().put("albumMid", albumMid).put("begin", offset.coerceAtLeast(0))
+                    .put("num", limit.coerceIn(1, 100)).put("order", 2),
+            )
+            val rows = data.optJSONArray("songList") ?: JSONArray()
+            val items = parseSongs(rows)
+            val total = data.optInt("totalNum", items.size + offset)
+            val next = offset + items.size
+            ProviderPage(items, if (items.isNotEmpty() && next < total) next else null)
+        }.getOrDefault(ProviderPage(emptyList()))
+    }
+
+    suspend fun singerName(singerMid: String): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val data = catalogRequest(
+                "music.web_singer_info_svr", "get_singer_detail_info",
+                JSONObject().put("singermid", singerMid).put("sort", 5).put("sin", 0).put("num", 1),
+            )
+            data.optJSONObject("singer_info")?.optString("name").orEmpty()
+        }.getOrDefault("")
+    }
+
+    suspend fun singerTracks(singerMid: String, offset: Int = 0, limit: Int = 50): ProviderPage<MusicTrack> = withContext(Dispatchers.IO) {
+        if (singerMid.isBlank()) return@withContext ProviderPage(emptyList())
+        runCatching {
+            val data = catalogRequest(
+                "music.web_singer_info_svr", "get_singer_detail_info",
+                JSONObject().put("singermid", singerMid).put("sort", 5)
+                    .put("sin", offset.coerceAtLeast(0)).put("num", limit.coerceIn(1, 100)),
+            )
+            val rows = data.optJSONArray("songlist") ?: JSONArray()
+            val items = parseSongs(rows)
+            val total = data.optInt("total_song", offset + items.size)
+            val next = offset + items.size
+            ProviderPage(items, if (items.isNotEmpty() && next < total) next else null)
+        }.getOrDefault(ProviderPage(emptyList()))
     }
 
     private fun rememberFileInfo(mid: String, info: TrackFileInfo) {

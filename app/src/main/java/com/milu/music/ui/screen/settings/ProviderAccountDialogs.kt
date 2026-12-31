@@ -86,6 +86,8 @@ internal fun supportsWebLogin(provider: MusicProviderId): Boolean = when (provid
 internal fun ProviderAccountDialogHost(
     provider: MusicProviderId?,
     onDismiss: () -> Unit,
+    kugouAutoClaimVipEnabled: Boolean = false,
+    onKugouAutoClaimVipChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -267,6 +269,44 @@ internal fun ProviderAccountDialogHost(
                 when (page) {
                     ProviderLoginPage.Menu -> {
                         val account = ProviderAccounts.account(currentProvider)
+                        if (account != null) {
+                            var vipBadge by remember(currentProvider, account.userId, account.extra) { mutableStateOf<String?>(null) }
+                            LaunchedEffect(currentProvider, account.userId) {
+                                vipBadge = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        com.milu.music.providers.account.ProviderAccountFeatures.vipBadge(currentProvider)
+                                    }
+                                }.getOrNull()
+                            }
+                            BasicComponent(
+                                title = stringResource(R.string.settings_membership_status),
+                                summary = vipBadge ?: stringResource(R.string.settings_vip_none),
+                            )
+                        }
+                        if (currentProvider == MusicProviderId.KUGOU) {
+                            top.yukonga.miuix.kmp.preference.SwitchPreference(
+                                title = stringResource(R.string.settings_kugou_auto_claim_title),
+                                summary = stringResource(R.string.settings_kugou_auto_claim_summary),
+                                checked = kugouAutoClaimVipEnabled,
+                                onCheckedChange = onKugouAutoClaimVipChange,
+                            )
+                            BasicComponent(
+                                title = stringResource(R.string.settings_kugou_claim_now_title),
+                                summary = stringResource(R.string.settings_kugou_claim_now_summary),
+                                onClick = {
+                                    scope.launch {
+                                        val ok = runCatching {
+                                            withContext(Dispatchers.IO) { ProviderLogin.claimKugouDailyVipNow() }
+                                        }.getOrDefault(false)
+                                        Toast.makeText(
+                                            context,
+                                            if (ok) R.string.settings_kugou_claim_success else R.string.settings_kugou_claim_failed,
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
+                            )
+                        }
                         if (supportsQrLogin(currentProvider)) {
                             BasicComponent(
                                 title = stringResource(R.string.provider_login_qr_entry),

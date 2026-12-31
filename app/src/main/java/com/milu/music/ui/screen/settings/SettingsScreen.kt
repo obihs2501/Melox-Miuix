@@ -131,21 +131,35 @@ fun SettingsScreen(
         MusicProviderId.KUWO to kuwoAccount.account?.nickname,
     )
     var loginProvider by remember { mutableStateOf<MusicProviderId?>(null) }
-    var kugouVip by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    var vipBadges by remember { mutableStateOf<Map<MusicProviderId, String>>(emptyMap()) }
+    val neteaseAccountId = app.cloud.auth.state.collectAsStateWithLifecycle().value.active?.id
+    LaunchedEffect(
+        biliAccount.account?.userId, qqAccount.account?.userId, kugouAccount.account?.userId,
+        kuwoAccount.account?.userId, bodianAccount.account?.userId, neteaseAccountId,
+    ) {
         runCatching {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.milu.music.providers.account.ProviderLogin.refreshKugouNicknameIfPlaceholder()
             }
         }
-        kugouVip = runCatching {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.milu.music.providers.account.ProviderLogin.kugouMembershipIsVip()
-            }
-        }.getOrDefault(false)
+        val badges = mutableMapOf<MusicProviderId, String>()
+        for (provider in listOf(MusicProviderId.BILIBILI, MusicProviderId.QQ, MusicProviderId.KUGOU, MusicProviderId.KUWO, MusicProviderId.BODIAN)) {
+            val badge = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.milu.music.providers.account.ProviderAccountFeatures.vipBadge(provider)
+                }
+            }.getOrNull()
+            if (!badge.isNullOrBlank()) badges[provider] = badge
+        }
+        if (neteaseAccountId != null) {
+            val neLabel = runCatching { app.cloud.music.vipInfoLabel() }.getOrNull()
+            if (!neLabel.isNullOrBlank()) badges[MusicProviderId.NETEASE] = neLabel
+        }
+        vipBadges = badges
     }
-    val kugouSummary = providerAccountNames[MusicProviderId.KUGOU]?.let { name ->
-        if (kugouVip) "$name · VIP" else name
+    fun accountSummaryWithVip(name: String?, provider: MusicProviderId): String? {
+        val badge = vipBadges[provider]
+        return if (name != null && badge != null) "$name · $badge" else name
     }
 
     var showMirrorDialog by remember { mutableStateOf(false) }
@@ -380,7 +394,7 @@ fun SettingsScreen(
                 ) {
                     ArrowPreference(
                         title = MusicProviderRegistry.displayName(MusicProviderId.NETEASE),
-                        summary = neteaseNickname ?: notLoggedIn,
+                        summary = accountSummaryWithVip(neteaseNickname, MusicProviderId.NETEASE) ?: notLoggedIn,
                         startAction = { SettingsRowIcon(accountIcon) },
                         onClick = onOpenCloud,
                     )
@@ -393,18 +407,11 @@ fun SettingsScreen(
                     ).forEach { provider ->
                         ArrowPreference(
                             title = MusicProviderRegistry.displayName(provider),
-                            summary = (if (provider == MusicProviderId.KUGOU) kugouSummary else providerAccountNames[provider]) ?: notLoggedIn,
+                            summary = accountSummaryWithVip(providerAccountNames[provider], provider) ?: notLoggedIn,
                             startAction = { SettingsRowIcon(accountIcon) },
                             onClick = { loginProvider = provider },
                         )
                     }
-                    SwitchPreference(
-                        title = stringResource(R.string.settings_kugou_auto_claim_title),
-                        summary = stringResource(R.string.settings_kugou_auto_claim_summary),
-                        startAction = { SettingsRowIcon(accountIcon) },
-                        checked = kugouAutoClaimVipEnabled,
-                        onCheckedChange = onKugouAutoClaimVipChange,
-                    )
                 }
                 CollapsibleHeader(
                     title = stringResource(R.string.settings_asmr_options_title),
@@ -625,6 +632,8 @@ fun SettingsScreen(
     ProviderAccountDialogHost(
         provider = loginProvider,
         onDismiss = { loginProvider = null },
+        kugouAutoClaimVipEnabled = kugouAutoClaimVipEnabled,
+        onKugouAutoClaimVipChange = onKugouAutoClaimVipChange,
     )
 }
 

@@ -599,6 +599,199 @@ internal class KugouLiteClient {
     }
 
     // ------------------------------------------------------------------
+    // Cloud playlists / favorites (appid 3116 signed gateway)
+    // ------------------------------------------------------------------
+
+    private fun cloudPost(
+        path: String,
+        body: JSONObject,
+        router: String? = null,
+        extraQuery: Map<String, String> = emptyMap(),
+    ): JSONObject {
+        val account = session() ?: throw IOException("KUGOU_LOGIN_REQUIRED")
+        if (!isLoggedIn(account)) throw IOException("KUGOU_LOGIN_REQUIRED")
+        runCatching { ensureDfid(false) }
+        val result = http(
+            base = GATEWAY,
+            path = path,
+            params = extraQuery,
+            body = body.toString(),
+            method = "POST",
+            router = router,
+        )
+        if (result.code !in 200..299) throw IOException("HTTP_${result.code}")
+        val json = ProviderHttp.parseJson(result.text())
+        val status = json.optInt("status", 1)
+        val err = json.optInt("error_code", 0)
+        if (err != 0 || status == 0 || status == 401) {
+            if (status == 401 || err == 35005) throw IOException("KUGOU_TOKEN_EXPIRED")
+            throw IOException("KUGOU_CLOUD_FAILED")
+        }
+        return json
+    }
+
+    data class KugouCloudList(val listId: Long, val title: String, val isLikedList: Boolean)
+
+    private data class CachedLists(val lists: List<KugouCloudList>, val expiresAtMs: Long)
+    @Volatile private var cachedCloudLists: CachedLists? = null
+
+    fun cloudLists(force: Boolean = false): List<KugouCloudList> {
+        val now = System.currentTimeMillis()
+        if (!force) cachedCloudLists?.takeIf { it.expiresAtMs > now }?.let { return it.lists }
+        val account = session() ?: throw IOException("KUGOU_LOGIN_REQUIRED")
+        val uid = account.userId.toLongOrNull() ?: throw IOException("KUGOU_LOGIN_REQUIRED")
+        val body = JSONObject()
+            .put("userid", uid)
+            .put("token", account.token)
+            .put("total_ver", 979)
+            .put("type", 2)
+            .put("page", 1)
+            .put("pagesize", 100)
+        val json = cloudPost("/v7/get_all_list", body, router = "cloudlist.service.kugou.com")
+        val data = json.optJSONObject("data") ?: return emptyList()
+        val rows = data.optJSONArray("info") ?: data.optJSONArray("list") ?: data.optJSONArray("lists") ?: return emptyList()
+        val out = ArrayList<KugouCloudList>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.optInt("type", 0) != 0) continue
+            val listId = row.optLong("listid", row.optLong("list_id", 0L))
+            if (listId <= 0L) continue
+            val name = row.optString("name").ifBlank { row.optString("specialname") }.ifBlank { row.optString("listname") }
+            if (name.isBlank()) continue
+            val liked = row.optInt("is_def", 0) == 2 || name == "我喜欢"
+            out += KugouCloudList(listId, name, liked)
+        }
+        cachedCloudLists = CachedLists(out, now + 120_000L)
+        return out
+    }
+
+    private fun likedListId(): Long {
+        val list = cloudLists(force = false)
+        return list.firstOrNull { it.isLikedList }?.listId
+            ?: cloudLists(force = true).firstOrNull { it.isLikedList }?.listId
+            ?: throw IOException("KUGOU_NO_LIKED_LIST")
+    }
+
+    private fun fileIdForHash(listId: Long, hash: String): Long {
+        val account = session() ?: throw IOException("KUGOU_LOGIN_REQUIRED")
+        val uid = account.userId.toLongOrNull() ?: return 0L
+        for (page in 1..5) {
+            val body = JSONObject()
+                .put("listid", listId)
+                .put("userid", uid)
+                .put("token", account.token)
+                .put("area_code", 1)
+                .put("show_relate_goods", 0)
+                .put("pagesize", 100)
+                .put("allplatform", 1)
+                .put("show_cover", 1)
+                .put("type", 0)
+                .put("page", page)
+            val json = runCatching {
+                cloudPost("/v4/get_list_all_file", body, router = "cloudlist.service.kugou.com")
+            }.getOrNull() ?: return 0L
+            val info = json.optJSONObject("data")?.optJSONArray("info") ?: return 0L
+            for (i in 0 until info.length()) {
+                val row = info.optJSONObject(i) ?: continue
+                val rowHash = (row.optString("hash").ifBlank { row.optString("filehash") }).lowercase(Locale.ROOT)
+                if (rowHash == hash.lowercase(Locale.ROOT)) {
+                    return row.optLong("fileid", 0L)
+                }
+            }
+            if (info.length() < 100) break
+        }
+        return 0L
+    }
+
+    fun isLiked(hash: String): Boolean {
+        val listId = runCatching { likedListId() }.getOrNull() ?: return false
+        val cachedHashes = cachedLikedHashes(listId)
+        return hash.lowercase(Locale.ROOT) in cachedHashes
+    }
+
+    private fun cachedLikedHashes(listId: Long): Set<String> {
+        val now = System.currentTimeMillis()
+        likedHashesCache[listId]?.takeIf { now - it.second < 120_000L }?.let { return it.first }
+        val account = session() ?: return emptySet()
+        val uid = account.userId.toLongOrNull() ?: return emptySet()
+        val hashes = HashSet<String>()
+        for (page in 1..5) {
+            val body = JSONObject()
+                .put("listid", listId).put("userid", uid).put("token", account.token)
+                .put("area_code", 1).put("pagesize", 100).put("allplatform", 1)
+                .put("show_cover", 1).put("type", 0).put("page", page)
+            val info = runCatching {
+                cloudPost("/v4/get_list_all_file", body, router = "cloudlist.service.kugou.com")
+                    .optJSONObject("data")?.optJSONArray("info")
+            }.getOrNull() ?: break
+            for (i in 0 until info.length()) {
+                val row = info.optJSONObject(i) ?: continue
+                val h = row.optString("hash").ifBlank { row.optString("filehash") }.lowercase(Locale.ROOT)
+                if (h.isNotBlank()) hashes += h
+            }
+            if (info.length() < 100) break
+        }
+        likedHashesCache[listId] = hashes to now
+        return hashes
+    }
+
+    private val likedHashesCache = ConcurrentHashMap<Long, Pair<Set<String>, Long>>()
+
+    fun setLiked(hash: String, liked: Boolean) {
+        addToList(likedListId(), hash, liked)
+        likedHashesCache.clear()
+    }
+
+    fun addToList(listId: Long, hash: String, add: Boolean) {
+        val account = session() ?: throw IOException("KUGOU_LOGIN_REQUIRED")
+        val uid = account.userId.toLongOrNull() ?: throw IOException("KUGOU_LOGIN_REQUIRED")
+        val lowerHash = hash.lowercase(Locale.ROOT)
+        val extraQuery = mapOf(
+            "last_time" to (System.currentTimeMillis() / 1000L).toString(),
+            "last_area" to "gztx",
+        )
+        if (add) {
+            val meta = songMeta[lowerHash]
+            val body = JSONObject()
+                .put("listid", listId)
+                .put("userid", uid)
+                .put("token", account.token)
+                .put("list_ver", 0)
+                .put("type", 0)
+                .put("slow_upload", 1)
+                .put("scene", "false;null")
+                .put(
+                    "data",
+                    org.json.JSONArray().put(
+                        JSONObject()
+                            .put("number", 1)
+                            .put("name", (com.milu.music.providers.playback.ProviderTrackRegistry.find("kugou://track/$lowerHash")?.title ?: "").ifBlank { lowerHash }.replace("|", " "))
+                            .put("hash", lowerHash.uppercase(Locale.ROOT))
+                            .put("size", 0)
+                            .put("sort", 0)
+                            .put("timelen", meta?.durationMs ?: 0L)
+                            .put("bitrate", 0)
+                            .put("album_id", meta?.albumId?.toLongOrNull() ?: 0L)
+                            .put("mixsongid", meta?.audioId?.toLongOrNull() ?: 0L),
+                    ),
+                )
+            cloudPost("/cloudlist.service/v6/add_song", body, extraQuery = extraQuery)
+        } else {
+            val fileId = fileIdForHash(listId, lowerHash)
+            if (fileId <= 0L) return
+            val body = JSONObject()
+                .put("listid", listId)
+                .put("userid", uid)
+                .put("token", account.token)
+                .put("list_ver", 0)
+                .put("type", 0)
+                .put("data", org.json.JSONArray().put(JSONObject().put("fileid", fileId)))
+            cloudPost("/cloudlist.service/v4/delete_songs", body, extraQuery = extraQuery)
+        }
+        likedHashesCache.remove(listId)
+    }
+
+    // ------------------------------------------------------------------
     // Playback: Concept account Auth chain first, then public anonymous tracker
     // ------------------------------------------------------------------
 

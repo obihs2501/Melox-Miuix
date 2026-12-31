@@ -309,18 +309,12 @@ class BilibiliWebClient(
         val baseTitle = video.title.ifBlank { ref.videoId.value }
         val artwork = bilibiliCoverUrl(video.coverUrl.orEmpty())
         return video.parts.map { part ->
-            val title = if (part.page <= 1) {
-                baseTitle
-            } else {
-                val partTitle = part.title.trim()
-                if (partTitle.isBlank() || partTitle == baseTitle) "$baseTitle · P${part.page}"
-                else "$baseTitle · P${part.page} $partTitle"
-            }
+            val parsed = parseBilibiliPartLabel(part.title, part.page, baseTitle, video.uploader)
             providerTrack(
                 contentUri = BilibiliRef(ref.videoId, part.page).stableKey,
-                title = title,
-                artist = video.uploader.ifBlank { null },
-                album = null,
+                title = parsed.first,
+                artist = parsed.second,
+                album = baseTitle,
                 durationMs = part.durationSeconds * 1000L,
                 artworkUrl = artwork,
                 artworkHeaders = ARTWORK_HEADERS,
@@ -700,3 +694,81 @@ private val BILI_ZERO_WIDTH = Regex("[\u200B\u200C\u200D\uFEFF]")
 
 private fun cleanBilibiliText(raw: String): String =
     ProviderHttp.htmlDecode(BILI_HTML_TAG.replace(raw, "")).replace(BILI_ZERO_WIDTH, "").trim()
+
+/** Parses Bilibili compilation page labels like `001. 夜曲-周杰伦` into (song title, artist). */
+internal fun parseBilibiliPartLabel(
+    rawPartTitle: String,
+    page: Int,
+    baseTitle: String,
+    uploader: String,
+): Pair<String, String?> {
+    val decoded = ProviderHttp.htmlDecode(rawPartTitle)
+        .replace(Regex("""<[^>]+>"""), "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+    val fallbackArtist = uploader.ifBlank { null }
+    var body = decoded
+        .replace(Regex("""^[PpＰ第]\s*\d{1,4}\s*[页Pp]?\s*[:：.、\-–—]*\s*"""), "")
+        .replace(Regex("""^\d{1,4}\s*[.、．:：]\s*"""), "")
+        .replace(Regex("""^\d{1,3}\s+(?!\d|年)"""), "")
+        .trim()
+    if (body.isEmpty() || body == baseTitle.trim()) {
+        return Pair(baseTitle, fallbackArtist)
+    }
+
+    fun isNoise(tag: String): Boolean {
+        val lower = tag.lowercase()
+        return TAG_NOISE_WORDS.any { it in tag || it in lower }
+    }
+
+    // Peel trailing square-bracket production tags such as [无损] / 【官方MV】.
+    while (true) {
+        val m = Regex("""^(.*?)\s*[\[【]([^\]】]{1,24})[\]】]\s*$""").find(body) ?: break
+        val head = m.groupValues[1].trim()
+        val tag = m.groupValues[2].trim()
+        if (head.isNotBlank() && isNoise(tag)) body = head else break
+    }
+
+    var artist: String? = null
+    // Peel trailing parenthesised tags: noise tags get dropped, a plausible artist name is used.
+    while (true) {
+        val m = Regex("""^(.*?)\s*[\(（]([^\)）]{1,24})[\)）]\s*$""").find(body) ?: break
+        val head = m.groupValues[1].trim()
+        val tag = m.groupValues[2].trim()
+        if (head.isBlank()) break
+        if (isNoise(tag)) {
+            body = head
+            continue
+        }
+        if (artist == null && tag.length <= 16) {
+            body = head
+            artist = tag
+        }
+        break
+    }
+
+    if (artist == null) {
+        val dashMatch = Regex("""^(.+?)\s*[-–—]\s*(.+)$""").find(body)
+        if (dashMatch != null) {
+            val left = dashMatch.groupValues[1].trim()
+            val right = dashMatch.groupValues[2].trim()
+            when {
+                right.isNotEmpty() && right.length <= 20 && !isNoise(right) -> {
+                    body = left
+                    artist = right
+                }
+                left.isNotEmpty() && left.length <= 20 && baseTitle.contains(left) && !isNoise(left) -> {
+                    body = right
+                    artist = left
+                }
+            }
+        }
+    }
+    if (body.isBlank()) body = "P$page"
+    val resolvedArtist = artist?.takeIf { it.isNotBlank() } ?: fallbackArtist
+    return Pair(body, resolvedArtist)
+}
+
+private val TAG_NOISE_WORDS = listOf(
+    "无损", "音质", "完整", "纯享", "live", "Live", "现场", "官方", "MV", "mv", "高清", "4K", "歌词", "字幕", "版", "重制",
+)

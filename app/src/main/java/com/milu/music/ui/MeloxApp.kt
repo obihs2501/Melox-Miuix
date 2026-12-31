@@ -790,14 +790,14 @@ fun MeloxApp(
         val themeSettingsScrollBehavior = MiuixScrollBehavior()
         val libraryScrollBehavior = MiuixScrollBehavior()
         val openPlaylistPicker: (List<MusicTrack>) -> Unit = { tracks ->
-            if ((playlistState.loaded || cloudPlaylists.signedIn) && tracks.isNotEmpty()) {
+            if (tracks.isNotEmpty()) {
                 playlistPickerOnAdded = null
                 playlistPickerTracks = tracks
             }
         }
         val openPlaylistPickerForSelection: (List<MusicTrack>, () -> Unit) -> Unit =
             { tracks, onAdded ->
-                if ((playlistState.loaded || cloudPlaylists.signedIn) && tracks.isNotEmpty()) {
+                if (tracks.isNotEmpty()) {
                     playlistPickerOnAdded = onAdded
                     playlistPickerTracks = tracks
                 }

@@ -9,6 +9,7 @@ import com.milu.music.model.LocalPlaylist
 import com.milu.music.model.MusicTrack
 import com.milu.music.model.PlaylistTrackEntry
 import com.milu.music.model.ResolvedPlaylistTrack
+import com.milu.music.providers.playback.isProviderUriString
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -73,11 +74,12 @@ internal fun resolvePlaylistTracks(
     } else libraryTracks.associateBy(MusicTrack::contentUri)
     return playlist.entries.map { entry ->
         val currentTrack = libraryByContentUri[entry.trackSnapshot.contentUri]
-        val cloudTrack = entry.trackSnapshot.contentUri.cloudSongId() != null
+        val onlineTrack = entry.trackSnapshot.contentUri.cloudSongId() != null ||
+            isProviderUriString(entry.trackSnapshot.contentUri)
         ResolvedPlaylistTrack(
             entry = entry,
             track = currentTrack ?: entry.trackSnapshot,
-            available = if (cloudTrack) {
+            available = if (onlineTrack) {
                 true
             } else {
                 currentTrack != null && currentTrack.contentUri in readableContentUris

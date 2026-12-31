@@ -99,6 +99,7 @@ interface CloudMusicRepository {
     suspend fun playlists(offset: Int = 0, limit: Int = 30): CloudPage<CloudPlaylist>
     suspend fun playlist(id: Long, offset: Int = 0, limit: Int = 50): CloudPage<CloudTrack>
     suspend fun refreshLikes()
+    suspend fun vipInfoLabel(): String? = null
     suspend fun setLiked(trackId: Long, liked: Boolean, revision: Long)
 }
 
