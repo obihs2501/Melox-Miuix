@@ -17,6 +17,7 @@ import com.milu.music.providers.pickOriginalTitle
 import com.milu.music.providers.playback.ProviderHttp
 import com.milu.music.providers.playback.ProviderMediaRef
 import com.milu.music.providers.playback.normalizeProviderImageUrl
+import com.milu.music.providers.playback.parseProviderMediaUri
 import com.milu.music.providers.playback.providerPlaylist
 import com.milu.music.providers.playback.providerTrack
 import java.io.IOException
@@ -175,7 +176,7 @@ class BodianWebClient(
     private fun bodianShelves(kind: String): List<ProviderPlaylist> {
         val prefix = if (kind == "chart") "chart:" else "pl:"
         val rows: List<JSONObject> = if (kind == "chart") {
-            val data = runCatching { fetchData("service/home/bangNew") }.getOrNull()
+            val data = runCatching { fetchData("service/home/bangNew", emptyMap()) }.getOrNull()
             val groups = data?.optJSONArray("bangList") ?: data?.optJSONArray("list") ?: data
             val collected = ArrayList<JSONObject>()
             if (groups is JSONArray) {

@@ -678,7 +678,7 @@ private fun ProviderSongCard(
         }
         Spacer(Modifier.height(7.dp))
         Text(
-            text = track.title,
+            text = track.title.orEmpty(),
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
             color = if (isCurrent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
@@ -751,7 +751,7 @@ private fun ProviderVideoCard(
         }
         Spacer(Modifier.height(7.dp))
         Text(
-            text = track.title,
+            text = track.title.orEmpty(),
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
             color = if (isCurrent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,

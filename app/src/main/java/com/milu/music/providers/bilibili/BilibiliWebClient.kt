@@ -240,7 +240,7 @@ class BilibiliWebClient(
         val video = runCatching { videoDetail(ref.videoId) }.getOrNull() ?: return emptyList()
         if (video.parts.size <= 1) return emptyList()
         val baseTitle = video.title.ifBlank { ref.videoId.value }
-        val artwork = bilibiliCoverUrl(video.coverUrl)
+        val artwork = bilibiliCoverUrl(video.coverUrl.orEmpty())
         return video.parts.map { part ->
             val title = if (part.page <= 1) {
                 baseTitle
