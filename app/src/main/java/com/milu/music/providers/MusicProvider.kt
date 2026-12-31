@@ -33,6 +33,14 @@ data class ProviderPlaylist(
     val subtitle: String? = null,
 )
 
+data class ProviderArtist(
+    val provider: MusicProviderId,
+    val stableId: String,
+    val name: String,
+    val avatarUrl: String? = null,
+    val description: String? = null,
+)
+
 data class ProviderPage<T>(val items: List<T>, val nextOffset: Int? = null)
 
 /** How the provider feed renders a section's tracks. */

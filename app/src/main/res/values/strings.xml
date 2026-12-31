@@ -703,4 +703,11 @@
     <string name="play_all">Play all</string>
     <string name="music_reset_zero">Reset to 0</string>
     <string name="settings_membership_status">Membership status</string>
+    <string name="search_platform_all">All</string>
+    <string name="search_category_songs">Songs</string>
+    <string name="search_category_artists">Artists</string>
+    <string name="search_category_playlists">Playlists</string>
+    <string name="search_category_uploaders">Uploaders</string>
+    <string name="settings_platform_switches_title">Enabled platforms</string>
+    <string name="settings_platform_switches_summary">Control which platforms appear in the switcher, cross-platform search and playback fallback</string>
 </resources>

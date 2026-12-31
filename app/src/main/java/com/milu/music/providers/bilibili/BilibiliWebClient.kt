@@ -70,6 +70,139 @@ class BilibiliWebClient(
         return ProviderPage(tracks, if (result.hasMore) offset.coerceAtLeast(0) + safeLimit else null)
     }
 
+    /** Music-partition video search (`search_type=video&tids=3`) for the 歌曲 category tab. */
+    suspend fun searchMusicVideos(keyword: String, offset: Int, limit: Int): ProviderPage<MusicTrack> = withContext(Dispatchers.IO) {
+        val q = keyword.trim()
+        if (q.isEmpty()) return@withContext ProviderPage(emptyList())
+        val safeLimit = limit.coerceIn(1, 50)
+        val page = offset.coerceAtLeast(0) / safeLimit + 1
+        val params = signed(
+            mapOf(
+                "search_type" to "video",
+                "keyword" to q,
+                "tids" to "3",
+                "page" to page.toString(),
+                "page_size" to safeLimit.toString(),
+                "platform" to "pc",
+                "web_location" to "1430654",
+            ),
+        )
+        val data = requireOk(getJson("$API_BASE/x/web-interface/wbi/search/type", params), "bili_music_search")
+        val rows = data.optJSONArray("result") ?: JSONArray()
+        val tracks = ArrayList<MusicTrack>(rows.length())
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val bvid = row.optString("bvid")
+            if (!bvid.startsWith("BV")) continue
+            val title = cleanBilibiliText(row.optString("title"))
+            if (title.isBlank()) continue
+            val durationText = row.optString("duration")
+            val parts = durationText.split(":")
+            val durationMs = if (parts.size in 2..3 && parts.all { p -> p.toLongOrNull() != null }) {
+                parts.fold(0L) { acc, p -> acc * 60L + p.toLong() } * 1000L
+            } else row.optLong("duration", 0L) * 1000L
+            tracks += providerTrack(
+                contentUri = BilibiliRef(BilibiliVideoId(bvid), 1).stableKey,
+                title = title,
+                artist = row.optString("author").ifBlank { null },
+                album = row.optString("typename").ifBlank { null },
+                durationMs = durationMs,
+                artworkUrl = normalizeProviderImageUrl(row.optString("pic")),
+                artworkHeaders = ARTWORK_HEADERS,
+            )
+        }
+        val numPages = data.optInt("numPages", page)
+        val hasMore = if (numPages > 0) page < numPages else rows.length() >= safeLimit
+        ProviderPage(tracks, if (hasMore) offset.coerceAtLeast(0) + safeLimit else null)
+    }
+
+    /** UP主 search (`search_type=bili_user`, WBI signed). */
+    suspend fun searchUploaders(keyword: String, offset: Int, limit: Int): ProviderPage<com.milu.music.providers.ProviderArtist> =
+        withContext(Dispatchers.IO) {
+            val q = keyword.trim()
+            if (q.isEmpty()) return@withContext ProviderPage(emptyList())
+            val safeLimit = limit.coerceIn(1, 50)
+            val page = offset.coerceAtLeast(0) / safeLimit + 1
+            val params = signed(
+                mapOf(
+                    "search_type" to "bili_user",
+                    "keyword" to q,
+                    "page" to page.toString(),
+                    "page_size" to safeLimit.toString(),
+                    "platform" to "pc",
+                    "web_location" to "1430654",
+                ),
+            )
+            val data = requireOk(getJson("$API_BASE/x/web-interface/wbi/search/type", params), "bili_user_search")
+            val rows = data.optJSONArray("result") ?: JSONArray()
+            val items = ArrayList<com.milu.music.providers.ProviderArtist>(rows.length())
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val mid = row.optLong("mid", 0L)
+                val uname = cleanBilibiliText(row.optString("uname"))
+                if (mid <= 0L || uname.isBlank()) continue
+                val fans = row.optLong("fans", 0L)
+                val videos = row.optInt("videos", 0)
+                items += com.milu.music.providers.ProviderArtist(
+                    provider = MusicProviderId.BILIBILI,
+                    stableId = mid.toString(),
+                    name = uname,
+                    avatarUrl = normalizeProviderImageUrl(row.optString("upic")),
+                    description = "粉丝 $fans · $videos 个视频",
+                )
+            }
+            val numPages = data.optInt("numPages", page)
+            val hasMore = if (numPages > 0) page < numPages else rows.length() >= safeLimit
+            ProviderPage(items, if (hasMore) offset.coerceAtLeast(0) + safeLimit else null)
+        }
+
+    /** Videos uploaded by a specific UP主 (`x/space/wbi/arc/search`). */
+    suspend fun uploaderVideos(midValue: String, offset: Int, limit: Int): ProviderPage<MusicTrack> = withContext(Dispatchers.IO) {
+        val mid = midValue.toLongOrNull() ?: return@withContext ProviderPage(emptyList())
+        val safeLimit = limit.coerceIn(1, 50)
+        val pn = offset.coerceAtLeast(0) / safeLimit + 1
+        val params = signed(
+            mapOf(
+                "mid" to mid.toString(),
+                "ps" to safeLimit.toString(),
+                "pn" to pn.toString(),
+                "tid" to "0",
+                "platform" to "web",
+                "web_location" to "1550101",
+                "order" to "pubdate",
+            ),
+        )
+        val json = getJson("$API_BASE/x/space/wbi/arc/search", params)
+        if (json.optInt("code", -1) != 0) return@withContext ProviderPage(emptyList())
+        val data = json.optJSONObject("data") ?: return@withContext ProviderPage(emptyList())
+        val rows = data.optJSONObject("list")?.optJSONArray("vlist") ?: JSONArray()
+        val tracks = ArrayList<MusicTrack>(rows.length())
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val bvid = row.optString("bvid")
+            if (!bvid.startsWith("BV")) continue
+            val title = cleanBilibiliText(row.optString("title"))
+            if (title.isBlank()) continue
+            val lengthText = row.optString("length")
+            val segs = lengthText.split(":")
+            val durationMs = if (segs.size in 2..3 && segs.all { s -> s.toLongOrNull() != null }) {
+                segs.fold(0L) { acc, s -> acc * 60L + s.toLong() } * 1000L
+            } else 0L
+            tracks += providerTrack(
+                contentUri = BilibiliRef(BilibiliVideoId(bvid), 1).stableKey,
+                title = title,
+                artist = row.optString("author").ifBlank { null },
+                album = null,
+                durationMs = durationMs,
+                artworkUrl = normalizeProviderImageUrl(row.optString("pic")),
+                artworkHeaders = ARTWORK_HEADERS,
+            )
+        }
+        val count = data.optInt("count", offset + tracks.size)
+        val next = offset.coerceAtLeast(0) + tracks.size
+        ProviderPage(tracks, if (tracks.isNotEmpty() && next < count) next else null)
+    }
+
     override suspend fun parseSharedLink(input: String): MusicTrack? {
         val ref = (BilibiliLinkParser.parse(input) as? BilibiliRef) ?: return null
         val video = runCatching { videoDetail(ref.videoId) }.getOrNull()
@@ -189,15 +322,28 @@ class BilibiliWebClient(
     // Home / discover feeds (ported from AliveSmusic BilibiliApi popular/ranking/precious)
     // ---------------------------------------------------------------------
 
+    @Volatile
+    private var cachedHomeSections: List<ProviderHomeSection>? = null
+
+    @Volatile
+    private var cachedHomeAt: Long = 0L
+
     override suspend fun home(): List<ProviderHomeSection> {
-        val page = popularTracks(1)
+        val now = nowMs()
+        cachedHomeSections?.takeIf { now - cachedHomeAt < 60_000L }?.let { return it }
+        val pageAndFavs = kotlinx.coroutines.coroutineScope {
+            val pageDeferred = kotlinx.coroutines.async { popularTracks(1) }
+            val favsDeferred = if (com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.BILIBILI) != null) {
+                kotlinx.coroutines.async { runCatching { playlists(0, 20).items }.getOrDefault(emptyList()) }
+            } else null
+            pageDeferred.await() to favsDeferred?.await().orEmpty()
+        }
+        val page = pageAndFavs.first
+        val favs = pageAndFavs.second
         if (page.tracks.isEmpty()) return emptyList()
         val sections = ArrayList<ProviderHomeSection>()
-        if (com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.BILIBILI) != null) {
-            val favs = runCatching { playlists(0, 20).items }.getOrDefault(emptyList())
-            if (favs.isNotEmpty()) {
-                sections += ProviderHomeSection.Playlists("user_playlists", "我的收藏夹", "B站账号收藏夹", favs)
-            }
+        if (favs.isNotEmpty()) {
+            sections += ProviderHomeSection.Playlists("user_playlists", "我的收藏夹", "B站账号收藏夹", favs)
         }
         sections += ProviderHomeSection.Tracks(
             stableId = "popular",
@@ -207,6 +353,8 @@ class BilibiliWebClient(
                 layout = ProviderTrackLayout.VIDEO_GRID,
                 nextOffset = if (page.hasMore) POPULAR_PAGE_SIZE else null,
         )
+        cachedHomeSections = sections
+        cachedHomeAt = now
         return sections
     }
 
@@ -274,8 +422,11 @@ class BilibiliWebClient(
     }
 
     override suspend fun discover(): List<ProviderHomeSection> {
-        val ranking = runCatching { rankingTracks() }.getOrNull().orEmpty()
-        val precious = runCatching { preciousTracks() }.getOrNull().orEmpty()
+        val (ranking, precious) = kotlinx.coroutines.coroutineScope {
+            val r = kotlinx.coroutines.async { runCatching { rankingTracks() }.getOrNull().orEmpty() }
+            val p = kotlinx.coroutines.async { runCatching { preciousTracks() }.getOrNull().orEmpty() }
+            r.await() to p.await()
+        }
         return buildList {
             if (ranking.isNotEmpty()) {
                 add(
@@ -283,7 +434,7 @@ class BilibiliWebClient(
                         stableId = "ranking",
                         title = "全站排行榜",
                         subtitle = "bilibili 全站视频排行",
-                        tracks = ranking,
+                        tracks = ranking.take(POPULAR_PAGE_SIZE),
                         layout = ProviderTrackLayout.VIDEO_GRID,
                     ),
                 )
@@ -294,7 +445,7 @@ class BilibiliWebClient(
                         stableId = "precious",
                         title = "入站必刷",
                         subtitle = "百大入站必刷视频",
-                        tracks = precious,
+                        tracks = precious.take(POPULAR_PAGE_SIZE),
                         layout = ProviderTrackLayout.VIDEO_GRID,
                     ),
                 )
@@ -564,6 +715,14 @@ class BilibiliWebClient(
     private fun ensureBuvidCookie(): String {
         val now = nowMs()
         if (buvidCookie.isNotBlank() && now - buvidFetchedAt < BUVID_TTL_MS) return buvidCookie
+        return synchronized(this) {
+            val fresh = nowMs()
+            if (buvidCookie.isNotBlank() && fresh - buvidFetchedAt < BUVID_TTL_MS) return@synchronized buvidCookie
+            fetchBuvidCookieLocked(fresh)
+        }
+    }
+
+    private fun fetchBuvidCookieLocked(now: Long): String {
         val cookie = runCatching {
             val json = ProviderHttp.getJson("$API_BASE/x/frontend/finger/spi", headers = apiHeaders(""))
             val data = json.optJSONObject("data") ?: return@runCatching ""

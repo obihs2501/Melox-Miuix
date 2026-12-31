@@ -13,10 +13,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -269,102 +275,124 @@ internal fun ProviderAccountDialogHost(
                 when (page) {
                     ProviderLoginPage.Menu -> {
                         val account = ProviderAccounts.account(currentProvider)
-                        if (account != null) {
-                            var vipBadge by remember(currentProvider, account.userId, account.extra) { mutableStateOf<String?>(null) }
-                            LaunchedEffect(currentProvider, account.userId) {
-                                vipBadge = runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        com.milu.music.providers.account.ProviderAccountFeatures.vipBadge(currentProvider)
-                                    }
-                                }.getOrNull()
+                        val dismissAction = {
+                            if (!busy) {
+                                webViewHolder[0]?.let { runCatching { it.destroy() } }
+                                webViewHolder[0] = null
+                                onDismiss()
+                            }
+                        }
+                        // Options live in their own bounded scroll container so they can never
+                        // squeeze the bottom action buttons on small screens or landscape.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (account != null) {
+                                var vipBadge by remember(currentProvider, account.userId, account.extra) { mutableStateOf<String?>(null) }
+                                LaunchedEffect(currentProvider, account.userId) {
+                                    vipBadge = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            com.milu.music.providers.account.ProviderAccountFeatures.vipBadge(currentProvider)
+                                        }
+                                    }.getOrNull()
+                                }
+                                BasicComponent(
+                                    title = stringResource(R.string.settings_membership_status),
+                                    summary = vipBadge ?: stringResource(R.string.settings_vip_none),
+                                )
+                            }
+                            if (currentProvider == MusicProviderId.KUGOU) {
+                                top.yukonga.miuix.kmp.preference.SwitchPreference(
+                                    title = stringResource(R.string.settings_kugou_auto_claim_title),
+                                    summary = stringResource(R.string.settings_kugou_auto_claim_summary),
+                                    checked = kugouAutoClaimVipEnabled,
+                                    onCheckedChange = onKugouAutoClaimVipChange,
+                                )
+                                BasicComponent(
+                                    title = stringResource(R.string.settings_kugou_claim_now_title),
+                                    summary = stringResource(R.string.settings_kugou_claim_now_summary),
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = runCatching {
+                                                withContext(Dispatchers.IO) { ProviderLogin.claimKugouDailyVipNow() }
+                                            }.getOrDefault(false)
+                                            Toast.makeText(
+                                                context,
+                                                if (ok) R.string.settings_kugou_claim_success else R.string.settings_kugou_claim_failed,
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    },
+                                )
+                            }
+                            if (supportsQrLogin(currentProvider)) {
+                                BasicComponent(
+                                    title = stringResource(R.string.provider_login_qr_entry),
+                                    summary = stringResource(R.string.provider_login_qr_entry_summary),
+                                    onClick = { openLogin(ProviderLoginPage.Qr) },
+                                )
+                            }
+                            if (supportsWebLogin(currentProvider)) {
+                                BasicComponent(
+                                    title = stringResource(R.string.provider_login_web_entry),
+                                    summary = stringResource(R.string.provider_login_web_entry_summary),
+                                    onClick = { openLogin(ProviderLoginPage.Web) },
+                                )
                             }
                             BasicComponent(
-                                title = stringResource(R.string.settings_membership_status),
-                                summary = vipBadge ?: stringResource(R.string.settings_vip_none),
-                            )
-                        }
-                        if (currentProvider == MusicProviderId.KUGOU) {
-                            top.yukonga.miuix.kmp.preference.SwitchPreference(
-                                title = stringResource(R.string.settings_kugou_auto_claim_title),
-                                summary = stringResource(R.string.settings_kugou_auto_claim_summary),
-                                checked = kugouAutoClaimVipEnabled,
-                                onCheckedChange = onKugouAutoClaimVipChange,
-                            )
-                            BasicComponent(
-                                title = stringResource(R.string.settings_kugou_claim_now_title),
-                                summary = stringResource(R.string.settings_kugou_claim_now_summary),
+                                title = stringResource(R.string.provider_login_cookie_entry),
+                                summary = stringResource(
+                                    if (currentProvider == MusicProviderId.KUGOU) {
+                                        R.string.provider_login_cookie_kugou_summary
+                                    } else {
+                                        R.string.provider_login_cookie_entry_summary
+                                    },
+                                ),
                                 onClick = {
-                                    scope.launch {
-                                        val ok = runCatching {
-                                            withContext(Dispatchers.IO) { ProviderLogin.claimKugouDailyVipNow() }
-                                        }.getOrDefault(false)
-                                        Toast.makeText(
-                                            context,
-                                            if (ok) R.string.settings_kugou_claim_success else R.string.settings_kugou_claim_failed,
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
+                                    cookieState.setTextAndPlaceCursorAtEnd("")
+                                    openLogin(ProviderLoginPage.Cookie)
                                 },
                             )
                         }
-                        if (supportsQrLogin(currentProvider)) {
-                            BasicComponent(
-                                title = stringResource(R.string.provider_login_qr_entry),
-                                summary = stringResource(R.string.provider_login_qr_entry_summary),
-                                onClick = { openLogin(ProviderLoginPage.Qr) },
-                            )
-                        }
-                        if (supportsWebLogin(currentProvider)) {
-                            BasicComponent(
-                                title = stringResource(R.string.provider_login_web_entry),
-                                summary = stringResource(R.string.provider_login_web_entry_summary),
-                                onClick = { openLogin(ProviderLoginPage.Web) },
-                            )
-                        }
-                        BasicComponent(
-                            title = stringResource(R.string.provider_login_cookie_entry),
-                            summary = stringResource(
-                                if (currentProvider == MusicProviderId.KUGOU) {
-                                    R.string.provider_login_cookie_kugou_summary
-                                } else {
-                                    R.string.provider_login_cookie_entry_summary
-                                },
-                            ),
-                            onClick = {
-                                cookieState.setTextAndPlaceCursorAtEnd("")
-                                openLogin(ProviderLoginPage.Cookie)
-                            },
-                        )
-                        if (account != null) {
-                            Button(
-                                onClick = {
-                                    ProviderAccounts.clear(currentProvider)
-                                    Toast.makeText(context, R.string.asmr_account_logout, Toast.LENGTH_SHORT).show()
-                                    onDismiss()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (account != null) {
+                                GlassDialogButton(
+                                    onClick = {
+                                        ProviderAccounts.clear(currentProvider)
+                                        Toast.makeText(context, R.string.asmr_account_logout, Toast.LENGTH_SHORT).show()
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    role = GlassDialogButtonRole.Destructive,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.asmr_account_logout),
+                                        style = MiuixTheme.textStyles.button,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            GlassDialogButton(
+                                onClick = dismissAction,
+                                modifier = Modifier.weight(1f),
+                                enabled = !busy,
                             ) {
                                 Text(
-                                    stringResource(R.string.asmr_account_logout),
+                                    text = stringResource(R.string.clear_queue_confirm_cancel),
                                     style = MiuixTheme.textStyles.button,
+                                    maxLines = 1,
                                 )
                             }
                         }
-                        Button(
-                            onClick = {
-                                if (!busy) {
-                                    webViewHolder[0]?.let { runCatching { it.destroy() } }
-                                    webViewHolder[0] = null
-                                    onDismiss()
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.clear_queue_confirm_cancel), style = MiuixTheme.textStyles.button)
-                        }
                     }
-
                     ProviderLoginPage.Qr -> {
                         Box(
                             modifier = Modifier.fillMaxWidth().height(212.dp),
@@ -481,7 +509,7 @@ internal fun ProviderAccountDialogHost(
                         val hint = stringResource(R.string.provider_login_web_hint)
                         Text(text = hint, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         AndroidView(
-                            modifier = Modifier.fillMaxWidth().height(380.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).height(340.dp),
                             factory = { ctx ->
                                 WebView(ctx).apply {
                                     webViewHolder[0] = this

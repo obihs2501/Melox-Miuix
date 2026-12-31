@@ -77,6 +77,94 @@ class KuwoWebClient : MusicProvider {
         return ProviderPage(tracks, if (hasMore) offset.coerceAtLeast(0) + safeLimit else null)
     }
 
+    /** Playlist keyword search (`search.kuwo.cn/r.s?ft=playlist`). */
+    suspend fun searchPlaylists(query: String, offset: Int, limit: Int): ProviderPage<com.milu.music.providers.ProviderPlaylist> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.isEmpty()) return@withContext ProviderPage(emptyList())
+            val safeLimit = limit.coerceIn(1, 50)
+            val page = offset.coerceAtLeast(0) / safeLimit + 1
+            val json = kuwoSearchJson(q, "playlist", page, safeLimit) ?: return@withContext ProviderPage(emptyList())
+            val rows = json.optJSONArray("abslist") ?: JSONArray()
+            val items = ArrayList<com.milu.music.providers.ProviderPlaylist>()
+            rows.objects().forEach { row ->
+                val id = row.firstString("playlistid", "DC_TARGETID").trim()
+                val name = ProviderHttp.htmlDecode(row.firstString("name"))
+                if (id.isBlank() || name.isBlank()) return@forEach
+                items += com.milu.music.providers.playback.providerPlaylist(
+                    provider = MusicProviderId.KUWO,
+                    stableId = "kuwo_pl:$id",
+                    title = name,
+                    artworkUrl = normalizeKuwoImage(row.firstString("pic", "hts_pic", "img")),
+                    trackCount = row.firstString("songnum").toIntOrNull(),
+                    subtitle = row.optString("nickname").ifBlank { null },
+                    artworkHeaders = KUWO_ARTWORK_HEADERS,
+                )
+            }
+            val total = json.optString("TOTAL").toIntOrNull() ?: 0
+            val next = offset.coerceAtLeast(0) + safeLimit
+            ProviderPage(items.distinctBy { it.stableId }, if (items.isNotEmpty() && (total <= 0 || next < total)) next else null)
+        }
+
+    /** Singer keyword search (`search.kuwo.cn/r.s?ft=artist`). */
+    suspend fun searchSingers(query: String, offset: Int, limit: Int): ProviderPage<com.milu.music.providers.ProviderArtist> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.isEmpty()) return@withContext ProviderPage(emptyList())
+            val safeLimit = limit.coerceIn(1, 50)
+            val page = offset.coerceAtLeast(0) / safeLimit + 1
+            val json = kuwoSearchJson(q, "artist", page, safeLimit) ?: return@withContext ProviderPage(emptyList())
+            val rows = json.optJSONArray("abslist") ?: JSONArray()
+            val items = ArrayList<com.milu.music.providers.ProviderArtist>()
+            rows.objects().forEach { row ->
+                val id = row.firstString("ARTISTID", "DC_TARGETID").trim()
+                val name = ProviderHttp.htmlDecode(row.firstString("ARTIST", "name"))
+                if (id.isBlank() || name.isBlank()) return@forEach
+                val pic = normalizeKuwoImage(row.firstString("hts_PICPATH", "PICPATH", "artistpic").ifBlank { "" })
+                items += com.milu.music.providers.ProviderArtist(
+                    provider = MusicProviderId.KUWO,
+                    stableId = id,
+                    name = name,
+                    avatarUrl = pic.takeIf { it.isNotBlank() },
+                    description = row.firstString("SONGNUM").toIntOrNull()?.let { "$it 首歌曲" },
+                )
+            }
+            val total = json.optString("TOTAL").toIntOrNull() ?: 0
+            val next = offset.coerceAtLeast(0) + safeLimit
+            ProviderPage(items.distinctBy { it.stableId }, if (items.isNotEmpty() && (total <= 0 || next < total)) next else null)
+        }
+
+    private fun kuwoSearchJson(q: String, ft: String, page: Int, rn: Int): JSONObject? {
+        val url = ProviderHttp.buildUrl(
+            "$SEARCH_BASE/r.s",
+            mapOf(
+                "all" to q, "ft" to ft, "itemset" to "web_2013", "client" to "kt",
+                "pn" to page.toString(), "rn" to rn.toString(), "rformat" to "json", "encoding" to "utf8",
+            ),
+        )
+        val text = ProviderHttp.getText(url, headers = mapOf("User-Agent" to ProviderHttp.USER_AGENT, "Referer" to "https://www.kuwo.cn/"))
+        return runCatching { LenientJson.parseObject(text) }.getOrNull()
+    }
+
+    private fun kuwoArtistTracks(artistId: String, offset: Int, size: Int): ProviderPage<MusicTrack> {
+        val url = "https://wapi.kuwo.cn/api/www/artist/artistMusic?artistid=$artistId&pn=${offset / size + 1}&rn=$size&httpsStatus=1"
+        val json = runCatching { LenientJson.parseObject(kuwoText(url)) }.getOrNull() ?: return ProviderPage(emptyList())
+        val data = json.optJSONObject("data") ?: return ProviderPage(emptyList())
+        val rows = data.optJSONArray("list") ?: return ProviderPage(emptyList())
+        val tracks = ArrayList<MusicTrack>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            // artistMusic rows use `rid` (numeric) + `name`/`artist`/`duration` (seconds).
+            val normalized = JSONObject(row.toString())
+            val rawRid = row.optString("musicId").ifBlank { row.optString("rid") }.removePrefix("MUSIC_")
+            normalized.put("MUSICRID", "MUSIC_$rawRid")
+            parseKuwoTrack(normalized)?.let { tracks += it }
+        }
+        val total = data.optInt("total", 0)
+        val next = offset + rows.length()
+        return ProviderPage(tracks.distinctBy { it.contentUri }, if (tracks.isNotEmpty() && (total <= 0 || next < total)) next else null)
+    }
+
     override suspend fun home(): List<ProviderHomeSection> {
         val songSections = KUWO_CHARTS.take(3).mapNotNull { (id, title) ->
             runCatching {
@@ -126,6 +214,12 @@ class KuwoWebClient : MusicProvider {
                 val id = stableId.removePrefix("kuwo_user:")
                 kuwoUserPlaylistTracks(id, start, size)
             }
+            stableId.startsWith("kuwo_pl:") -> {
+                val id = stableId.removePrefix("kuwo_pl:")
+                if (!RID.matches(id)) ProviderPage(emptyList()) else kuwoEditorialPage(id, start, size)
+            }
+            stableId.startsWith("artist:") ->
+                kuwoArtistTracks(stableId.removePrefix("artist:"), start, size)
             stableId.startsWith("pl:") -> {
                 val id = stableId.removePrefix("pl:")
                 if (!RID.matches(id)) ProviderPage(emptyList()) else kuwoEditorialPage(id, start, size)

@@ -196,6 +196,12 @@ class SettingsRepository(context: Context) {
             asmrSpaceEnabled = preferences[Keys.AsmrSpaceEnabled] ?: false,
             activeProviderWireName = preferences[Keys.ActiveProviderWireName]?.takeIf { it.isNotBlank() } ?: "netease",
             crossPlatformSearchEnabled = preferences[Keys.CrossPlatformSearchEnabled] ?: true,
+            disabledProviderWireNames = preferences[Keys.DisabledProviderWireNames]
+                .orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet(),
             kugouAutoClaimVipEnabled = preferences[Keys.KugouAutoClaimVipEnabled] ?: false,
             asmrSubtitleOnly = preferences[Keys.AsmrSubtitleOnly] ?: false,
             autoCheckUpdate = preferences[Keys.AutoCheckUpdate] ?: true,
@@ -528,6 +534,19 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[Keys.CrossPlatformSearchEnabled] = enabled }
     }
 
+    suspend fun setProviderEnabled(wireName: String, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.DisabledProviderWireNames]
+                .orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (enabled) current.remove(wireName) else current.add(wireName)
+            prefs[Keys.DisabledProviderWireNames] = current.sorted().joinToString(",")
+        }
+    }
+
     suspend fun setKugouAutoClaimVipEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.KugouAutoClaimVipEnabled] = enabled }
     }
@@ -741,6 +760,7 @@ class SettingsRepository(context: Context) {
         val AsmrSpaceEnabled = booleanPreferencesKey("asmr_space_enabled")
         val ActiveProviderWireName = stringPreferencesKey("active_provider_wire_name")
         val CrossPlatformSearchEnabled = booleanPreferencesKey("cross_platform_search_enabled")
+        val DisabledProviderWireNames = stringPreferencesKey("disabled_provider_wire_names")
         val KugouAutoClaimVipEnabled = booleanPreferencesKey("kugou_auto_claim_vip_enabled")
         val AsmrSubtitleOnly = booleanPreferencesKey("asmr_subtitle_only")
         val AutoCheckUpdate = booleanPreferencesKey("auto_check_update")

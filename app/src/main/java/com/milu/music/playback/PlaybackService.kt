@@ -69,7 +69,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -619,16 +619,34 @@ class PlaybackService : MediaSessionService() {
         }
         lockscreenLyricsSettings = startupSettings
         serviceScope.launch {
-            settingsRepository.settings.collect { settings ->
-                desktopLyrics.updateSettings(settings)
-                val previous = lockscreenLyricsSettings ?: return@collect
-                if (settings.lyricsSourcePriority != previous.lyricsSourcePriority ||
-                    settings.lyricsFormatPriority != previous.lyricsFormatPriority
-                ) {
-                    lockscreenLyricsSettings = settings
-                    updateLockscreenLyrics()
+            settingsRepository.settings
+                .map { settings ->
+                    listOf<Any?>(
+                        settings.showDesktopLyrics,
+                        settings.desktopLyricsBackground,
+                        settings.desktopLyricsLocked,
+                        settings.desktopLyricsShowTranslation,
+                        settings.desktopLyricsTextArgb,
+                        settings.desktopLyricsTextSizeSp,
+                        settings.desktopLyricsTopOffsetDp,
+                        settings.lyricsFormatPriority,
+                        settings.lyricsSourcePriority,
+                        settings.lyricsTranslationLanguage,
+                    ) to settings
                 }
-            }
+                .distinctUntilChangedBy { it.first }
+                .collect { (_, settings) ->
+                    desktopLyrics.updateSettings(settings)
+                    val previous = lockscreenLyricsSettings
+                    lockscreenLyricsSettings = settings
+                    if (previous != null && (
+                            settings.lyricsSourcePriority != previous.lyricsSourcePriority ||
+                                settings.lyricsFormatPriority != previous.lyricsFormatPriority
+                        )
+                    ) {
+                        updateLockscreenLyrics()
+                    }
+                }
         }
         player.setPlaybackSpeed(startupSettings.playbackSpeed)
         playbackVolumeFade = PlaybackVolumeFade(player, serviceScope).apply {

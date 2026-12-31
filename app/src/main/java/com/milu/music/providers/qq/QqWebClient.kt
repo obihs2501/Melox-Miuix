@@ -121,6 +121,88 @@ class QqWebClient(
         return ProviderPage(tracks, if (hasMore) offset.coerceAtLeast(0) + safeLimit else null)
     }
 
+    /** Song search restricted to one singer MID (used by the unified singer category tab). */
+    suspend fun searchBySingerMid(singerMid: String, query: String, offset: Int, limit: Int): ProviderPage<MusicTrack> =
+        singerTracks(singerMid, offset.coerceAtLeast(0), limit.coerceIn(1, 50))
+
+    /** Album search (`client_search_cp` `t=8`, category key `album`) verified against QQ web API. */
+    suspend fun searchAlbums(query: String, offset: Int, limit: Int): ProviderPage<com.milu.music.providers.ProviderPlaylist> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.isEmpty()) return@withContext ProviderPage(emptyList())
+            val safeLimit = limit.coerceIn(1, 50)
+            val page = offset.coerceAtLeast(0) / safeLimit + 1
+            val json = ProviderHttp.getJson(
+                "$C_ORIGIN/soso/fcgi-bin/client_search_cp",
+                mapOf(
+                    "format" to "json", "w" to q, "p" to page.toString(), "n" to safeLimit.toString(),
+                    "t" to "8", "cr" to "1", "uin" to qqUinParam(),
+                    "g_tk" to qqGtkParam().toString(), "g_tk_new_20200303" to qqGtkParam().toString(),
+                ),
+                headers = yqqHeaders(),
+            )
+            val album = json.optJSONObject("data")?.optJSONObject("album") ?: return@withContext ProviderPage(emptyList())
+            val rows = album.optJSONArray("list") ?: JSONArray()
+            val items = ArrayList<com.milu.music.providers.ProviderPlaylist>(rows.length())
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val mid = row.optString("albumMID").ifBlank { row.optString("albumMid") }
+                if (mid.isBlank()) continue
+                val title = ProviderHttp.htmlDecode(row.optString("albumName").ifBlank { row.optString("albumname") })
+                val singer = ProviderHttp.htmlDecode(row.optString("singerName").ifBlank { row.optString("singername") })
+                val pic = "https://y.qq.com/music/photo_new/T002R500x500M000$mid.jpg"
+                items += providerPlaylist(
+                    provider = MusicProviderId.QQ,
+                    stableId = "qq_album:$mid",
+                    title = title.ifBlank { mid },
+                    artworkUrl = pic,
+                    subtitle = singer.ifBlank { null },
+                    artworkHeaders = ARTWORK_HEADERS,
+                )
+            }
+            val total = album.optInt("totalnum", 0)
+            val next = offset.coerceAtLeast(0) + safeLimit
+            ProviderPage(items, if (items.isNotEmpty() && (total <= 0 || next < total)) next else null)
+        }
+
+    /** Singer search (`client_search_cp` `t=9`, category key `singer`). */
+    suspend fun searchSingers(query: String, offset: Int, limit: Int): ProviderPage<com.milu.music.providers.ProviderArtist> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.isEmpty()) return@withContext ProviderPage(emptyList())
+            val safeLimit = limit.coerceIn(1, 50)
+            val page = offset.coerceAtLeast(0) / safeLimit + 1
+            val json = ProviderHttp.getJson(
+                "$C_ORIGIN/soso/fcgi-bin/client_search_cp",
+                mapOf(
+                    "format" to "json", "w" to q, "p" to page.toString(), "n" to safeLimit.toString(),
+                    "t" to "9", "cr" to "1", "uin" to qqUinParam(),
+                    "g_tk" to qqGtkParam().toString(), "g_tk_new_20200303" to qqGtkParam().toString(),
+                ),
+                headers = yqqHeaders(),
+            )
+            val singer = json.optJSONObject("data")?.optJSONObject("singer") ?: return@withContext ProviderPage(emptyList())
+            val rows = singer.optJSONArray("list") ?: JSONArray()
+            val items = ArrayList<com.milu.music.providers.ProviderArtist>(rows.length())
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val mid = row.optString("singerMID").ifBlank { row.optString("singerMid") }
+                if (mid.isBlank()) continue
+                val name = ProviderHttp.htmlDecode(row.optString("singerName").ifBlank { row.optString("singername") })
+                if (name.isBlank()) continue
+                items += com.milu.music.providers.ProviderArtist(
+                    provider = MusicProviderId.QQ,
+                    stableId = mid,
+                    name = name,
+                    avatarUrl = "https://y.qq.com/music/photo_new/T001R300x300M000$mid.jpg",
+                    description = "${row.optInt("songNum", 0)} 首歌曲",
+                )
+            }
+            val total = singer.optInt("totalnum", 0)
+            val next = offset.coerceAtLeast(0) + safeLimit
+            ProviderPage(items, if (items.isNotEmpty() && (total <= 0 || next < total)) next else null)
+        }
+
     override suspend fun parseSharedLink(input: String): MusicTrack? {
         val trackId = QqLinkParser.track(input) ?: return null
         val info = runCatching { fetchFileInfo(trackId.mid) }.getOrNull()
@@ -367,6 +449,8 @@ class QqWebClient(
             stableId.startsWith("diss:") ->
                 stableId.removePrefix("diss:").toLongOrNull()?.let { playlistSongs(it, start, size) }
                     ?: ProviderPage(emptyList())
+            stableId.startsWith("qq_album:") ->
+                albumTracks(stableId.removePrefix("qq_album:"), start, size)
             stableId.startsWith("chart:") -> {
                 val parts = stableId.removePrefix("chart:").split(":", limit = 2)
                 val topId = parts.getOrNull(0)?.toLongOrNull()

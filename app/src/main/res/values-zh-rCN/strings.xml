@@ -682,4 +682,11 @@
     <string name="play_all">播放全部</string>
     <string name="music_reset_zero">归零</string>
     <string name="settings_membership_status">会员状态</string>
+    <string name="search_platform_all">全部</string>
+    <string name="search_category_songs">歌曲</string>
+    <string name="search_category_artists">歌手</string>
+    <string name="search_category_playlists">歌单</string>
+    <string name="search_category_uploaders">UP主</string>
+    <string name="settings_platform_switches_title">启用平台</string>
+    <string name="settings_platform_switches_summary">控制平台切换、跨平台搜索与播放补源中启用的平台（网易云始终开启）</string>
 </resources>

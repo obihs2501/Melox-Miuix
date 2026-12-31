@@ -698,4 +698,11 @@
     <string name="play_all">Phát tất cả</string>
     <string name="music_reset_zero">Đặt lại</string>
     <string name="settings_membership_status">Trạng thái VIP</string>
+    <string name="search_platform_all">Tất cả</string>
+    <string name="search_category_songs">Bài hát</string>
+    <string name="search_category_artists">Nghệ sĩ</string>
+    <string name="search_category_playlists">Playlist</string>
+    <string name="search_category_uploaders">UP主</string>
+    <string name="settings_platform_switches_title">Nền tảng được bật</string>
+    <string name="settings_platform_switches_summary">Chọn nền tảng xuất hiện trong bộ chuyển đổi, tìm kiếm và dự phòng phát nhạc (NetEase luôn bật)</string>
 </resources>

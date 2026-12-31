@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.milu.music.R
 import com.milu.music.model.MusicTrack
 import com.milu.music.providers.MusicProviderId
@@ -707,8 +708,8 @@ private fun ProviderSongCard(
         )
         Text(
             text = track.artist ?: stringResource(R.string.music_unknown_artist),
-            modifier = Modifier.padding(top = 2.dp),
-            style = MiuixTheme.textStyles.footnote2,
+            modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 18.sp),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -780,8 +781,8 @@ private fun ProviderVideoCard(
         )
         Text(
             text = track.artist ?: stringResource(R.string.music_unknown_artist),
-            modifier = Modifier.padding(top = 3.dp),
-            style = MiuixTheme.textStyles.footnote2,
+            modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 18.sp),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -864,7 +865,7 @@ private fun ProviderFilterChip(label: String, selected: Boolean, onClick: () -> 
 }
 
 @Composable
-private fun ProviderPlaylistCard(
+internal fun ProviderPlaylistCard(
     playlist: ProviderPlaylist,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -913,8 +914,8 @@ private fun ProviderPlaylistCard(
         if (subtitle != null) {
             Text(
                 text = subtitle,
-                modifier = Modifier.padding(top = 2.dp),
-                style = MiuixTheme.textStyles.footnote2,
+                modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 18.sp),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -983,13 +984,15 @@ private fun ProviderFeedStatus(
  * `resolvePlaylist` flow: first page loads immediately, further pages via "load more".
  */
 @Composable
-private fun ProviderPlaylistScreen(
+internal fun ProviderPlaylistScreen(
     playlist: ProviderPlaylist,
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     currentTrackContentUri: String?,
     onPlayTracks: (List<MusicTrack>, Int) -> Unit,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    onTrackMore: ((MusicTrack) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1049,7 +1052,7 @@ private fun ProviderPlaylistScreen(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .scrollEndHaptic()
             .overScrollVertical(scrollBehavior = scrollBehavior)
@@ -1098,7 +1101,7 @@ private fun ProviderPlaylistScreen(
                         track = track,
                         isCurrent = track.contentUri == currentTrackContentUri,
                         onClick = { onPlayTracks(tracks, index) },
-                        onMoreClick = null,
+                        onMoreClick = onTrackMore?.let { cb -> { cb(track) } },
                         descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                     )

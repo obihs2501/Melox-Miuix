@@ -96,6 +96,7 @@ import com.milu.music.model.usesDarkPlaybackBackground
 import com.milu.music.model.MusicTrack
 import com.milu.music.providers.MusicProviderId
 import com.milu.music.providers.MusicProviderRegistry
+import com.milu.music.providers.playback.ProviderCrossSource
 import com.milu.music.ui.component.animation.InteractiveHighlight
 import com.milu.music.ui.component.playback.playerSheetBarAlpha
 import com.milu.music.ui.component.playback.playerSheetMiniContentAlpha
@@ -183,7 +184,7 @@ import com.milu.music.ui.screen.home.HomeScreen
 import com.milu.music.ui.screen.home.ProviderDiscoverScreen
 import com.milu.music.ui.screen.home.ProviderHomeScreen
 import com.milu.music.ui.screen.home.ProviderScreen
-import com.milu.music.ui.screen.home.ProviderSearchResultsScreen
+import com.milu.music.ui.screen.home.MultiPlatformSearchScreen
 import com.milu.music.ui.screen.home.homeGreetingRes
 import com.milu.music.ui.screen.home.rememberCloudHomeAccountKey
 import com.milu.music.ui.screen.home.rememberCloudHomeAccountNickname
@@ -395,6 +396,10 @@ fun MeloxApp(
     val librarySearchQuery = rememberTextFieldState()
     var librarySearchVisible by rememberSaveable { mutableStateOf(false) }
     var librarySearchFocused by remember { mutableStateOf(false) }
+    var homeSearchSavedQuery by rememberSaveable { mutableStateOf("") }
+    var homeSearchRestorePending by remember { mutableStateOf(false) }
+    var songSearchSavedQuery by rememberSaveable { mutableStateOf("") }
+    var librarySearchSavedQuery by rememberSaveable { mutableStateOf("") }
     var roamTrackUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var roamSession by remember { mutableIntStateOf(0) }
     var roamRefilledTrack by remember { mutableStateOf<String?>(null) }
@@ -476,6 +481,16 @@ fun MeloxApp(
         )
     }
     val activeProvider = MusicProviderRegistry.parse(activeProviderWireName) ?: MusicProviderId.NETEASE
+    LaunchedEffect(settings.disabledProviderWireNames) {
+        val enabled = MusicProviderRegistry.order.filter {
+            it == MusicProviderId.NETEASE || it.wireName !in settings.disabledProviderWireNames
+        }.toSet()
+        ProviderCrossSource.enabledProviders = enabled
+        if (activeProvider != MusicProviderId.NETEASE && activeProvider !in enabled) {
+            activeProviderWireName = MusicProviderId.NETEASE.wireName
+            viewModel.setActiveProviderSpace(MusicProviderId.NETEASE.wireName, false)
+        }
+    }
     var showEqualizer by rememberSaveable(currentRoute) { mutableStateOf(false) }
     var returnToPlayerFromEqualizer by rememberSaveable(currentRoute) { mutableStateOf(false) }
     var sidebarEntryRoute by rememberSaveable { mutableStateOf<AppRoute?>(null) }
@@ -607,6 +622,10 @@ fun MeloxApp(
             .distinctUntilChanged()
             .collectLatest { currentPage ->
                 if (currentPage == previousRootPage) return@collectLatest
+                if (playerTransition.isMounted || playerTransition.targetOpen) {
+                    previousRootPage = currentPage
+                    return@collectLatest
+                }
                 songSearchFocused = false
                 homeSearchFocused = false
                 librarySearchFocused = false
@@ -620,6 +639,51 @@ fun MeloxApp(
                 focusManager.clearFocus(force = true)
                 softwareKeyboardController?.hide()
             }
+    }
+    // Mirror live search text into rememberSaveable and restore after player transitions or
+    // GlassSearchOverlay re-attachment (which auto-clears queryState on expand/inactive).
+    // Keep search text/visibility alive across full-player open & close. GlassSearchOverlay clears
+    // queryState when its session re-attaches or becomes inactive; back up continuously and restore
+    // once when the full player closes. Manual clearing is never overridden afterwards.
+    LaunchedEffect(homeSearchVisible) {
+        if (homeSearchVisible) {
+            snapshotFlow { homeSearchQuery.text.toString() }.collect { text ->
+                if (text.isNotEmpty()) homeSearchSavedQuery = text
+            }
+        } else if (!playerTransition.isMounted && !playerTransition.targetOpen) {
+            homeSearchSavedQuery = ""
+        }
+    }
+    LaunchedEffect(songSearchVisible) {
+        if (songSearchVisible) {
+            snapshotFlow { songSearchQuery.text.toString() }.collect { text ->
+                if (text.isNotEmpty()) songSearchSavedQuery = text
+            }
+        } else if (!playerTransition.isMounted && !playerTransition.targetOpen) {
+            songSearchSavedQuery = ""
+        }
+    }
+    LaunchedEffect(librarySearchVisible) {
+        if (librarySearchVisible) {
+            snapshotFlow { librarySearchQuery.text.toString() }.collect { text ->
+                if (text.isNotEmpty()) librarySearchSavedQuery = text
+            }
+        } else if (!playerTransition.isMounted && !playerTransition.targetOpen) {
+            librarySearchSavedQuery = ""
+        }
+    }
+    LaunchedEffect(playerTransition.isMounted) {
+        if (!playerTransition.isMounted && !playerTransition.targetOpen) {
+            if (homeSearchVisible && homeSearchSavedQuery.isNotEmpty() && homeSearchQuery.text.isEmpty()) {
+                homeSearchQuery.setTextAndPlaceCursorAtEnd(homeSearchSavedQuery)
+            }
+            if (songSearchVisible && songSearchSavedQuery.isNotEmpty() && songSearchQuery.text.isEmpty()) {
+                songSearchQuery.setTextAndPlaceCursorAtEnd(songSearchSavedQuery)
+            }
+            if (librarySearchVisible && librarySearchSavedQuery.isNotEmpty() && librarySearchQuery.text.isEmpty()) {
+                librarySearchQuery.setTextAndPlaceCursorAtEnd(librarySearchSavedQuery)
+            }
+        }
     }
 
     val playbackArtworkColor = if (
@@ -994,7 +1058,7 @@ fun MeloxApp(
                             LibrarySearchBar(
                                 visible = librarySearchVisible,
                                 focused = librarySearchFocused,
-                                backEnabled = pagerState.currentPage == LIBRARY_TAB_INDEX,
+                                backEnabled = pagerState.currentPage == LIBRARY_TAB_INDEX && !playerTransition.isMounted && !playerTransition.targetOpen,
                                 queryState = librarySearchQuery,
                                 label = stringResource(if (asmrSpace) R.string.asmr_search_hint else R.string.search_hint),
                                 onFocusedChange = { librarySearchFocused = it },
@@ -1049,15 +1113,17 @@ fun MeloxApp(
                             )
                         }
                     } else if (root && librarySearchDraft != null) {
-                        CloudSearchResultsScreen(
+                        MultiPlatformSearchScreen(
                             query = librarySearchDraft,
                             onQueryChange = { librarySearchQuery.setTextAndPlaceCursorAtEnd(it) },
                             contentPadding = padding,
                             scrollBehavior = scroll,
                             listState = librarySearchListState,
-                            currentTrackId = currentTrackId,
                             currentTrackContentUri = compactPlayback.currentItem?.contentUri,
                             onTrackClick = onSongListTrackClick,
+                            activeProvider = activeProvider,
+                            crossEnabled = settings.crossPlatformSearchEnabled,
+                            disabledProviderWireNames = settings.disabledProviderWireNames,
                             onAddToQueue = viewModel::insertIntoQueue,
                             onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
                             onCloudPlaylistClick = { openCloudPlaylist(it, parent) },
@@ -1102,16 +1168,13 @@ fun MeloxApp(
                     .fillMaxSize()
                     .overScrollHorizontal()
                     .trackFixedWallpaperMotion(),
-                userScrollEnabled = activeProvider == MusicProviderId.NETEASE &&
-                    !(landscape && requestedBottomBarStyle == BottomBarStyle.GLASS) && rootPagerUserScrollEnabled(
+                userScrollEnabled = !(landscape && requestedBottomBarStyle == BottomBarStyle.GLASS) &&
+                    rootPagerUserScrollEnabled(
                     selectedPage = playerPagerState.selectedPage,
                     homeRecommendationGestureActive = homeRecommendationGestureActive,
                 ),
                 verticalAlignment = Alignment.Top,
-                beyondViewportPageCount = maxOf(
-                    1, pagerState.currentPage - firstVisitedPage, lastVisitedPage - pagerState.currentPage,
-                    kotlin.math.abs(playerPagerState.selectedPage - pagerState.currentPage),
-                ),
+                beyondViewportPageCount = 1,
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pagerState,
                     snapAnimationSpec = PlayerPagerNavigationSpringSpec,
@@ -1165,7 +1228,9 @@ fun MeloxApp(
                                         .height(28.dp)
                                         .width(pillWidth),
                                     entry = DropdownEntry(
-                                        items = MusicProviderRegistry.order.map { provider ->
+                                        items = MusicProviderRegistry.order
+                                            .filter { it == MusicProviderId.NETEASE || it.wireName !in settings.disabledProviderWireNames }
+                                            .map { provider ->
                                             DropdownItem(
                                                 text = MusicProviderRegistry.displayName(provider),
                                                 selected = !asmrSpace && activeProvider == provider,
@@ -1239,7 +1304,7 @@ fun MeloxApp(
                                 LibrarySearchBar(
                                     visible = homeSearchVisible,
                                     focused = homeSearchFocused,
-                                    backEnabled = pagerState.currentPage == HOME_TAB_INDEX,
+                                    backEnabled = pagerState.currentPage == HOME_TAB_INDEX && !playerTransition.isMounted && !playerTransition.targetOpen,
                                     queryState = homeSearchQuery,
                                     label = homeSearchLabel,
                                     onFocusedChange = { homeSearchFocused = it },
@@ -1253,17 +1318,24 @@ fun MeloxApp(
                             },
                         ) { contentPadding, scrollBehavior ->
                             val homeSearchDraft = LocalGlassSearchQuery.current
-                            if (activeProvider != MusicProviderId.NETEASE) {
-                                if (homeSearchDraft != null) {
-                                    ProviderSearchResultsScreen(
-                                        provider = activeProvider,
+                            if (activeProvider != MusicProviderId.NETEASE || asmrSpace) {
+                                if (activeProvider != MusicProviderId.NETEASE && homeSearchDraft != null) {
+                                    MultiPlatformSearchScreen(
                                         query = homeSearchDraft,
+                                        onQueryChange = { homeSearchQuery.setTextAndPlaceCursorAtEnd(it) },
                                         contentPadding = contentPadding,
                                         scrollBehavior = scrollBehavior,
+                                        listState = homeSearchListState,
                                         currentTrackContentUri = compactPlayback.currentItem?.contentUri,
-                                        onPlayTracks = { tracks, index -> viewModel.playTracks(tracks, index) },
+                                        onTrackClick = onSongListTrackClick,
+                                        activeProvider = activeProvider,
+                                        crossEnabled = settings.crossPlatformSearchEnabled,
+                                        disabledProviderWireNames = settings.disabledProviderWireNames,
+                                        onAddToQueue = viewModel::insertIntoQueue,
+                                        onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
+                                        onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
                                     )
-                                } else {
+                                } else if (activeProvider != MusicProviderId.NETEASE) {
                                     ProviderHomeScreen(
                                         provider = activeProvider,
                                         isActive = pagerState.currentPage == HOME_TAB_INDEX,
@@ -1301,15 +1373,17 @@ fun MeloxApp(
                                 )
                             }
                         } else if (homeSearchDraft != null) {
-                            CloudSearchResultsScreen(
+                            MultiPlatformSearchScreen(
                                 query = homeSearchDraft,
                                 onQueryChange = { homeSearchQuery.setTextAndPlaceCursorAtEnd(it) },
                                 contentPadding = contentPadding,
                                 scrollBehavior = scrollBehavior,
                                 listState = homeSearchListState,
-                                currentTrackId = currentTrackId,
                                 currentTrackContentUri = compactPlayback.currentItem?.contentUri,
                                 onTrackClick = onSongListTrackClick,
+                                activeProvider = activeProvider,
+                                crossEnabled = settings.crossPlatformSearchEnabled,
+                                disabledProviderWireNames = settings.disabledProviderWireNames,
                                 onAddToQueue = viewModel::insertIntoQueue,
                                 onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
                                 onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
@@ -1414,7 +1488,7 @@ fun MeloxApp(
                                     LibrarySearchBar(
                                         visible = songSearchVisible,
                                         focused = songSearchFocused,
-                                        backEnabled = pagerState.currentPage == SONGS_TAB_INDEX,
+                                        backEnabled = pagerState.currentPage == SONGS_TAB_INDEX && !playerTransition.isMounted && !playerTransition.targetOpen,
                                         queryState = songSearchQuery,
                                         label = stringResource(
                                             R.string.provider_search_hint,
@@ -1430,13 +1504,20 @@ fun MeloxApp(
                             ) { contentPadding, scrollBehavior ->
                                 val discoverDraft = LocalGlassSearchQuery.current
                                 if (discoverDraft != null) {
-                                    ProviderSearchResultsScreen(
-                                        provider = activeProvider,
+                                    MultiPlatformSearchScreen(
                                         query = discoverDraft,
+                                        onQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
                                         contentPadding = contentPadding,
                                         scrollBehavior = scrollBehavior,
+                                        listState = songsSearchListState,
                                         currentTrackContentUri = compactPlayback.currentItem?.contentUri,
-                                        onPlayTracks = { tracks, index -> viewModel.playTracks(tracks, index) },
+                                        onTrackClick = onSongListTrackClick,
+                                        activeProvider = activeProvider,
+                                        crossEnabled = settings.crossPlatformSearchEnabled,
+                                        disabledProviderWireNames = settings.disabledProviderWireNames,
+                                        onAddToQueue = viewModel::insertIntoQueue,
+                                        onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
+                                        onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
                                     )
                                 } else {
                                 ProviderDiscoverScreen(
@@ -1478,7 +1559,7 @@ fun MeloxApp(
                                 LibrarySearchBar(
                                     visible = songSearchVisible,
                                     focused = songSearchFocused,
-                                    backEnabled = pagerState.currentPage == SONGS_TAB_INDEX,
+                                    backEnabled = pagerState.currentPage == SONGS_TAB_INDEX && !playerTransition.isMounted && !playerTransition.targetOpen,
                                     queryState = songSearchQuery,
                                     label = stringResource(if (asmrSpace) R.string.asmr_search_hint else R.string.search_hint),
                                     onFocusedChange = { songSearchFocused = it },
@@ -1557,15 +1638,17 @@ fun MeloxApp(
                                     )
                                 }
                             } else if (discoverSearchDraft != null) {
-                                CloudSearchResultsScreen(
+                                MultiPlatformSearchScreen(
                                     query = discoverSearchDraft,
                                     onQueryChange = { songSearchQuery.setTextAndPlaceCursorAtEnd(it) },
                                     contentPadding = contentPadding,
                                     scrollBehavior = scrollBehavior,
                                     listState = songsSearchListState,
-                                    currentTrackId = currentTrackId,
                                     currentTrackContentUri = compactPlayback.currentItem?.contentUri,
                                     onTrackClick = onSongListTrackClick,
+                                    activeProvider = activeProvider,
+                                    crossEnabled = settings.crossPlatformSearchEnabled,
+                                    disabledProviderWireNames = settings.disabledProviderWireNames,
                                     onAddToQueue = viewModel::insertIntoQueue,
                                     onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
                                     onCloudPlaylistClick = { openCloudPlaylist(it, AppRoute.ROOT) },
@@ -1681,6 +1764,9 @@ fun MeloxApp(
                             onCrossPlatformSearchChange = viewModel::setCrossPlatformSearchEnabled,
                             kugouAutoClaimVipEnabled = settings.kugouAutoClaimVipEnabled,
                             onKugouAutoClaimVipChange = viewModel::setKugouAutoClaimVipEnabled,
+                            onProviderEnabledChange = { wireName, enabled ->
+                                viewModel.setProviderEnabled(wireName, enabled)
+                            },
                         )
                     }
 

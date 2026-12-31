@@ -682,4 +682,11 @@
     <string name="play_all">播放全部</string>
     <string name="music_reset_zero">歸零</string>
     <string name="settings_membership_status">會員狀態</string>
+    <string name="search_platform_all">全部</string>
+    <string name="search_category_songs">歌曲</string>
+    <string name="search_category_artists">歌手</string>
+    <string name="search_category_playlists">歌單</string>
+    <string name="search_category_uploaders">UP主</string>
+    <string name="settings_platform_switches_title">啟用平台</string>
+    <string name="settings_platform_switches_summary">控制平台切換、跨平台搜尋與播放補源中啟用的平台（網易雲始終開啟）</string>
 </resources>

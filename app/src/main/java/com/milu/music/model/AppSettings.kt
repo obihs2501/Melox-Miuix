@@ -256,6 +256,7 @@ data class AppSettings(
     val asmrSpaceEnabled: Boolean = false,
     val activeProviderWireName: String = "netease",
     val crossPlatformSearchEnabled: Boolean = true,
+    val disabledProviderWireNames: Set<String> = emptySet(),
     val kugouAutoClaimVipEnabled: Boolean = false,
     val asmrSubtitleOnly: Boolean = false,
     val autoCheckUpdate: Boolean = true,

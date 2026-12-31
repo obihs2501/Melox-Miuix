@@ -403,6 +403,10 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setCrossPlatformSearchEnabled(enabled) }
     }
 
+    fun setProviderEnabled(wireName: String, enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setProviderEnabled(wireName, enabled) }
+    }
+
     fun setKugouAutoClaimVipEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setKugouAutoClaimVipEnabled(enabled) }
     }

@@ -302,6 +302,118 @@ class KugouWebClient : MusicProvider {
      * Kugou lyrics by the recording's hash, then by name and duration as a fallback.
      * Endpoints ported from AliveSmusic WebLyrics.java (`lyrics.kugou.com` search + download).
      */
+    /** Playlist (special) keyword search via `complexsearch.kugou.com/v1/search/special`. */
+    suspend fun searchPlaylists(query: String, offset: Int, limit: Int): ProviderPage<ProviderPlaylist> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.isEmpty()) return@withContext ProviderPage(emptyList())
+            val safeLimit = limit.coerceIn(1, 50)
+            val page = offset.coerceAtLeast(0) / safeLimit + 1
+            val data = kugouComplexSearch("special", q, page, safeLimit)
+            val lists = data?.optJSONArray("lists") ?: JSONArray()
+            val items = ArrayList<ProviderPlaylist>(lists.length())
+            for (i in 0 until lists.length()) {
+                val row = lists.optJSONObject(i) ?: continue
+                val id = row.optLong("specialid", 0L).takeIf { it > 0L } ?: continue
+                val title = row.firstString("specialname", "name")
+                if (title.isBlank()) continue
+                items += providerPlaylist(
+                    provider = MusicProviderId.KUGOU,
+                    stableId = "special:$id",
+                    title = title,
+                    artworkUrl = normalizeProviderImageUrl(row.optString("img").replace("{size}", "400")),
+                    trackCount = row.optInt("song_count", 0).takeIf { it > 0 },
+                    subtitle = row.optString("nickname").ifBlank { null },
+                    artworkHeaders = ARTWORK_HEADERS,
+                )
+            }
+            val total = data?.optInt("total", 0) ?: 0
+            val next = offset.coerceAtLeast(0) + safeLimit
+            ProviderPage(items, if (items.isNotEmpty() && (total <= 0 || next < total)) next else null)
+        }
+
+    /** Singer keyword search via `complexsearch.kugou.com/v1/search/author`. */
+    suspend fun searchSingers(query: String, offset: Int, limit: Int): ProviderPage<com.milu.music.providers.ProviderArtist> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.isEmpty()) return@withContext ProviderPage(emptyList())
+            val safeLimit = limit.coerceIn(1, 50)
+            val page = offset.coerceAtLeast(0) / safeLimit + 1
+            val data = kugouComplexSearch("author", q, page, safeLimit)
+            val lists = data?.optJSONArray("lists") ?: JSONArray()
+            val items = ArrayList<com.milu.music.providers.ProviderArtist>(lists.length())
+            for (i in 0 until lists.length()) {
+                val row = lists.optJSONObject(i) ?: continue
+                val id = row.optLong("AuthorId", 0L).takeIf { it > 0L } ?: continue
+                val name = row.firstString("AuthorName", "author_name")
+                if (name.isBlank()) continue
+                items += com.milu.music.providers.ProviderArtist(
+                    provider = MusicProviderId.KUGOU,
+                    stableId = id.toString(),
+                    name = name,
+                    avatarUrl = normalizeProviderImageUrl(row.optString("Avatar").replace("{size}", "240")),
+                    description = row.optInt("AudioCount", 0).takeIf { it > 0 }?.let { "$it 首歌曲" },
+                )
+            }
+            val total = data?.optInt("total", 0) ?: 0
+            val next = offset.coerceAtLeast(0) + safeLimit
+            ProviderPage(items, if (items.isNotEmpty() && (total <= 0 || next < total)) next else null)
+        }
+
+    /** Songs by singer id (`/api/v3/singer/song`), used when drilling into a Kugou singer result. */
+    suspend fun singerSongs(singerId: String, offset: Int, limit: Int): ProviderPage<MusicTrack> = withContext(Dispatchers.IO) {
+        val id = singerId.toLongOrNull() ?: return@withContext ProviderPage(emptyList())
+        val safeLimit = limit.coerceIn(1, 100)
+        val page = offset.coerceAtLeast(0) / safeLimit + 1
+        val json = runCatching {
+            kugouGet("https://mobileservice.kugou.com/api/v3/singer/song?singerid=$id&version=9108&plat=0&page=$page&pagesize=$safeLimit")
+        }.getOrNull() ?: return@withContext ProviderPage(emptyList())
+        val data = json.optJSONObject("data") ?: return@withContext ProviderPage(emptyList())
+        val rows = data.optJSONArray("info") ?: JSONArray()
+        val tracks = ArrayList<MusicTrack>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val normalized = JSONObject(row.toString()).apply {
+                put("songname", optString("songname").ifBlank { optString("filename").substringAfter(" - ") })
+            }
+            parseKugouTracks(JSONArray().put(normalized)).firstOrNull()?.let { tracks += it }
+        }
+        val total = data.optInt("total", 0)
+        val next = offset.coerceAtLeast(0) + rows.length()
+        ProviderPage(tracks.distinctBy { it.contentUri }, if (tracks.isNotEmpty() && (total <= 0 || next < total)) next else null)
+    }
+
+    private fun kugouComplexSearch(type: String, keyword: String, page: Int, pageSize: Int): JSONObject? {
+        val salt = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA"
+        val p = linkedMapOf(
+            "dfid" to "-",
+            "mid" to "0123456789abcdef0123456789abcdef",
+            "uuid" to "-",
+            "appid" to "3116",
+            "clientver" to "12039",
+            "clienttime" to (System.currentTimeMillis() / 1000L).toString(),
+            "albumhide" to "0",
+            "iscorrection" to "1",
+            "nocollect" to "0",
+            "keyword" to keyword,
+            "page" to page.toString(),
+            "pagesize" to pageSize.toString(),
+            "platform" to "AndroidFilter",
+        )
+        val raw = p.keys.sorted().joinToString("") { "$it=${p[it].orEmpty()}" }
+        p["signature"] = ProviderHttp.md5Hex(salt + raw + salt)
+        val json = ProviderHttp.getJson(
+            ProviderHttp.buildUrl("https://complexsearch.kugou.com/v1/search/$type", p),
+            headers = mapOf(
+                "User-Agent" to "Android3116-AppStore",
+                "x-router" to "complexsearch.kugou.com",
+            ) + kugouAccountCookieHeader(),
+        )
+        val data = json.optJSONObject("data") ?: return null
+        if (json.optInt("errcode", 0) != 0 && data.optJSONArray("lists") == null) return null
+        return data
+    }
+
     override suspend fun lyrics(contentUri: String): String? = withContext(Dispatchers.IO) {
         val ref = parseProviderMediaUri(contentUri) as? ProviderMediaRef.Kugou ?: return@withContext null
         val byHash = runCatching {

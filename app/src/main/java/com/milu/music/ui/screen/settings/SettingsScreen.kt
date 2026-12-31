@@ -110,6 +110,7 @@ fun SettingsScreen(
     onCrossPlatformSearchChange: (Boolean) -> Unit = {},
     kugouAutoClaimVipEnabled: Boolean = settings.kugouAutoClaimVipEnabled,
     onKugouAutoClaimVipChange: (Boolean) -> Unit = {},
+    onProviderEnabledChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as MeloxApplication }
@@ -345,6 +346,9 @@ fun SettingsScreen(
             SmallTitle(text = stringResource(R.string.settings_section_platforms))
         }
         item(key = "platforms") {
+            val enabledNonNeteaseCount = MusicProviderRegistry.order.count {
+                it == MusicProviderId.NETEASE || it.wireName !in settings.disabledProviderWireNames
+            }
             SettingsCard {
                 val platformSummary = when {
                     asmrSpaceEnabled -> stringResource(R.string.settings_asmr_space_entry)
@@ -356,7 +360,9 @@ fun SettingsScreen(
                     summary = platformSummary,
                     startAction = { SettingsRowIcon(accountIcon, active = asmrSpaceEnabled) },
                     entry = DropdownEntry(
-                        items = MusicProviderRegistry.order.map { provider ->
+                        items = MusicProviderRegistry.order
+                            .filter { it == MusicProviderId.NETEASE || it.wireName !in settings.disabledProviderWireNames }
+                            .map { provider ->
                             DropdownItem(
                                 text = MusicProviderRegistry.displayName(provider),
                                 selected = !asmrSpaceEnabled && activeProvider == provider,
@@ -369,6 +375,32 @@ fun SettingsScreen(
                         ),
                     ),
                 )
+                CollapsibleHeader(
+                    title = stringResource(R.string.settings_platform_switches_title),
+                    summary = "$enabledNonNeteaseCount / ${MusicProviderRegistry.order.size}",
+                    icon = sourceIcon,
+                    sectionKey = "enabled_platforms",
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_platform_switches_summary),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    MusicProviderRegistry.order.forEach { provider ->
+                        val alwaysOn = provider == MusicProviderId.NETEASE
+                        SwitchPreference(
+                            title = MusicProviderRegistry.displayName(provider),
+                            summary = if (alwaysOn) stringResource(R.string.settings_platform_netease_summary) else null,
+                            checked = alwaysOn || provider.wireName !in settings.disabledProviderWireNames,
+                            onCheckedChange = { checked ->
+                                if (!alwaysOn) onProviderEnabledChange(provider.wireName, checked)
+                            },
+                            enabled = !alwaysOn,
+                            startAction = { SettingsRowIcon(sourceIcon) },
+                        )
+                    }
+                }
             }
         }
 

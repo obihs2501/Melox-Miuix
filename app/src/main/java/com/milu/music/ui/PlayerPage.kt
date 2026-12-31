@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -89,25 +88,18 @@ internal fun PlayerPage(
             }
         },
     ) { innerPadding ->
-        val showingSearch = LocalGlassSearchQuery.current != null
         val miniBottom = LocalMiniPlayerBottomPadding.current
-        // The page bar owns top/system insets; the outer scaffold owns bottom-bar clearance.
-        // Keep the whole scroll viewport above the floating mini player (not just LazyColumn
-        // trailing contentPadding, which still draws middle rows underneath the bar). This
-        // applies to every platform and to search result lists hosted by PlayerPage.
+        // Same bottom-avoidance model as NetEase HomeScreen: never hard-clip the scroll
+        // viewport (hard clipping slices cards mid-row); instead carry the mini player and
+        // outer scaffold bottom clearance in contentPadding so the last rows scroll clear.
         val bottomClearance = maxOf(
             outerPadding.calculateBottomPadding(),
             miniBottom,
             innerPadding.calculateBottomPadding(),
         )
-        // Keep a visible gap above the floating mini player so the last visible row never
-        // looks sliced off against the glass bar edge, and add matching scroll padding so the
-        // final rows can scroll fully clear of the bar.
-        val viewportBottom = if (bottomClearance > 0.dp) bottomClearance + 14.dp else 0.dp
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = viewportBottom)
                 .then(
                     if (isRootPage && !allowHorizontalEdgeHandoff) {
                         Modifier.nestedScroll(RootPageHorizontalEdgeGuard)
@@ -115,11 +107,17 @@ internal fun PlayerPage(
                         Modifier
                     },
                 )
-                .then(if (showingSearch) Modifier else Modifier.refreshFixedWallpaperSample()),
+                .then(
+                    if (LocalGlassSearchQuery.current != null) {
+                        Modifier
+                    } else {
+                        Modifier.refreshFixedWallpaperSample()
+                    },
+                ),
         ) {
             content(
                 innerPadding.adjustPadding(
-                    bottom = { inner -> inner + 24.dp },
+                    bottom = { inner -> maxOf(inner, bottomClearance) + 24.dp },
                 ),
                 scrollBehavior,
             )

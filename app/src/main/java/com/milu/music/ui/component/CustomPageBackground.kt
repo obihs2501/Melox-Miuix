@@ -384,7 +384,8 @@ internal fun PageScaffold(
                 val searchScrollContent = remember { TopBarScrollContent() }
                 val searchSafeTopPadding = searchTopInsets.asPaddingValues()
                 val searchSafePadding = safeInsets.asPaddingValues()
-                val searchResultPadding = remember(searchSafeTopPadding, searchSafePadding, searchTopPadding) {
+                val miniPlayerBottomPadding = LocalMiniPlayerBottomPadding.current
+                val searchResultPadding = remember(searchSafeTopPadding, searchSafePadding, searchTopPadding, miniPlayerBottomPadding) {
                     object : PaddingValues {
                         override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = 0.dp
 
@@ -395,7 +396,8 @@ internal fun PageScaffold(
                                 GlassSearchOverlayDefaults.BarHeight +
                                 GlassSearchOverlayDefaults.VerticalPadding * 2
 
-                        override fun calculateBottomPadding(): Dp = searchSafePadding.calculateBottomPadding()
+                        override fun calculateBottomPadding(): Dp =
+                            maxOf(searchSafePadding.calculateBottomPadding(), miniPlayerBottomPadding) + 24.dp
                     }
                 }
                 val searchWallpaperBackdrop: LayerBackdrop? = null

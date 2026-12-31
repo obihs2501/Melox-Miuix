@@ -26,12 +26,21 @@ import kotlinx.coroutines.withTimeoutOrNull
  * caller throws and playback advances to the next track.
  */
 internal object ProviderCrossSource {
-    private val audioProviders = listOf(
+    private val defaultAudioProviders = listOf(
         MusicProviderId.QQ,
         MusicProviderId.KUWO,
         MusicProviderId.BODIAN,
         MusicProviderId.KUGOU,
     )
+
+    /** Platforms the user enabled in settings; synced from the app settings flow. */
+    @Volatile
+    var enabledProviders: Set<MusicProviderId> = MusicProviderRegistry.order.toSet()
+
+    fun isProviderEnabled(id: MusicProviderId): Boolean = id in enabledProviders
+
+    private val audioProviders: List<MusicProviderId>
+        get() = defaultAudioProviders.filter { it in enabledProviders }
 
     private data class MatchEntry(val track: MusicTrack?, val expiresAtMs: Long)
     private val matchCache = ConcurrentHashMap<String, MatchEntry>()
@@ -176,11 +185,12 @@ internal object ProviderCrossSource {
         includeNetease: Boolean = false,
         neteaseSearch: (suspend () -> List<MusicTrack>)? = null,
         perProvider: Int = 12,
+        includeBilibili: Boolean = true,
     ): List<Pair<MusicProviderId, List<MusicTrack>>> = coroutineScope {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@coroutineScope emptyList()
         val deferred = ArrayList<Pair<MusicProviderId, Deferred<List<MusicTrack>>>>()
-        if (includeNetease && neteaseSearch != null) {
+        if (includeNetease && neteaseSearch != null && isProviderEnabled(MusicProviderId.NETEASE)) {
             deferred += MusicProviderId.NETEASE to async(Dispatchers.IO) {
                 withTimeoutOrNull(CROSS_SEARCH_TIMEOUT_MS) {
                     runCatching { neteaseSearch() }.getOrDefault(emptyList())
@@ -188,8 +198,9 @@ internal object ProviderCrossSource {
             }
         }
         for (providerId in MusicProviderRegistry.order) {
-            if (providerId == exclude) continue
-            if (providerId == MusicProviderId.BILIBILI || providerId == MusicProviderId.NETEASE) continue
+            if (providerId == exclude || providerId !in enabledProviders) continue
+            if (providerId == MusicProviderId.BILIBILI && !includeBilibili) continue
+            if (providerId == MusicProviderId.NETEASE) continue
             deferred += providerId to async(Dispatchers.IO) {
                 withTimeoutOrNull(CROSS_SEARCH_TIMEOUT_MS) {
                     runCatching {

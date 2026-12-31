@@ -682,4 +682,11 @@
     <string name="play_all">すべて再生</string>
     <string name="music_reset_zero">リセット</string>
     <string name="settings_membership_status">VIP ステータス</string>
+    <string name="search_platform_all">すべて</string>
+    <string name="search_category_songs">楽曲</string>
+    <string name="search_category_artists">歌手</string>
+    <string name="search_category_playlists">プレイリスト</string>
+    <string name="search_category_uploaders">UP主</string>
+    <string name="settings_platform_switches_title">有効なプラットフォーム</string>
+    <string name="settings_platform_switches_summary">切り替え・他プラットフォーム検索・再生補完で使うプラットフォームを選択します（NetEaseは常に有効）</string>
 </resources>
