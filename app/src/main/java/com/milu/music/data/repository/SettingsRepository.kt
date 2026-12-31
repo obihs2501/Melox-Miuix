@@ -525,14 +525,13 @@ class SettingsRepository(context: Context) {
 
     suspend fun setCrossPlatformSearchEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.CrossPlatformSearchEnabled] = enabled }
+    }
 
     /** One-shot read used by playback threads before resolving cross-platform fallbacks. */
     suspend fun getCrossPlatformSearchEnabledOnce(): Boolean =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { settings.first().crossPlatformSearchEnabled }.getOrDefault(true)
         }
-
-    }
 
     suspend fun setAsmrSubtitleOnly(enabled: Boolean) {
         dataStore.edit { it[Keys.AsmrSubtitleOnly] = enabled }

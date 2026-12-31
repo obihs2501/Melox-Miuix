@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,6 +51,9 @@ import com.milu.music.R
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.model.MusicTrack
 import com.milu.music.model.QueueInsertion
+import com.milu.music.providers.MusicProviderId
+import com.milu.music.providers.MusicProviderRegistry
+import com.milu.music.providers.playback.ProviderCrossSource
 import com.milu.music.ui.adaptiveWindowSize
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.LazyColumn
@@ -68,6 +72,7 @@ import com.milu.music.ui.screen.playlist.CloudTrackActionsOverlay
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -112,6 +117,37 @@ internal fun CloudSearchResultsScreen(
     var selectedArtist by remember { mutableStateOf<CloudArtist?>(null) }
     var selectedTrack by remember { mutableStateOf<MusicTrack?>(null) }
     val searchScope = rememberCoroutineScope()
+    val app = context.applicationContext as MeloxApplication
+    val crossSettings by remember(app) { app.settingsRepository.settings }.collectAsState(initial = null)
+    val crossEnabled = crossSettings?.crossPlatformSearchEnabled ?: true
+    var crossSongResults by remember { mutableStateOf<List<Pair<MusicProviderId, List<MusicTrack>>>>(emptyList()) }
+    var crossSongLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(trimmedQuery, crossEnabled) {
+        if (trimmedQuery.isEmpty() || !crossEnabled) {
+            crossSongResults = emptyList()
+            crossSongLoading = false
+            return@LaunchedEffect
+        }
+        crossSongLoading = true
+        delay(850)
+        crossSongResults = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                ProviderCrossSource.searchOtherProviders(
+                    query = trimmedQuery,
+                    exclude = MusicProviderId.NETEASE,
+                    includeNetease = false,
+                    perProvider = 10,
+                )
+            }.getOrDefault(emptyList())
+        }
+        crossSongLoading = false
+    }
+    val crossFlatTracks = remember(crossSongResults) { crossSongResults.flatMap { it.second } }
+    val crossFlatIndex = remember(crossFlatTracks) {
+        HashMap<String, Int>().apply {
+            crossFlatTracks.forEachIndexed { index, track -> put(track.contentUri, index) }
+        }
+    }
     val artistSongsState = remember(cloudMusic) { CloudArtistSongsState(cloudMusic, searchScope) }
     LaunchedEffect(trimmedQuery) {
         selectedArtist = null

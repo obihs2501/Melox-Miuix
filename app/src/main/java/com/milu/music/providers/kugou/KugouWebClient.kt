@@ -531,7 +531,7 @@ class KugouWebClient : MusicProvider {
             )
         }.distinctBy { it.stableId }
 
-    private companion object {
+    companion object {
         const val SEARCH_BASE = "https://songsearch.kugou.com"
         const val PLAY_BASE = "https://m.kugou.com"
         const val MOBILE_BASE = "https://m.kugou.com"

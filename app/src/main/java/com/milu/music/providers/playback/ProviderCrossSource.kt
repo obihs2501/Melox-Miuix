@@ -35,7 +35,6 @@ internal object ProviderCrossSource {
 
     private data class MatchEntry(val track: MusicTrack?, val expiresAtMs: Long)
     private val matchCache = ConcurrentHashMap<String, MatchEntry>()
-    private val matcher = LxCrossPlatformMatcher()
 
     /**
      * Finds the same recording on another provider (excluding [exclude]) and resolves it via
@@ -72,40 +71,45 @@ internal object ProviderCrossSource {
                 }
             }.awaitAll().toMap()
         }
-        val allTracks = candidatesByProvider.values.flatten()
-        val platformTracks = ArrayList<LxPlatformTrack>(allTracks.size)
-        for ((_, tracks) in candidatesByProvider) {
-            for (track in tracks) {
-                if (track.title.isBlank()) continue
-                platformTracks += LxPlatformTrack(
-                    source = MusicProviderId.QQ.wireName,
-                    songmid = track.contentUri,
-                    name = track.title,
-                    singer = track.artist.orEmpty(),
-                    albumName = track.album.orEmpty(),
-                    durationSeconds = track.durationMs / 1000L,
-                )
-            }
+        // Pick at most one best-matching track per sibling provider and try them in order.
+        val rankedCandidates = ArrayList<MusicTrack>()
+        for (providerId in providers) {
+            val tracks = candidatesByProvider[providerId].orEmpty().filter { !it.title.isNullOrBlank() }
+            if (tracks.isEmpty()) continue
+            val best = if (query.artists.any { it.isNotBlank() }) {
+                val mapped = tracks.map { track ->
+                    LxPlatformTrack(
+                        source = providerId.wireName,
+                        songmid = track.contentUri,
+                        name = track.title.orEmpty(),
+                        singer = track.artist.orEmpty(),
+                        albumName = track.album.orEmpty(),
+                        durationSeconds = track.durationMs / 1000L,
+                    )
+                }
+                val matched = LxCrossPlatformMatcher.pickBestMatch(query, mapped)
+                tracks.firstOrNull { it.contentUri == matched?.songmid }
+            } else {
+                null
+            } ?: pickFallbackByTitleAndDuration(query, tracks)
+            if (best != null) rankedCandidates += best
         }
-        val matchedTrack = if (query.artists.any { it.isNotBlank() }) {
-            val best = matcher.pickBestMatch(query, platformTracks)
-            allTracks.firstOrNull { it.contentUri == best?.songmid }
-        } else {
-            null
-        } ?: pickFallbackByTitleAndDuration(query, allTracks)
 
-        val stream = if (matchedTrack != null) {
-            withTimeoutOrNull(CROSS_RESOLVE_TIMEOUT_MS) {
-                runCatching { resolveTrack(matchedTrack) }.getOrNull()
+        var resolved: Pair<MusicTrack, ResolvedProviderStream>? = null
+        for (candidate in rankedCandidates.take(4)) {
+            val stream = withTimeoutOrNull(CROSS_RESOLVE_TIMEOUT_MS) {
+                runCatching { resolveTrack(candidate) }.getOrNull()
             }
-        } else {
-            null
+            if (stream != null) {
+                resolved = candidate to stream
+                break
+            }
         }
         matchCache[cacheKey] = MatchEntry(
-            track = if (stream != null) matchedTrack else null,
-            expiresAtMs = System.currentTimeMillis() + (if (stream != null) POSITIVE_TTL_MS else NEGATIVE_TTL_MS),
+            track = resolved?.first,
+            expiresAtMs = System.currentTimeMillis() + (if (resolved != null) POSITIVE_TTL_MS else NEGATIVE_TTL_MS),
         )
-        return stream
+        return resolved?.second
     }
 
     private fun pickFallbackByTitleAndDuration(
@@ -116,7 +120,7 @@ internal object ProviderCrossSource {
         if (target.isEmpty()) return null
         return candidates
             .filter { track ->
-                val cand = normalizeTitle(track.title)
+                val cand = normalizeTitle(track.title.orEmpty())
                 (cand == target || (cand.isNotEmpty() && (cand.contains(target) || target.contains(cand)))) &&
                     (query.durationMs <= 0L || track.durationMs <= 0L || abs(track.durationMs - query.durationMs) <= 6_000L)
             }
@@ -126,7 +130,7 @@ internal object ProviderCrossSource {
                 } else {
                     0L
                 }
-                durationDiff + (if (normalizeTitle(track.title) == target) 0L else 100_000L)
+                durationDiff + (if (normalizeTitle(track.title.orEmpty()) == target) 0L else 100_000L)
             }
     }
 
@@ -171,8 +175,8 @@ internal object ProviderCrossSource {
     fun neteaseTracksToMusic(tracks: List<com.milu.cloud.api.CloudTrack>): List<MusicTrack> =
         tracks.filter { it.id > 0L }.map { it.toMusicTrack() }
 
-    private const val CROSS_SEARCH_TIMEOUT_MS = 9_000L
-    private const val CROSS_RESOLVE_TIMEOUT_MS = 12_000L
+    private const val CROSS_SEARCH_TIMEOUT_MS = 7_000L
+    private const val CROSS_RESOLVE_TIMEOUT_MS = 8_000L
     private const val NEGATIVE_TTL_MS = 2 * 60 * 1000L
     private const val POSITIVE_TTL_MS = 30 * 60 * 1000L
 }
