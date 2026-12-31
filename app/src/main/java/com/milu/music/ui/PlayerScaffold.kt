@@ -203,7 +203,7 @@ internal fun PlayerScaffold(
         listOf(
             NavigationItem(label = homeLabel, icon = MiuixIcons.Symbol.HomeFill.toImageVector()),
             NavigationItem(label = songsLabel, icon = MiuixIcons.Symbol.Compass.toImageVector()),
-            NavigationItem(label = libraryLabel, icon = MiuixIcons.Symbol.Album1.toImageVector()),
+            NavigationItem(label = libraryLabel, icon = MiuixIcons.Symbol.Album.toImageVector()),
             NavigationItem(label = settingsLabel, icon = MiuixIcons.Symbol.SettingsFill.toImageVector()),
         )
     }

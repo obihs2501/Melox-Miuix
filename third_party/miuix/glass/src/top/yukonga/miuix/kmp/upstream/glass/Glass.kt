@@ -42,7 +42,7 @@ import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.BackdropPipeline
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.blur
-import top.yukonga.miuix.kmp.blur.blurWithFullBackdrop
+import top.yukonga.miuix.kmp.blur.blurBackdrop
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.effect
 import top.yukonga.miuix.kmp.blur.effectShaderCache
@@ -259,7 +259,7 @@ private class GlassPipeline(
             val radius = radiusDp.fastCoerceIn(0f, BlurDefaults.MaxBlurRadius) * density
             if (shading) {
                 // Refraction and wide tint taps must see the entire backdrop.
-                blurWithFullBackdrop(radius)
+                blurBackdrop(radius, fitFullBackdrop = true)
             } else {
                 blur(radius)
             }

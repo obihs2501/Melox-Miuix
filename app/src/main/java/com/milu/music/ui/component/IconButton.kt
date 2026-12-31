@@ -5,7 +5,6 @@ package com.milu.music.ui.component
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -101,14 +100,9 @@ private fun DisabledGlassTopBarButton(modifier: Modifier, content: @Composable (
         backdropConsumer?.invoke(1)
         onDispose { backdropConsumer?.invoke(-1) }
     }
-    val shadowAlpha = remember(header.alpha, header.materialProgress) {
-        { header.alpha * header.materialProgress.value }
-    }
     GlassButtonSurface(
         backdrop = header.buttonBackdrop,
-        floating = header.floating,
         surfaceAlpha = header.alpha,
-        shadowAlpha = shadowAlpha,
         style = header.style,
         material = header.material,
         underlayMaterial = header.buttonUnderlayMaterial,
@@ -118,8 +112,7 @@ private fun DisabledGlassTopBarButton(modifier: Modifier, content: @Composable (
         stroke = header.stroke,
         shadow = header.shadow,
         modifier = modifier.semantics { disabled() },
-        sharedProgress = header.materialProgress,
-        sharedKeepMaterial = header.keepMaterial,
+        headerContext = header,
         content = content,
     )
 }

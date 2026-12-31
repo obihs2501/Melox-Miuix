@@ -93,7 +93,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.material.EdgeStroke
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -656,5 +656,5 @@ private val DefaultGlassSearchIcon: ImageVector by lazy {
 }
 
 private val DefaultGlassCloseIcon: ImageVector by lazy {
-    MiuixIcons.Symbol.Close1.toImageVector()
+    MiuixIcons.Symbol.Close.toImageVector()
 }

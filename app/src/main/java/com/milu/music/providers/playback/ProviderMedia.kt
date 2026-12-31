@@ -8,6 +8,7 @@ import com.milu.music.providers.kugou.KugouTrackId
 import com.milu.music.providers.kuwo.KuwoTrackRef
 import com.milu.music.providers.qq.QqTrackId
 import java.util.Locale
+import kotlin.math.absoluteValue
 
 /**
  * Stable, signed-URL-free identity of a provider track that the in-app player resolves on demand.

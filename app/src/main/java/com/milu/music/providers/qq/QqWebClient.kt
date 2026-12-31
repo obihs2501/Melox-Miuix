@@ -106,7 +106,7 @@ class QqWebClient(
     override suspend fun parseSharedLink(input: String): MusicTrack? {
         val trackId = QqLinkParser.track(input) ?: return null
         val info = runCatching { fetchFileInfo(trackId.mid) }.getOrNull()
-        val track = info?.trackInfo
+        val track = info?.track
         val title = track?.optString("name").orEmpty().ifBlank { track?.optString("title").orEmpty() }
             .ifBlank { trackId.mid }
         val artist = track?.optJSONArray("singer")?.let { array ->

@@ -189,13 +189,13 @@ internal fun CloudTrackActionsOverlay(
                         ),
                     )
                     CloudAction(
-                        icon = MiuixIcons.Symbol.Album2.toImageVector(),
+                        icon = MiuixIcons.Symbol.Album.toImageVector(),
                         text = stringResource(R.string.song_info_album),
                         summary = selected.album,
                         onClick = { openDetails(true) },
                     )
                     CloudAction(
-                        icon = MiuixIcons.Symbol.AccountsSync.toImageVector(),
+                        icon = MiuixIcons.Symbol.Contacts.toImageVector(),
                         text = stringResource(R.string.song_info_artist),
                         summary = selected.artist,
                         onClick = { openDetails(false) },

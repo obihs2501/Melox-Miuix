@@ -74,7 +74,7 @@ import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Folder
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -504,7 +504,7 @@ internal fun AsmrSearchResultsScreen(
     val landscape = window.width > window.height
     val direction = LocalLayoutDirection.current
     val folderIcon = remember { MiuixIcons.Symbol.Folder.toImageVector() }
-    val audioIcon = remember { MiuixIcons.Symbol.Music1.toImageVector() }
+    val audioIcon = remember { MiuixIcons.Symbol.Music.toImageVector() }
 
     Column(modifier = modifier.fillMaxSize()) {
         Box(

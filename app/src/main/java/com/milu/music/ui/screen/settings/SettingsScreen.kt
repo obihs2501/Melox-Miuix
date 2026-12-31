@@ -62,7 +62,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Album1
+import top.yukonga.miuix.kmp.icon.symbol.Album
 import top.yukonga.miuix.kmp.icon.symbol.Background
 import top.yukonga.miuix.kmp.icon.symbol.Compass
 import top.yukonga.miuix.kmp.icon.symbol.Download
@@ -72,7 +72,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Profile
 import top.yukonga.miuix.kmp.icon.symbol.SoundWave
-import top.yukonga.miuix.kmp.icon.symbol.Starred
+import top.yukonga.miuix.kmp.icon.symbol.StarFill
 import top.yukonga.miuix.kmp.icon.symbol.Translate
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -143,13 +143,13 @@ fun SettingsScreen(
     val selectedAlistMirrorIndex = alistMirrorOptions.indexOf(alistMirror).coerceAtLeast(0)
 
     val themeIcon = remember { MiuixIcons.Symbol.Background.toImageVector() }
-    val glassIcon = remember { MiuixIcons.Symbol.Album1.toImageVector() }
+    val glassIcon = remember { MiuixIcons.Symbol.Album.toImageVector() }
     val blurIcon = remember { MiuixIcons.Symbol.Tune.toImageVector() }
     val lyricsIcon = remember { MiuixIcons.Symbol.Notes.toImageVector() }
     val langIcon = remember { MiuixIcons.Symbol.Translate.toImageVector() }
     val audioIcon = remember { MiuixIcons.Symbol.SoundWave.toImageVector() }
     val cacheIcon = remember { MiuixIcons.Symbol.Download.toImageVector() }
-    val statsIcon = remember { MiuixIcons.Symbol.Starred.toImageVector() }
+    val statsIcon = remember { MiuixIcons.Symbol.StarFill.toImageVector() }
     val spaceIcon = remember { MiuixIcons.Symbol.Compass.toImageVector() }
     val accountIcon = remember { MiuixIcons.Symbol.Profile.toImageVector() }
     val sourceIcon = remember { MiuixIcons.Symbol.Playlist.toImageVector() }

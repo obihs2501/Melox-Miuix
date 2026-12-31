@@ -69,7 +69,7 @@ internal fun Modifier.miniPlayerSurface(
                     topEnd = glassShape.topEnd,
                     bottomEnd = glassShape.bottomEnd,
                     bottomStart = glassShape.bottomStart,
-                    smoothing = glassShape.smoothing,
+                    extension = 1f + glassShape.smoothing.coerceIn(0f, 1f) * 0.1f,
                 )
                 Modifier.glassPanel(
                     backdrop = glassBackdrop.takeIf { blurActive },

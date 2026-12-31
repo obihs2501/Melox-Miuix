@@ -73,7 +73,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
 import top.yukonga.miuix.kmp.icon.symbol.Folder
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Translate
@@ -188,7 +188,7 @@ internal fun AsmrWorkDetailScreen(
 
     val backIcon = navigationBackIcon()
     val folderIcon = remember { MiuixIcons.Symbol.Folder.toImageVector() }
-    val audioIcon = remember { MiuixIcons.Symbol.Music1.toImageVector() }
+    val audioIcon = remember { MiuixIcons.Symbol.Music.toImageVector() }
     val playIcon = remember { MiuixIcons.Symbol.Play.toImageVector() }
     val favIcon = remember { MiuixIcons.Symbol.Favorites.toImageVector() }
     val favFillIcon = remember { MiuixIcons.Symbol.FavoritesFill.toImageVector() }

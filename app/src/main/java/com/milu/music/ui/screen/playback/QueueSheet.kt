@@ -399,7 +399,7 @@ internal fun QueueSheet(
                 progressiveHeader = true,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
+                    imageVector = MiuixIcons.Symbol.Close.toImageVector(),
                     modifier = Modifier.size(28.dp),
                     contentDescription = stringResource(R.string.close),
                     tint = MiuixTheme.colorScheme.onSurface,
@@ -666,7 +666,7 @@ private fun QueueSheetRow(
                 glassEnabled = false,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Symbol.Remove2.toImageVector(),
+                    imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
                     contentDescription = stringResource(R.string.remove_from_queue),
                     modifier = Modifier.size(24.dp),
                 )

@@ -18,11 +18,11 @@ ANDROID = '{http://schemas.android.com/apk/res/android}'
 EXOPLAYER = 'androidx.media3:media3-exoplayer:1.12.0-rc01-melox'
 MIUIX_VERSION = '0.9.5-rc08'
 PROTECTED = {
-    'third_party': '1cb824de25f0e3b83f4941b7fb0124d9ebbae05b',
+    'third_party': '0807b4e75dfdbdc024ede20cb07b4af085743ec8',
     'app/libs': '5e87b857af28125db3f0c08048f3c9c6ab4e002d',
     UI + '/component/playback': '52964e8e703be080d95b1a7bc5f4cf132c499ea3',
     UI + '/navigation': '65a4012a9be205036699f3d0f8a17194508a80e0',
-    UI + '/screen/playback': '402bd4b2bf43776de2535daec2019f0a6d709c41',
+    UI + '/screen/playback': '582ce50ff397788edfacd39980b2746a0ecf33e7',
 }
 FORBIDDEN = re.compile(
     r'MeloX(Theme|App|SettingsDetailActivity|ProviderServicesActivity|NeteaseLoginActivity|'

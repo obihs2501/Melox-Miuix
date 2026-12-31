@@ -234,7 +234,7 @@ private fun CenteredHint(
         Text(
             text = text,
             style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariant,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         if (actionText != null && onAction != null) {
             Button(onClick = onAction) {

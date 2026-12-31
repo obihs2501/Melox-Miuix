@@ -457,37 +457,37 @@ private fun HomeHeroCards(
 }
 
 private fun todayCalendarSymbol() = when (Calendar.getInstance().get(Calendar.DAY_OF_MONTH)) {
-    1 -> MiuixIcons.Symbol.Th1
-    2 -> MiuixIcons.Symbol.Th2
-    3 -> MiuixIcons.Symbol.Th3
-    4 -> MiuixIcons.Symbol.Th4
-    5 -> MiuixIcons.Symbol.Th5
-    6 -> MiuixIcons.Symbol.Th6
-    7 -> MiuixIcons.Symbol.Th7
-    8 -> MiuixIcons.Symbol.Th8
-    9 -> MiuixIcons.Symbol.Th9
-    10 -> MiuixIcons.Symbol.Th10
-    11 -> MiuixIcons.Symbol.Th11
-    12 -> MiuixIcons.Symbol.Th12
-    13 -> MiuixIcons.Symbol.Th13
-    14 -> MiuixIcons.Symbol.Th14
-    15 -> MiuixIcons.Symbol.Th15
-    16 -> MiuixIcons.Symbol.Th16
-    17 -> MiuixIcons.Symbol.Th17
-    18 -> MiuixIcons.Symbol.Th18
-    19 -> MiuixIcons.Symbol.Th19
-    20 -> MiuixIcons.Symbol.Th20
-    21 -> MiuixIcons.Symbol.Th21
-    22 -> MiuixIcons.Symbol.Th22
-    23 -> MiuixIcons.Symbol.Th23
-    24 -> MiuixIcons.Symbol.Th24
-    25 -> MiuixIcons.Symbol.Th25
-    26 -> MiuixIcons.Symbol.Th26
-    27 -> MiuixIcons.Symbol.Th27
-    28 -> MiuixIcons.Symbol.Th28
-    29 -> MiuixIcons.Symbol.Th29
-    30 -> MiuixIcons.Symbol.Th30
-    31 -> MiuixIcons.Symbol.Th31
+    1 -> MiuixIcons.Symbol.Calendar1
+    2 -> MiuixIcons.Symbol.Calendar2
+    3 -> MiuixIcons.Symbol.Calendar3
+    4 -> MiuixIcons.Symbol.Calendar4
+    5 -> MiuixIcons.Symbol.Calendar5
+    6 -> MiuixIcons.Symbol.Calendar6
+    7 -> MiuixIcons.Symbol.Calendar7
+    8 -> MiuixIcons.Symbol.Calendar8
+    9 -> MiuixIcons.Symbol.Calendar9
+    10 -> MiuixIcons.Symbol.Calendar10
+    11 -> MiuixIcons.Symbol.Calendar11
+    12 -> MiuixIcons.Symbol.Calendar12
+    13 -> MiuixIcons.Symbol.Calendar13
+    14 -> MiuixIcons.Symbol.Calendar14
+    15 -> MiuixIcons.Symbol.Calendar15
+    16 -> MiuixIcons.Symbol.Calendar16
+    17 -> MiuixIcons.Symbol.Calendar17
+    18 -> MiuixIcons.Symbol.Calendar18
+    19 -> MiuixIcons.Symbol.Calendar19
+    20 -> MiuixIcons.Symbol.Calendar20
+    21 -> MiuixIcons.Symbol.Calendar21
+    22 -> MiuixIcons.Symbol.Calendar22
+    23 -> MiuixIcons.Symbol.Calendar23
+    24 -> MiuixIcons.Symbol.Calendar24
+    25 -> MiuixIcons.Symbol.Calendar25
+    26 -> MiuixIcons.Symbol.Calendar26
+    27 -> MiuixIcons.Symbol.Calendar27
+    28 -> MiuixIcons.Symbol.Calendar28
+    29 -> MiuixIcons.Symbol.Calendar29
+    30 -> MiuixIcons.Symbol.Calendar30
+    31 -> MiuixIcons.Symbol.Calendar31
     else -> MiuixIcons.Symbol.Date
 }
 
@@ -587,7 +587,7 @@ private fun HomeDragonBallRow(
     val heartIcon = remember { MiuixIcons.Symbol.FavoritesFill.toImageVector() }
     val playlistIcon = remember { MiuixIcons.Symbol.Playlist.toImageVector() }
     val chartIcon = remember { MiuixIcons.Symbol.TopDownloads.toImageVector() }
-    val similarIcon = remember { MiuixIcons.Symbol.Music2.toImageVector() }
+    val similarIcon = remember { MiuixIcons.Symbol.MusicNote.toImageVector() }
     val podcastIcon = remember { MiuixIcons.Symbol.Mic.toImageVector() }
 
     val defaultTitles = mapOf(
@@ -981,7 +981,7 @@ private fun HomeCollectionCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = MiuixIcons.Symbol.Music1.toImageVector(),
+                imageVector = MiuixIcons.Symbol.Music.toImageVector(),
                 contentDescription = null,
                 modifier = Modifier.size(40.dp),
                 tint = MiuixTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.3f),

@@ -69,10 +69,10 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Compass
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
 import top.yukonga.miuix.kmp.icon.symbol.Folder
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SoundWave
-import top.yukonga.miuix.kmp.icon.symbol.Starred
+import top.yukonga.miuix.kmp.icon.symbol.StarFill
 import top.yukonga.miuix.kmp.icon.symbol.TopDownloads
 import top.yukonga.miuix.kmp.icon.symbol.Translate
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -185,7 +185,7 @@ internal fun AsmrHomeScreen(
     val roamIcon = remember { MiuixIcons.Symbol.SoundWave.toImageVector() }
     val latestIcon = remember { MiuixIcons.Symbol.Compass.toImageVector() }
     val popularIcon = remember { MiuixIcons.Symbol.TopDownloads.toImageVector() }
-    val ratedIcon = remember { MiuixIcons.Symbol.Starred.toImageVector() }
+    val ratedIcon = remember { MiuixIcons.Symbol.StarFill.toImageVector() }
     val heartIcon = remember { MiuixIcons.Symbol.FavoritesFill.toImageVector() }
     val folderIcon = remember { MiuixIcons.Symbol.Folder.toImageVector() }
     val refreshIcon = remember { MiuixIcons.Symbol.Refresh.toImageVector() }
@@ -551,7 +551,7 @@ internal fun AsmrWorkCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 14.dp,
 ) {
-    val placeholderIcon = remember { MiuixIcons.Symbol.Music1.toImageVector() }
+    val placeholderIcon = remember { MiuixIcons.Symbol.Music.toImageVector() }
     PageCard(
         modifier = modifier,
         cornerRadius = CardDefaults.CornerRadius,
