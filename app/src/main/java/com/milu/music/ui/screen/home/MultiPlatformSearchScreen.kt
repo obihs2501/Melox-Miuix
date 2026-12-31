@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -67,6 +68,7 @@ import com.milu.music.providers.playback.SearchRelevanceRanker
 import com.milu.music.providers.playback.providerPlaylistArtworkKey
 import com.milu.music.providers.qq.QqWebClient
 import com.milu.music.ui.adaptiveWindowSize
+import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.PageCard
 import com.milu.music.ui.component.PreferenceArrow
 import com.milu.music.ui.component.adjustPadding
@@ -108,6 +110,8 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /** Category tabs backed by real endpoints for the selected platform. */
+private typealias MultiSearchAddToQueueAction = (List<MusicTrack>, QueueInsertion, () -> Unit) -> Unit
+
 internal enum class MultiSearchCategory(@StringRes val labelRes: Int) {
     SONGS(R.string.search_category_songs),
     ARTISTS(R.string.search_category_artists),
@@ -154,7 +158,7 @@ internal fun MultiPlatformSearchScreen(
     activeProvider: MusicProviderId = MusicProviderId.NETEASE,
     crossEnabled: Boolean = true,
     disabledProviderWireNames: Set<String> = emptySet(),
-    onAddToQueue: (List<MusicTrack>, QueueInsertion, () -> Unit)? = null,
+    onAddToQueue: MultiSearchAddToQueueAction? = null,
     onAddToPlaylist: ((MusicTrack) -> Unit)? = null,
     onCloudPlaylistClick: (CloudPlaylist) -> Unit = {},
 ) {

@@ -22,6 +22,7 @@ import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -332,9 +333,9 @@ class BilibiliWebClient(
         val now = nowMs()
         cachedHomeSections?.takeIf { now - cachedHomeAt < 60_000L }?.let { return it }
         val pageAndFavs = kotlinx.coroutines.coroutineScope {
-            val pageDeferred = kotlinx.coroutines.async { popularTracks(1) }
+            val pageDeferred = async { popularTracks(1) }
             val favsDeferred = if (com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.BILIBILI) != null) {
-                kotlinx.coroutines.async { runCatching { playlists(0, 20).items }.getOrDefault(emptyList()) }
+                async { runCatching { playlists(0, 20).items }.getOrDefault(emptyList()) }
             } else null
             pageDeferred.await() to favsDeferred?.await().orEmpty()
         }
@@ -423,8 +424,8 @@ class BilibiliWebClient(
 
     override suspend fun discover(): List<ProviderHomeSection> {
         val (ranking, precious) = kotlinx.coroutines.coroutineScope {
-            val r = kotlinx.coroutines.async { runCatching { rankingTracks() }.getOrNull().orEmpty() }
-            val p = kotlinx.coroutines.async { runCatching { preciousTracks() }.getOrNull().orEmpty() }
+            val r = async { runCatching { rankingTracks() }.getOrNull().orEmpty() }
+            val p = async { runCatching { preciousTracks() }.getOrNull().orEmpty() }
             r.await() to p.await()
         }
         return buildList {
