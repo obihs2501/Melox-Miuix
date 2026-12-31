@@ -664,4 +664,6 @@
     <string name="expand">Mở rộng</string>
     <string name="collapse">Thu gọn</string>
     <string name="cross_search_section_title">Nền tảng khác</string>
+    <string name="settings_kugou_auto_claim_title">Tự động nhận VIP Kugou Concept</string>
+    <string name="settings_kugou_auto_claim_summary">Tự động nhận VIP nghe miễn phí và phần thưởng nâng cấp mỗi ngày khi đã đăng nhập Kugou Concept (mặc định tắt)</string>
 </resources>

@@ -108,6 +108,8 @@ fun SettingsScreen(
     onAsmrSubtitleOnlyChange: (Boolean) -> Unit = {},
     crossPlatformSearchEnabled: Boolean = settings.crossPlatformSearchEnabled,
     onCrossPlatformSearchChange: (Boolean) -> Unit = {},
+    kugouAutoClaimVipEnabled: Boolean = settings.kugouAutoClaimVipEnabled,
+    onKugouAutoClaimVipChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as MeloxApplication }
@@ -396,6 +398,13 @@ fun SettingsScreen(
                             onClick = { loginProvider = provider },
                         )
                     }
+                    SwitchPreference(
+                        title = stringResource(R.string.settings_kugou_auto_claim_title),
+                        summary = stringResource(R.string.settings_kugou_auto_claim_summary),
+                        startAction = { SettingsRowIcon(accountIcon) },
+                        checked = kugouAutoClaimVipEnabled,
+                        onCheckedChange = onKugouAutoClaimVipChange,
+                    )
                 }
                 CollapsibleHeader(
                     title = stringResource(R.string.settings_asmr_options_title),

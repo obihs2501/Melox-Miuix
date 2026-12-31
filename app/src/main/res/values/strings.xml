@@ -669,4 +669,6 @@
     <string name="expand">Expand</string>
     <string name="collapse">Collapse</string>
     <string name="cross_search_section_title">Other platforms</string>
+    <string name="settings_kugou_auto_claim_title">Kugou Concept daily VIP</string>
+    <string name="settings_kugou_auto_claim_summary">Automatically claim today's free-listen VIP and upgrade reward once per day when logged in to Kugou Concept</string>
 </resources>

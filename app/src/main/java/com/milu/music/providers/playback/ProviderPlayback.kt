@@ -136,7 +136,7 @@ class ProviderPlaybackResolver(
         is ProviderMediaRef.Kugou -> ResolvedProviderStream(
             url = kugou.resolveAudio(ref.id.hash),
             headers = mapOf(
-                "User-Agent" to ProviderHttp.USER_AGENT,
+                "User-Agent" to "Android15-1070-11440-46-0-DiscoveryDRADProtocol-wifi",
                 "Referer" to "https://www.kugou.com/",
             ),
         )

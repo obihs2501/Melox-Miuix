@@ -260,12 +260,45 @@ private fun ProviderSearchResults(
         }
     }
 
-    val crossFlatTracks = remember(crossResults) { crossResults.flatMap { it.second } }
-    val crossIndexOf = remember(crossFlatTracks) {
-        HashMap<String, Int>().apply {
-            crossFlatTracks.forEachIndexed { index, track -> put(track.contentUri, index) }
+    val combinedEntries = remember(results, crossResults) {
+        val native = results.map { provider to it }
+        val cross = ArrayList<Pair<MusicProviderId, MusicTrack>>()
+        val nonEmpty = crossResults.filter { it.second.isNotEmpty() }
+        val maxLen = nonEmpty.maxOfOrNull { it.second.size } ?: 0
+        val seenCross = HashSet<String>()
+        for (i in 0 until maxLen) {
+            for ((src, list) in nonEmpty) {
+                val tItem = list.getOrNull(i) ?: continue
+                if (seenCross.add(tItem.contentUri)) cross += src to tItem
+            }
         }
+        if (cross.isEmpty()) return@remember native
+        if (native.isEmpty()) return@remember cross
+        val out = ArrayList<Pair<MusicProviderId, MusicTrack>>()
+        val seen = HashSet<String>()
+        var ni = 0
+        var ci = 0
+        val lead = native.size.coerceAtMost(4)
+        while (ni < lead) {
+            val item = native[ni++]
+            if (seen.add(item.second.contentUri)) out += item
+        }
+        while (ni < native.size || ci < cross.size) {
+            repeat(2) {
+                if (ni < native.size) {
+                    val item = native[ni++]
+                    if (seen.add(item.second.contentUri)) out += item
+                }
+            }
+            if (ci < cross.size) {
+                val item = cross[ci++]
+                if (seen.add(item.second.contentUri)) out += item
+            }
+        }
+        out
     }
+    val combinedTracks = remember(combinedEntries) { combinedEntries.map { it.second } }
+
     Box(modifier = modifier) {
         when {
             loading && results.isEmpty() && crossResults.isEmpty() ->
@@ -288,64 +321,39 @@ private fun ProviderSearchResults(
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 overscrollEffect = null,
             ) {
-                if (results.isNotEmpty()) {
-                    item(key = "provider_native_header") {
-                        SmallTitle(text = providerName)
-                    }
-                    itemsIndexed(results, key = { _, track -> track.contentUri }) { index, track ->
-                        MusicTrackRow(
-                            track = track,
-                            isCurrent = track.contentUri == currentTrackContentUri,
-                            onClick = { onPlayTracks(results, index) },
-                            onMoreClick = null,
-                            descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                        )
-                    }
-                }
-                if (crossResults.isNotEmpty()) {
-                    item(key = "provider_cross_header") {
-                        SmallTitle(text = stringResource(R.string.cross_search_section_title))
-                    }
-                    crossResults.forEach { (sourceProvider, tracks) ->
-                        item(key = "provider_cross_sub_${sourceProvider.wireName}") {
-                            Text(
-                                text = MusicProviderRegistry.displayName(sourceProvider),
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                            )
-                        }
-                        itemsIndexed(
-                            items = tracks,
-                            key = { _, track -> "cross_${track.contentUri}" },
-                        ) { _, track ->
-                            val flatIndex = crossIndexOf[track.contentUri] ?: 0
-                            MusicTrackRow(
-                                track = track,
-                                isCurrent = track.contentUri == currentTrackContentUri,
-                                onClick = { onPlayTracks(crossFlatTracks, flatIndex) },
-                                onMoreClick = null,
-                                descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
-                                descriptionOverride = MusicProviderRegistry.displayName(sourceProvider),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
+                itemsIndexed(
+                    items = combinedEntries,
+                    key = { _, entry -> "combined_${entry.first.wireName}_${entry.second.contentUri}" },
+                ) { index, entry ->
+                    val (sourceProvider, track) = entry
+                    MusicTrackRow(
+                        track = track,
+                        isCurrent = track.contentUri == currentTrackContentUri,
+                        onClick = { onPlayTracks(combinedTracks, index) },
+                        onMoreClick = null,
+                        descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
+                        descriptionOverride = listOf(
+                            MusicProviderRegistry.displayName(sourceProvider),
+                            track.artist.orEmpty(),
+                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                    )
                 }
                 item(key = "provider_load_more") {
-                    if (nextOffset != null) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Button(onClick = loadMore, enabled = !loadingMore) {
-                                Text(
-                                    stringResource(
-                                        if (loadingMore) R.string.provider_search_loading_more
-                                        else R.string.provider_search_load_more,
-                                    ),
-                                )
+                    Column {
+                        if (nextOffset != null) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Button(onClick = loadMore, enabled = !loadingMore) {
+                                    Text(
+                                        stringResource(
+                                            if (loadingMore) R.string.provider_search_loading_more
+                                            else R.string.provider_search_load_more,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }

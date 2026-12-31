@@ -15,7 +15,7 @@ object MusicProviderRegistry {
         MusicProviderId.NETEASE -> "网易云音乐"
         MusicProviderId.BILIBILI -> "哔哩哔哩"
         MusicProviderId.QQ -> "QQ音乐"
-        MusicProviderId.KUGOU -> "酷狗音乐"
+        MusicProviderId.KUGOU -> "酷狗概念版"
         MusicProviderId.BODIAN -> "波点音乐"
         MusicProviderId.KUWO -> "酷我音乐"
     }

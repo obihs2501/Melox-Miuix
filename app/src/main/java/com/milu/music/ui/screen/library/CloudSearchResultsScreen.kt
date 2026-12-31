@@ -142,11 +142,8 @@ internal fun CloudSearchResultsScreen(
         }
         crossSongLoading = false
     }
-    val crossFlatTracks = remember(crossSongResults) { crossSongResults.flatMap { it.second } }
-    val crossFlatIndex = remember(crossFlatTracks) {
-        HashMap<String, Int>().apply {
-            crossFlatTracks.forEachIndexed { index, track -> put(track.contentUri, index) }
-        }
+    val crossTaggedTracks = remember(crossSongResults) {
+        interleaveCrossSources(crossSongResults)
     }
     val artistSongsState = remember(cloudMusic) { CloudArtistSongsState(cloudMusic, searchScope) }
     LaunchedEffect(trimmedQuery) {
@@ -366,29 +363,49 @@ internal fun CloudSearchResultsScreen(
                     val hasMore = state?.hasMore == true
                     val loadingMore = state?.loadingMore == true
                     val loadMoreFailed = state?.loadMoreFailed == true
-                    if (tracks.isNotEmpty()) {
+
+                    // One unified cross-platform list: NetEase songs and other-platform songs
+                    // are interleaved so results from multiple sources appear on screen immediately,
+                    // each row labelled with its source platform.
+                    val combinedEntries = remember(tracks, crossTaggedTracks) {
+                        mergeNeteaseAndCrossTracks(tracks, crossTaggedTracks)
+                    }
+                    val combinedMusicTracks = remember(combinedEntries) {
+                        combinedEntries.map { it.second }
+                    }
+                    if (combinedEntries.isNotEmpty()) {
                         itemsIndexed(
-                            items = tracks,
-                            key = { _, track -> cloudSearchTrackKey(track) },
+                            items = combinedEntries,
+                            key = { _, entry -> "unified_${entry.first.wireName}_${entry.second.contentUri}" },
                             contentType = { _, _ -> "track" },
-                        ) { index, track ->
+                        ) { index, entry ->
+                            val (sourceProvider, track) = entry
                             MusicTrackRow(
                                 track = track,
                                 isCurrent = track.id == currentTrackId ||
                                     (currentTrackContentUri != null && track.contentUri == currentTrackContentUri),
                                 onClick = {
                                     CloudSearchHistory.record(trimmedQuery)
-                                    onTrackClick(tracks, index)
+                                    onTrackClick(combinedMusicTracks, index)
                                 },
-                                onMoreClick = { selectedTrack = track },
+                                onMoreClick = if (track.contentUri.cloudSongId() != null) {
+                                    { selectedTrack = track }
+                                } else null,
+                                descriptionOverride = listOf(
+                                    MusicProviderRegistry.displayName(sourceProvider),
+                                    track.artist.orEmpty(),
+                                ).filter { it.isNotBlank() }.joinToString(" · "),
                             )
                         }
                         when {
-                            loadingInitial || loadingMore -> item(key = "cloud_search_loading_footer") {
+                            crossSongLoading && crossTaggedTracks.isEmpty() -> item(key = "cloud_search_cross_loading") {
+                                CloudSearchLoadingItem()
+                            }
+                            loadingMore -> item(key = "cloud_search_loading_footer") {
                                 CloudSearchLoadingItem()
                             }
 
-                            initialFailed || loadMoreFailed -> item(key = "cloud_search_error_footer") {
+                            loadMoreFailed -> item(key = "cloud_search_error_footer") {
                                 CloudSearchErrorItem(
                                     message = stringResource(R.string.cloud_search_load_failed),
                                     retryLabel = stringResource(R.string.cloud_search_retry),
@@ -405,7 +422,7 @@ internal fun CloudSearchResultsScreen(
                         }
                     } else {
                         when {
-                            loadingInitial -> item(key = "cloud_search_loading") {
+                            loadingInitial || crossSongLoading -> item(key = "cloud_search_loading") {
                                 CloudSearchLoadingItem()
                             }
 
@@ -417,7 +434,7 @@ internal fun CloudSearchResultsScreen(
                                 )
                             }
 
-                            completedInitial && crossFlatTracks.isEmpty() && !crossSongLoading -> item(key = "cloud_search_empty", contentType = "empty") {
+                            completedInitial -> item(key = "cloud_search_empty", contentType = "empty") {
                                 Box(
                                     modifier = Modifier.fillParentMaxSize(),
                                     contentAlignment = Alignment.Center,
@@ -431,30 +448,6 @@ internal fun CloudSearchResultsScreen(
 
                             else -> item(key = "cloud_search_loading") {
                                 CloudSearchLoadingItem()
-                            }
-                        }
-                    }
-                    if (crossFlatTracks.isNotEmpty()) {
-                        item(key = "cloud_cross_search_header") {
-                            SmallTitle(text = stringResource(R.string.cross_search_section_title))
-                        }
-                        crossSongResults.forEach { (sourceProvider, itemsForProvider) ->
-                            itemsIndexed(
-                                items = itemsForProvider,
-                                key = { _, track -> "cloud_cross_${track.contentUri}" },
-                                contentType = { _, _ -> "track" },
-                            ) { _, track ->
-                                val flatIndex = crossFlatIndex[track.contentUri] ?: 0
-                                MusicTrackRow(
-                                    track = track,
-                                    isCurrent = currentTrackContentUri != null && track.contentUri == currentTrackContentUri,
-                                    onClick = {
-                                        CloudSearchHistory.record(trimmedQuery)
-                                        onTrackClick(crossFlatTracks, flatIndex)
-                                    },
-                                    onMoreClick = null,
-                                    descriptionOverride = MusicProviderRegistry.displayName(sourceProvider),
-                                )
                             }
                         }
                     }
@@ -888,4 +881,58 @@ internal fun MusicLibraryEmptyMessage(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
+}
+
+
+/** Round-robin interleaves per-provider cross results and deduplicates by content URI. */
+private fun interleaveCrossSources(
+    groups: List<Pair<MusicProviderId, List<MusicTrack>>>,
+): List<Pair<MusicProviderId, MusicTrack>> {
+    val nonEmpty = groups.filter { it.second.isNotEmpty() }
+    if (nonEmpty.isEmpty()) return emptyList()
+    val out = ArrayList<Pair<MusicProviderId, MusicTrack>>()
+    val seen = HashSet<String>()
+    val maxLen = nonEmpty.maxOf { it.second.size }
+    for (i in 0 until maxLen) {
+        for ((provider, list) in nonEmpty) {
+            val track = list.getOrNull(i) ?: continue
+            if (seen.add(track.contentUri)) out += provider to track
+        }
+    }
+    return out
+}
+
+/**
+ * Puts a few top native results first and then interleaves cross-platform tracks every couple of
+ * native rows so sources appear together right at the top instead of buried below native paging.
+ */
+private fun mergeNeteaseAndCrossTracks(
+    netease: List<MusicTrack>,
+    cross: List<Pair<MusicProviderId, MusicTrack>>,
+): List<Pair<MusicProviderId, MusicTrack>> {
+    val neteaseTagged = netease.map { MusicProviderId.NETEASE to it }
+    if (cross.isEmpty()) return neteaseTagged
+    if (neteaseTagged.isEmpty()) return cross
+    val out = ArrayList<Pair<MusicProviderId, MusicTrack>>()
+    val seen = HashSet<String>()
+    var ni = 0
+    var ci = 0
+    val lead = neteaseTagged.size.coerceAtMost(4)
+    while (ni < lead) {
+        val item = neteaseTagged[ni++]
+        if (seen.add(item.second.contentUri)) out += item
+    }
+    while (ni < neteaseTagged.size || ci < cross.size) {
+        repeat(2) {
+            if (ni < neteaseTagged.size) {
+                val item = neteaseTagged[ni++]
+                if (seen.add(item.second.contentUri)) out += item
+            }
+        }
+        if (ci < cross.size) {
+            val item = cross[ci++]
+            if (seen.add(item.second.contentUri)) out += item
+        }
+    }
+    return out
 }

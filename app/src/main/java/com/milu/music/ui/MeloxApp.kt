@@ -289,6 +289,14 @@ fun MeloxApp(
     val settings = uiState.settings
     val context = LocalContext.current
     val webBack = remember { WebBackState() }
+    val kugouAutoClaimAccount by remember { com.milu.music.providers.account.ProviderAccounts.accountFlow(com.milu.music.providers.MusicProviderId.KUGOU) }.collectAsStateWithLifecycle()
+    LaunchedEffect(settings.kugouAutoClaimVipEnabled, kugouAutoClaimAccount.account?.userId) {
+        if (settings.kugouAutoClaimVipEnabled) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.milu.music.providers.account.ProviderLogin.claimKugouDailyVipNow() }
+            }
+        }
+    }
     LaunchedEffect(viewModel, context) {
         viewModel.queueActionMessages.collect { message ->
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -1671,6 +1679,8 @@ fun MeloxApp(
                             onAsmrSubtitleOnlyChange = viewModel::setAsmrSubtitleOnly,
                             crossPlatformSearchEnabled = settings.crossPlatformSearchEnabled,
                             onCrossPlatformSearchChange = viewModel::setCrossPlatformSearchEnabled,
+                            kugouAutoClaimVipEnabled = settings.kugouAutoClaimVipEnabled,
+                            onKugouAutoClaimVipChange = viewModel::setKugouAutoClaimVipEnabled,
                         )
                     }
 

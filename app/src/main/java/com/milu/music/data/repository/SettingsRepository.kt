@@ -196,6 +196,7 @@ class SettingsRepository(context: Context) {
             asmrSpaceEnabled = preferences[Keys.AsmrSpaceEnabled] ?: false,
             activeProviderWireName = preferences[Keys.ActiveProviderWireName]?.takeIf { it.isNotBlank() } ?: "netease",
             crossPlatformSearchEnabled = preferences[Keys.CrossPlatformSearchEnabled] ?: true,
+            kugouAutoClaimVipEnabled = preferences[Keys.KugouAutoClaimVipEnabled] ?: false,
             asmrSubtitleOnly = preferences[Keys.AsmrSubtitleOnly] ?: false,
             autoCheckUpdate = preferences[Keys.AutoCheckUpdate] ?: true,
             showMusicTagEditor = preferences[Keys.ShowMusicTagEditor] ?: true,
@@ -527,6 +528,10 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[Keys.CrossPlatformSearchEnabled] = enabled }
     }
 
+    suspend fun setKugouAutoClaimVipEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.KugouAutoClaimVipEnabled] = enabled }
+    }
+
     /** One-shot read used by playback threads before resolving cross-platform fallbacks. */
     suspend fun getCrossPlatformSearchEnabledOnce(): Boolean =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -736,6 +741,7 @@ class SettingsRepository(context: Context) {
         val AsmrSpaceEnabled = booleanPreferencesKey("asmr_space_enabled")
         val ActiveProviderWireName = stringPreferencesKey("active_provider_wire_name")
         val CrossPlatformSearchEnabled = booleanPreferencesKey("cross_platform_search_enabled")
+        val KugouAutoClaimVipEnabled = booleanPreferencesKey("kugou_auto_claim_vip_enabled")
         val AsmrSubtitleOnly = booleanPreferencesKey("asmr_subtitle_only")
         val AutoCheckUpdate = booleanPreferencesKey("auto_check_update")
         val ShowMusicTagEditor = booleanPreferencesKey("show_music_tag_editor")

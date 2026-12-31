@@ -648,4 +648,6 @@
     <string name="expand">展開</string>
     <string name="collapse">收起</string>
     <string name="cross_search_section_title">其他平台</string>
+    <string name="settings_kugou_auto_claim_title">酷狗概念版自動領會員</string>
+    <string name="settings_kugou_auto_claim_summary">每天自動領取概念版暢聽會員及升級獎勵（需已登入酷狗概念版，預設關閉）</string>
 </resources>

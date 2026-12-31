@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -90,9 +91,18 @@ internal fun PlayerPage(
         val showingSearch = LocalGlassSearchQuery.current != null
         val miniBottom = LocalMiniPlayerBottomPadding.current
         // The page bar owns top/system insets; the outer scaffold owns bottom-bar clearance.
+        // Keep the whole scroll viewport above the floating mini player (not just LazyColumn
+        // trailing contentPadding, which still draws middle rows underneath the bar). This
+        // applies to every platform and to search result lists hosted by PlayerPage.
+        val bottomClearance = maxOf(
+            outerPadding.calculateBottomPadding(),
+            miniBottom,
+            innerPadding.calculateBottomPadding(),
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(bottom = bottomClearance)
                 .then(
                     if (isRootPage && !allowHorizontalEdgeHandoff) {
                         Modifier.nestedScroll(RootPageHorizontalEdgeGuard)
@@ -104,11 +114,7 @@ internal fun PlayerPage(
         ) {
             content(
                 innerPadding.adjustPadding(
-                    bottom = {
-                        val outerBottom = outerPadding.calculateBottomPadding()
-                        val base = maxOf(outerBottom, miniBottom)
-                        if (showingSearch) maxOf(it, base) else base
-                    },
+                    bottom = { inner -> maxOf(inner, 12.dp) },
                 ),
                 scrollBehavior,
             )

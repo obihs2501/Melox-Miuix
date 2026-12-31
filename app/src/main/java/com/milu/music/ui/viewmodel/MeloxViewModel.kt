@@ -1,6 +1,9 @@
 package com.milu.music.ui.viewmodel
 
 import com.milu.music.asmr.isPlayableRemoteTrack
+import com.milu.music.providers.bilibili.BilibiliRef
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import com.milu.music.cloud.cloudSongId
 
 import android.app.Application
@@ -40,7 +43,6 @@ import com.milu.music.model.ThemeMode
 import com.milu.music.model.withoutPosition
 import com.milu.music.playback.PlaybackController
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -55,6 +57,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -399,6 +402,10 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setCrossPlatformSearchEnabled(enabled) }
     }
 
+    fun setKugouAutoClaimVipEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setKugouAutoClaimVipEnabled(enabled) }
+    }
+
     fun setAsmrSubtitleOnly(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAsmrSubtitleOnly(enabled) }
     }
@@ -715,6 +722,12 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
     private fun playableCloudTracks(tracks: List<MusicTrack>): List<MusicTrack> =
         tracks.filter { it.contentUri.isPlayableRemoteTrack() }
 
+    @Volatile private var bilibiliExpandGeneration: Int = 0
+    companion object {
+        private const val MAX_EXPAND_BILIBILI_VIDEOS = 12
+        private const val MAX_EXPANDED_BILIBILI_QUEUE = 600
+    }
+
     fun playTracks(
         tracks: List<MusicTrack>,
         startIndex: Int,
@@ -722,14 +735,103 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val visible = playableCloudTracks(tracks)
         if (visible.isEmpty()) return
-        val retainedUris = visible.mapTo(HashSet(), MusicTrack::contentUri)
-        val sourceIndices = tracks.indices.filter { tracks[it].contentUri in retainedUris }
-        val nextSourceIndex = sourceIndices.firstOrNull { it >= startIndex } ?: sourceIndices.first()
-        playbackController.playQueue(
-            tracks = visible,
-            startIndex = sourceIndices.indexOf(nextSourceIndex),
-            startPositionMs = startPositionMs,
+        val hasBilibili = visible.any {
+            com.milu.music.providers.bilibili.BilibiliRef.fromStableKey(it.contentUri) != null
+        }
+        if (!hasBilibili) {
+            bilibiliExpandGeneration++
+            val retainedUris = visible.mapTo(HashSet(), MusicTrack::contentUri)
+            val sourceIndices = tracks.indices.filter { tracks[it].contentUri in retainedUris }
+            val nextSourceIndex = sourceIndices.firstOrNull { it >= startIndex } ?: sourceIndices.first()
+            playbackController.playQueue(
+                tracks = visible,
+                startIndex = sourceIndices.indexOf(nextSourceIndex),
+                startPositionMs = startPositionMs,
+            )
+            return
+        }
+        val generation = ++bilibiliExpandGeneration
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val (expanded, expandedIndex) = expandBilibiliQueue(tracks, startIndex)
+            if (generation != bilibiliExpandGeneration) return@launch
+            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (generation != bilibiliExpandGeneration) return@withContext
+                val queue = playableCloudTracks(expanded)
+                if (queue.isEmpty()) return@withContext
+                val target = queue.getOrNull(expandedIndex)?.contentUri
+                val idx = target?.let { u -> queue.indexOfFirst { it.contentUri == u }.takeIf { it >= 0 } } ?: 0
+                playbackController.playQueue(
+                    tracks = queue,
+                    startIndex = idx,
+                    startPositionMs = startPositionMs,
+                )
+            }
+        }
+    }
+
+    /**
+     * Expands multi-part Bilibili compilations into individual P tracks so the whole
+     * collection (P1..Pn) enters the playback queue instead of only P1. De-duplicates parts
+     * per video, keeps the clicked part as the start item, and bounds work per click.
+     */
+    private suspend fun expandBilibiliQueue(
+        tracks: List<MusicTrack>,
+        startIndex: Int,
+    ): Pair<List<MusicTrack>, Int> {
+        val partsCache = java.util.concurrent.ConcurrentHashMap<String, List<MusicTrack>>()
+        val biliClient = com.milu.music.providers.playback.ProviderPlayback.provider(
+            com.milu.music.providers.MusicProviderId.BILIBILI,
         )
+        val distinctBvs = tracks.mapNotNull {
+            com.milu.music.providers.bilibili.BilibiliRef.fromStableKey(it.contentUri)
+                ?.let { ref -> ref.videoId.value to ref }
+        }.distinctBy { it.first }.take(MAX_EXPAND_BILIBILI_VIDEOS).map { it.second }
+
+        if (biliClient != null && distinctBvs.isNotEmpty()) {
+            kotlinx.coroutines.coroutineScope {
+                distinctBvs.map { ref ->
+                    async {
+                        val representative = tracks.first { it.contentUri == ref.stableKey }
+                        val parts = runCatching { biliClient.parts(representative) }
+                            .getOrDefault(emptyList())
+                        if (parts.size > 1) {
+                            partsCache[BilibiliRef(ref.videoId, 1).stableKey] = parts
+                        } else {
+                            partsCache.remove(BilibiliRef(ref.videoId, 1).stableKey)
+                        }
+                    }
+                }.forEach { it.await() }
+            }
+        }
+
+        val out = ArrayList<MusicTrack>()
+        val seen = HashSet<String>()
+        var chosenStartContentUri: String? = tracks.getOrNull(startIndex.coerceIn(0, (tracks.size - 1).coerceAtLeast(0)))?.contentUri
+
+        for ((idx, track) in tracks.withIndex()) {
+            val ref = com.milu.music.providers.bilibili.BilibiliRef.fromStableKey(track.contentUri)
+            val p1Key = ref?.let { com.milu.music.providers.bilibili.BilibiliRef(it.videoId, 1).stableKey }
+            val partsForVideo = p1Key?.let { partsCache[it] }
+            if (ref != null && partsForVideo != null && out.size < MAX_EXPANDED_BILIBILI_QUEUE) {
+                for (p in partsForVideo) {
+                    if (out.size >= MAX_EXPANDED_BILIBILI_QUEUE) break
+                    if (seen.add(p.contentUri)) {
+                        if (idx == startIndex && ref.page == 1 && chosenStartContentUri == track.contentUri) {
+                            chosenStartContentUri = partsForVideo.first().contentUri
+                        }
+                        out += p
+                    }
+                }
+            } else {
+                if (seen.add(track.contentUri)) {
+                    out += track
+                }
+            }
+        }
+        val startIdx = chosenStartContentUri
+            ?.let { uri -> out.indexOfFirst { it.contentUri == uri } }
+            ?.takeIf { it >= 0 } ?: 0
+        return out to startIdx
     }
 
     fun shuffleTracks(tracks: List<MusicTrack>) {

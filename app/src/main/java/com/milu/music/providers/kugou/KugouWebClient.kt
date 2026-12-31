@@ -34,7 +34,7 @@ import org.json.JSONObject
  */
 class KugouWebClient : MusicProvider {
     override val id: MusicProviderId = MusicProviderId.KUGOU
-    override val displayName: String = "酷狗音乐"
+    override val displayName: String = "酷狗概念版"
     override val capabilities: MusicProviderCapabilities = MusicProviderCapabilities(
         search = true,
         pastedLinks = true,
@@ -46,6 +46,12 @@ class KugouWebClient : MusicProvider {
     )
 
     override suspend fun search(query: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
+        val page = runCatching { sharedKugouLite.search(query, offset, limit) }.getOrNull()
+        if (page != null && page.items.isNotEmpty()) return page
+        return webSearchFallback(query, offset, limit)
+    }
+
+    private suspend fun webSearchFallback(query: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
         val q = query.trim()
         if (q.isEmpty()) return ProviderPage(emptyList())
         val safeLimit = limit.coerceIn(1, 50)
@@ -74,8 +80,7 @@ class KugouWebClient : MusicProvider {
         for (index in 0 until rows.length()) {
             val row = rows.optJSONObject(index) ?: continue
             val hash = row.optString("FileHash").takeIf { HASH.matches(it) } ?: continue
-            val title = ProviderHttp.htmlDecode(row.optString("SongName")).trim()
-            if (title.isBlank()) continue
+            val title = ProviderHttp.htmlDecode(row.optString("SongName")).ifBlank { continue }
             val durationSeconds = row.optLong("Duration", 0L).coerceAtLeast(0L)
             recordKugouTrackMeta(
                 hash,
@@ -87,8 +92,8 @@ class KugouWebClient : MusicProvider {
             tracks += providerTrack(
                 contentUri = ProviderMediaRef.Kugou(KugouTrackId(hash.lowercase(Locale.ROOT))).uri,
                 title = title,
-                artist = ProviderHttp.htmlDecode(row.optString("SingerName")).trim().ifBlank { null },
-                album = ProviderHttp.htmlDecode(row.optString("AlbumName")).trim().ifBlank { null },
+                artist = ProviderHttp.htmlDecode(row.optString("SingerName")).ifBlank { null },
+                album = ProviderHttp.htmlDecode(row.optString("AlbumName")).ifBlank { null },
                 durationMs = durationSeconds * 1000L,
                 artworkUrl = artwork,
                 artworkHeaders = ARTWORK_HEADERS,
@@ -116,31 +121,7 @@ class KugouWebClient : MusicProvider {
      */
     @Throws(IOException::class)
     fun resolveAudio(hash: String): String {
-        val normalized = hash.lowercase(Locale.ROOT)
-        val meta = kugouAlbumMetaFor(normalized)
-        val expectedMs = meta?.let { kugouDurationFor(normalized) } ?: 0L
-        val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUGOU)
-        if (session != null && session.userId.isNotBlank() && session.token.isNotBlank()) {
-            resolveAccountAudio(
-                hash = normalized,
-                userId = session.userId,
-                token = session.token,
-                albumId = meta?.first.orEmpty(),
-                mixSongId = meta?.second.orEmpty(),
-                expectedDurationMs = expectedMs,
-            )?.let { return it }
-        }
-        val json = ProviderHttp.getJson(
-            "$PLAY_BASE/app/i/getSongInfo.php",
-            mapOf("cmd" to "playInfo", "hash" to normalized),
-            headers = mapOf(
-                "User-Agent" to ProviderHttp.USER_AGENT,
-                "Referer" to "https://www.kugou.com/",
-            ) + kugouAccountCookieHeader(),
-        )
-        val url = json.optString("url")
-        if (url.isEmpty() || json.optInt("status", 0) != 1) throw IOException("KUGOU_UNAVAILABLE")
-        return normalizeKugouStreamUrl(url) ?: throw IOException("KUGOU_UNAVAILABLE")
+        return sharedKugouLite.resolveAudio(hash)
     }
 
     private fun kugouAccountCookieHeader(): Map<String, String> {
@@ -547,6 +528,7 @@ class KugouWebClient : MusicProvider {
         private val durationMsByHash = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
         internal fun recordKugouTrackMeta(hash: String, albumId: String, mixSongId: String, durationMs: Long) {
+     sharedKugouLite.recordMeta(hash, albumId, mixSongId, durationMs)
             rememberKugouAlbumMeta(hash, albumId, mixSongId)
             if (durationMs > 0L) durationMsByHash[hash.lowercase(Locale.ROOT)] = durationMs
         }

@@ -87,7 +87,7 @@ object OfficialKugouMusicHandoff : KugouMusicHandoff {
 /** Metadata/catalog and account APIs are not exposed: supplied references rely on undocumented services. */
 class KugouMusicProvider(private val handoff: KugouMusicHandoff = OfficialKugouMusicHandoff) : MusicProvider {
     override val id: MusicProviderId = MusicProviderId.KUGOU
-    override val displayName: String = "酷狗音乐"
+    override val displayName: String = "酷狗概念版"
     override val capabilities = MusicProviderCapabilities(search = false, pastedLinks = false, account = false, playlists = false)
 
     override suspend fun search(query: String, offset: Int, limit: Int): ProviderPage<com.milu.music.model.MusicTrack> =
