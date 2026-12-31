@@ -77,6 +77,12 @@ class KugouWebClient : MusicProvider {
             val title = ProviderHttp.htmlDecode(row.optString("SongName")).trim()
             if (title.isBlank()) continue
             val durationSeconds = row.optLong("Duration", 0L).coerceAtLeast(0L)
+            recordKugouTrackMeta(
+                hash,
+                kugouIdText(row, "AlbumID"),
+                kugouIdText(row, "MixSongID"),
+                durationSeconds * 1000L,
+            )
             val artwork = normalizeProviderImageUrl(row.optString("Image").replace("{size}", "400"))
             tracks += providerTrack(
                 contentUri = ProviderMediaRef.Kugou(KugouTrackId(hash.lowercase(Locale.ROOT))).uri,
@@ -104,13 +110,25 @@ class KugouWebClient : MusicProvider {
         )
     }
 
-    /** Resolves the playable URL for a track hash or throws [IOException]. */
+    /**
+     * Resolves the playable URL for a track hash or throws [IOException].
+     * Signed-in Kugou Concept membership is used first, then the guest playInfo endpoint.
+     */
     @Throws(IOException::class)
     fun resolveAudio(hash: String): String {
         val normalized = hash.lowercase(Locale.ROOT)
+        val meta = kugouAlbumMetaFor(normalized)
+        val expectedMs = meta?.let { kugouDurationFor(normalized) } ?: 0L
         val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUGOU)
         if (session != null && session.userId.isNotBlank() && session.token.isNotBlank()) {
-            resolveAccountAudio(normalized, session.userId, session.token)?.let { return it }
+            resolveAccountAudio(
+                hash = normalized,
+                userId = session.userId,
+                token = session.token,
+                albumId = meta?.first.orEmpty(),
+                mixSongId = meta?.second.orEmpty(),
+                expectedDurationMs = expectedMs,
+            )?.let { return it }
         }
         val json = ProviderHttp.getJson(
             "$PLAY_BASE/app/i/getSongInfo.php",
@@ -122,7 +140,7 @@ class KugouWebClient : MusicProvider {
         )
         val url = json.optString("url")
         if (url.isEmpty() || json.optInt("status", 0) != 1) throw IOException("KUGOU_UNAVAILABLE")
-        return if (url.startsWith("http://", ignoreCase = true)) "https://${url.drop(7)}" else url
+        return normalizeKugouStreamUrl(url) ?: throw IOException("KUGOU_UNAVAILABLE")
     }
 
     private fun kugouAccountCookieHeader(): Map<String, String> {
@@ -130,46 +148,104 @@ class KugouWebClient : MusicProvider {
         return if (cookie.isNotBlank()) mapOf("Cookie" to cookie) else emptyMap()
     }
 
-    /** Resolves higher-quality streams with a signed-in Kugou session via gateway.kugou.com/v5/url. */
-    private fun resolveAccountAudio(hash: String, userId: String, token: String): String? {
+    /**
+     * Resolves streams with a signed-in Kugou Concept session via GET gateway.kugou.com/v5/url,
+     * following AuraPlayer's KugouDirectApi parameter and signature contract.
+     */
+    private fun resolveAccountAudio(
+        hash: String,
+        userId: String,
+        token: String,
+        albumId: String,
+        mixSongId: String,
+        expectedDurationMs: Long,
+    ): String? {
         val mid = com.milu.music.providers.account.ProviderAccounts.prefsForDevices()
             .getString("kugou.device_mid", null).orEmpty()
         if (mid.length != 32) return null
         for (quality in listOf("flac", "320", "128")) {
             val time = (System.currentTimeMillis() / 1000L).toString()
             val params = sortedMapOf(
-                "appid" to "3116", "clientver" to "11440", "clienttime" to time,
-                "mid" to mid, "dfid" to "-", "uuid" to "-", "userid" to userId, "token" to token,
-                "album_id" to "0", "album_audio_id" to "0", "area_code" to "1", "hash" to hash,
-                "quality" to quality, "behavior" to "play", "cmd" to "26", "pidversion" to "3001",
-                "ssa_flag" to "is_fromtrack", "version" to "11430", "page_id" to "967177915",
-                "key" to ProviderHttp.md5Hex(hash + "185672dd44712f60bb1736df5a377e82" + "3116" + mid + userId),
+                "appid" to KUGOU_APP_ID,
+                "clientver" to "11430",
+                "clienttime" to time,
+                "mid" to mid,
+                "dfid" to "-",
+                "uuid" to "-",
+                "userid" to userId,
+                "token" to token,
+                "album_id" to albumId.filter(Char::isDigit).ifBlank { "0" },
+                "album_audio_id" to mixSongId.filter(Char::isDigit).ifBlank { "0" },
+                "area_code" to "1",
+                "hash" to hash,
+                "quality" to quality,
+                "behavior" to "play",
+                "pid" to "411",
+                "cmd" to "26",
+                "pidversion" to "3001",
+                "IsFreePart" to "0",
+                "ppage_id" to "356753938,823673182,967485191",
+                "cdnBackup" to "1",
+                "module" to "",
+                "ssa_flag" to "is_fromtrack",
+                "version" to "11430",
+                "page_id" to "967177915",
+                "key" to ProviderHttp.md5Hex(hash + KUGOU_TRACK_KEY + KUGOU_APP_ID + mid + userId),
             )
             val salt = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA"
-            val raw = JSONObject()
             val signature = ProviderHttp.md5Hex(
-                salt + params.entries.joinToString("") { "${it.key}=${it.value}" } + raw.toString() + salt,
+                salt + params.entries.joinToString("") { "${it.key}=${it.value}" } + salt,
             )
-            params["signature"] = signature
-            val url = ProviderHttp.buildUrl("https://gateway.kugou.com/v5/url", params)
+            val signedParams = params + ("signature" to signature)
+            val url = ProviderHttp.buildUrl("https://gateway.kugou.com/v5/url", signedParams)
             val json = runCatching {
-                ProviderHttp.postJson(
-                    url, raw,
-                    mapOf(
-                        "User-Agent" to ProviderHttp.USER_AGENT,
-                        "mid" to mid, "clienttime" to time, "dfid" to "-", "kg-rc" to "1", "kg-rec" to "1",
-                        "x-router" to "trackercdn.kugou.com",
-                        "Cookie" to "userid=$userId; token=$token",
+                ProviderHttp.parseJson(
+                    ProviderHttp.getText(
+                        url,
+                        mapOf(
+                            "Accept" to "application/json",
+                            "User-Agent" to KUGOU_PLAYER_UA,
+                            "mid" to mid,
+                            "clienttime" to time,
+                            "dfid" to "-",
+                            "kg-rc" to "1",
+                            "kg-thash" to "5d816a0",
+                            "kg-rec" to "1",
+                            "x-router" to "trackercdn.kugou.com",
+                            "Cookie" to "userid=$userId; token=$token",
+                        ),
                     ),
                 )
             }.getOrNull() ?: continue
             if (json.optInt("status", 0) != 1) continue
-            val data = json.optJSONObject("data") ?: json.optJSONArray("data")?.optJSONObject(0) ?: json
-            if (data.optInt("is_free_part", 0) == 1) continue
-            val array = data.optJSONArray("url")
-            val address = (array?.optString(0)?.takeIf { it.isNotBlank() } ?: data.optString("play_url"))
-                .takeIf { it.startsWith("http") } ?: continue
-            return if (address.startsWith("http://")) "https://${address.drop(7)}" else address
+            val data = json.optJSONObject("data")
+                ?: json.optJSONArray("data")?.optJSONObject(0)
+                ?: json
+            val freePartRaw = data.opt("is_free_part")
+            val isFreePart = when (freePartRaw) {
+                is Boolean -> freePartRaw
+                is Number -> freePartRaw.toInt() == 1
+                is String -> freePartRaw == "1" || freePartRaw.equals("true", ignoreCase = true)
+                else -> false
+            }
+            if (isFreePart) continue
+            if (data.optString("fail_process").contains("buy", ignoreCase = true)) continue
+            val timeLengthSec = data.optLong("timeLength", 0L)
+            if (expectedDurationMs > 0L && timeLengthSec > 0L &&
+                timeLengthSec * 1000L < expectedDurationMs * 3L / 4L
+            ) {
+                continue
+            }
+            val urlArray = data.optJSONArray("url")
+            val backupArray = data.optJSONArray("backupUrl")
+            val candidates = listOf(
+                urlArray?.optString(0).orEmpty(),
+                data.optString("url"),
+                data.optString("play_url"),
+                backupArray?.optString(0).orEmpty(),
+            )
+            val address = candidates.firstNotNullOfOrNull { normalizeKugouStreamUrl(it) }
+            if (address != null) return address
         }
         return null
     }
@@ -461,6 +537,46 @@ class KugouWebClient : MusicProvider {
         const val MOBILE_BASE = "https://m.kugou.com"
         const val CATALOG_BASE = "https://mobileservice.kugou.com/api/v3"
         const val LYRIC_BASE = "https://lyrics.kugou.com"
+        const val KUGOU_APP_ID = "3116"
+        const val KUGOU_CLIENT_VER = "11440"
+        const val KUGOU_TRACK_KEY = "185672dd44712f60bb1736df5a377e82"
+        const val KUGOU_PLAYER_UA =
+            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/114.0.0.0 Mobile Safari/537.36"
+        private val KUGOU_HTTPS_CDN_HOSTS = setOf("sharefs.kugou.com", "fs.android.kugou.com")
+        private val albumMetaByHash = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+        private val durationMsByHash = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        internal fun recordKugouTrackMeta(hash: String, albumId: String, mixSongId: String, durationMs: Long) {
+            rememberKugouAlbumMeta(hash, albumId, mixSongId)
+            if (durationMs > 0L) durationMsByHash[hash.lowercase(Locale.ROOT)] = durationMs
+        }
+
+        private fun rememberKugouAlbumMeta(hash: String, albumId: String, mixSongId: String) {
+            val cleanAlbum = albumId.filter(Char::isDigit)
+            val cleanMix = mixSongId.filter(Char::isDigit)
+            if (cleanAlbum.isEmpty() && cleanMix.isEmpty()) return
+            if (albumMetaByHash.size > 1024) albumMetaByHash.clear()
+            albumMetaByHash[hash.lowercase(Locale.ROOT)] = cleanAlbum to cleanMix
+        }
+
+        fun kugouAlbumMetaFor(hash: String): Pair<String, String>? =
+            albumMetaByHash[hash.lowercase(Locale.ROOT)]
+
+        fun kugouDurationFor(hash: String): Long =
+            durationMsByHash[hash.lowercase(Locale.ROOT)] ?: 0L
+
+        /** Kugou CDN links (`fs.youthandroid2...`) only serve plain HTTP; keep server scheme except sharefs. */
+        internal fun normalizeKugouStreamUrl(raw: String?): String? {
+            val value = raw?.trim().orEmpty()
+            if (!value.startsWith("http", ignoreCase = true)) return null
+            val host = runCatching { java.net.URI(value).host?.lowercase(Locale.ROOT) }.getOrNull()
+            return if (value.startsWith("http://", ignoreCase = true) && host in KUGOU_HTTPS_CDN_HOSTS) {
+                "https://${value.drop(7)}"
+            } else {
+                value
+            }
+        }
+
         val HASH = Regex("[A-Fa-f0-9]{8,64}")
         val ARTWORK_HEADERS = mapOf("User-Agent" to ProviderHttp.USER_AGENT, "Referer" to "https://www.kugou.com/")
         val LYRIC_HEADERS = mapOf("User-Agent" to ProviderHttp.USER_AGENT, "Referer" to "https://www.kugou.com/")
@@ -472,6 +588,12 @@ private val KUGOU_FEED_ARTWORK_HEADERS = mapOf(
     "Referer" to "https://www.kugou.com/",
 )
 private val KUGOU_FEED_HASH = Regex("[A-Fa-f0-9]{32}")
+
+private fun kugouIdText(obj: JSONObject, key: String): String {
+    val value = obj.opt(key)
+    if (value == null || value == JSONObject.NULL) return ""
+    return value.toString().trim().takeIf { it.isNotEmpty() && it != "null" && it != "0" }.orEmpty()
+}
 
 /** Parses `m.kugou.com/?json=true` data rows and mobile catalog `info` rows (AuraPlayer KugouSource.tracks). */
 internal fun parseKugouTracks(items: JSONArray?): List<MusicTrack> {
@@ -496,6 +618,10 @@ internal fun parseKugouTracks(items: JSONArray?): List<MusicTrack> {
         val durationMs = row.optLong("timelen", meta.optLong("timelen", 0L)).takeIf { it > 0L }
             ?: duration.coerceAtLeast(0L) * 1000L
         val album = row.firstString("album_name", "albumname")
+        val albumId = kugouIdText(row, "album_id").ifBlank { kugouIdText(meta, "album_id") }
+        val mixSongId = kugouIdText(row, "mixsongid").ifBlank { kugouIdText(meta, "mixsongid") }
+            .ifBlank { kugouIdText(row, "album_audio_id") }
+        KugouWebClient.recordKugouTrackMeta(hash, albumId, mixSongId, durationMs)
         tracks += providerTrack(
             contentUri = ProviderMediaRef.Kugou(KugouTrackId(hash)).uri,
             title = title,

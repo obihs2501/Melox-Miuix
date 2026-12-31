@@ -637,4 +637,15 @@
     <string name="settings_not_logged_in">未登入</string>
     <string name="settings_accounts_title">平台帳號</string>
     <string name="settings_asmr_space_entry">ASMR.one 空間</string>
+    <string name="settings_cross_platform_title">跨平台補充</string>
+    <string name="settings_cross_platform_summary">本平台帳號優先，其次其他平台同源曲庫，再試 LX 音源，全部失敗自動切下一首</string>
+    <string name="settings_more_appearance_title">更多外觀選項</string>
+    <string name="settings_more_appearance_summary">模糊效果與介面語言</string>
+    <string name="settings_accounts_summary">已登入 %1$d/%2$d 個平台帳號</string>
+    <string name="settings_asmr_options_title">ASMR.one 空間設定</string>
+    <string name="settings_asmr_options_summary">帳號、鏡像與僅字幕模式</string>
+    <string name="settings_not_logged_in_any">全部未登入</string>
+    <string name="expand">展開</string>
+    <string name="collapse">收起</string>
+    <string name="cross_search_section_title">其他平台</string>
 </resources>

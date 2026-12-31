@@ -254,6 +254,8 @@ data class AppSettings(
     val desktopLyricsTopOffsetDp: Int? = null,
     val audioCacheLimitMb: Int = com.milu.music.cloud.DEFAULT_AUDIO_CACHE_LIMIT_MB,
     val asmrSpaceEnabled: Boolean = false,
+    val activeProviderWireName: String = "netease",
+    val crossPlatformSearchEnabled: Boolean = true,
     val asmrSubtitleOnly: Boolean = false,
     val autoCheckUpdate: Boolean = true,
     val showMusicTagEditor: Boolean = true,

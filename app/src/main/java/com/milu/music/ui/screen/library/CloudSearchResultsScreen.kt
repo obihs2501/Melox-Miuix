@@ -381,7 +381,7 @@ internal fun CloudSearchResultsScreen(
                                 )
                             }
 
-                            completedInitial -> item(key = "cloud_search_empty", contentType = "empty") {
+                            completedInitial && crossFlatTracks.isEmpty() && !crossSongLoading -> item(key = "cloud_search_empty", contentType = "empty") {
                                 Box(
                                     modifier = Modifier.fillParentMaxSize(),
                                     contentAlignment = Alignment.Center,
@@ -395,6 +395,30 @@ internal fun CloudSearchResultsScreen(
 
                             else -> item(key = "cloud_search_loading") {
                                 CloudSearchLoadingItem()
+                            }
+                        }
+                    }
+                    if (crossFlatTracks.isNotEmpty()) {
+                        item(key = "cloud_cross_search_header") {
+                            SmallTitle(text = stringResource(R.string.cross_search_section_title))
+                        }
+                        crossSongResults.forEach { (sourceProvider, itemsForProvider) ->
+                            itemsIndexed(
+                                items = itemsForProvider,
+                                key = { _, track -> "cloud_cross_${track.contentUri}" },
+                                contentType = { _, _ -> "track" },
+                            ) { _, track ->
+                                val flatIndex = crossFlatIndex[track.contentUri] ?: 0
+                                MusicTrackRow(
+                                    track = track,
+                                    isCurrent = currentTrackContentUri != null && track.contentUri == currentTrackContentUri,
+                                    onClick = {
+                                        CloudSearchHistory.record(trimmedQuery)
+                                        onTrackClick(crossFlatTracks, flatIndex)
+                                    },
+                                    onMoreClick = null,
+                                    descriptionOverride = MusicProviderRegistry.displayName(sourceProvider),
+                                )
                             }
                         }
                     }

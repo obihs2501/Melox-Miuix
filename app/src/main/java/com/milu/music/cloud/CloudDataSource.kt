@@ -123,16 +123,51 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
     }
 
     private fun resolveStream(id: Long, quality: AudioQuality, autoSwitch: Boolean): CloudAudioResult.Stream {
-        val resolved = try {
-            runBlocking { app.cloud.audio.resolve(id, quality, autoSwitch) }
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw InterruptedIOException()
-        } catch (_: Exception) {
-            throw CloudPlaybackFailure(id, CloudAudioError.NetworkError)
+        // 1) Official NetEase with the user's own account (no LX yet).
+        val official = runCatching { runBlocking { app.cloud.audio.resolve(id, quality, false) } }
+            .getOrElse { throw CloudPlaybackFailure(id, CloudAudioError.NetworkError) }
+        if (official is CloudAudioResult.Stream) return official
+        val officialFailure = (official as? CloudAudioResult.Failure)?.error ?: CloudAudioError.NoMatch
+        if (officialFailure == CloudAudioError.LoginExpired) {
+            throw CloudPlaybackFailure(id, officialFailure)
         }
-        if (resolved is CloudAudioResult.Failure) throw CloudPlaybackFailure(id, resolved.error)
-        return resolved as CloudAudioResult.Stream
+        // 2) Same recording on another platform's native client (account first there), then LX.
+        val crossEnabled = runCatching {
+            runBlocking { app.settingsRepository.getCrossPlatformSearchEnabledOnce() }
+        }.getOrDefault(ProviderPlayback.crossPlatformFallbackEnabled)
+        if (crossEnabled) {
+            val detail = runCatching { runBlocking { app.cloud.music.trackDetails(id) } }.getOrNull()
+            if (detail != null) {
+                val cross = runCatching {
+                    runBlocking {
+                        com.milu.music.providers.playback.ProviderCrossSource.resolveCrossNative(
+                            query = com.milu.music.lx.LxTrackQuery(
+                                trackId = id,
+                                title = detail.title,
+                                artists = detail.artists,
+                                album = detail.album,
+                                durationMs = detail.durationMs,
+                            ),
+                            exclude = com.milu.music.providers.MusicProviderId.NETEASE,
+                            forceRefresh = false,
+                            resolveTrack = { matched ->
+                                ProviderPlayback.resolver.resolve(matched.contentUri, false, quality)
+                            },
+                        )
+                    }
+                }.getOrNull()
+                if (cross != null) {
+                    return CloudAudioResult.Stream(cross.url, quality, cross.headers)
+                }
+            }
+        }
+        if (autoSwitch) {
+            val lx = runCatching {
+                runBlocking { app.lxAudioResolver.resolve(id, quality, false) }
+            }.getOrNull()
+            if (lx is CloudAudioResult.Stream) return lx
+        }
+        throw CloudPlaybackFailure(id, officialFailure)
     }
 
     private val cacheKeyFactory = CacheKeyFactory { spec ->

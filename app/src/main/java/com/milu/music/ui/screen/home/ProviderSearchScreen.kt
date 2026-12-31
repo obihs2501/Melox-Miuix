@@ -29,8 +29,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
+import com.milu.music.MeloxApplication
 import com.milu.music.R
 import com.milu.music.model.MusicTrack
+import com.milu.music.providers.playback.ProviderCrossSource
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import com.milu.music.providers.MusicProviderId
 import com.milu.music.providers.MusicProviderRegistry
 import com.milu.music.providers.playback.ProviderPlayback
@@ -52,6 +56,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private const val PROVIDER_PAGE_SIZE = 30
 private const val SEARCH_DEBOUNCE_MS = 450L
+
 
 /**
  * Library-tab search surface for a non-NetEase platform: a search field plus results backed by
@@ -161,9 +166,14 @@ private fun ProviderSearchResults(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val app = context.applicationContext as MeloxApplication
+    val crossSettings by remember(app) { app.settingsRepository.settings }.collectAsState(initial = null)
+    val crossEnabled = crossSettings?.crossPlatformSearchEnabled ?: true
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val providerName = remember(provider) { MusicProviderRegistry.displayName(provider) }
+    var crossResults by remember { mutableStateOf<List<Pair<MusicProviderId, List<MusicTrack>>>>(emptyList()) }
+    var crossLoading by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var nextOffset by remember { mutableStateOf<Int?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -202,6 +212,32 @@ private fun ProviderSearchResults(
         loading = false
     }
 
+    LaunchedEffect(query, provider, crossEnabled, retryToken) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || !crossEnabled) {
+            crossResults = emptyList()
+            crossLoading = false
+            return@LaunchedEffect
+        }
+        crossLoading = true
+        delay(SEARCH_DEBOUNCE_MS + 350L)
+        val sections = withContext(Dispatchers.IO) {
+            runCatching {
+                ProviderCrossSource.searchOtherProviders(
+                    query = trimmed,
+                    exclude = provider,
+                    includeNetease = provider != MusicProviderId.NETEASE,
+                    neteaseSearch = {
+                        app.cloud.music.search(trimmed, 0, 10).items.let(ProviderCrossSource::neteaseTracksToMusic)
+                    },
+                    perProvider = 10,
+                )
+            }.getOrDefault(emptyList())
+        }
+        crossResults = sections
+        crossLoading = false
+    }
+
     val loadMore: () -> Unit = {
         val offset = nextOffset
         val trimmed = query.trim()
@@ -224,16 +260,24 @@ private fun ProviderSearchResults(
         }
     }
 
+    val crossFlatTracks = remember(crossResults) { crossResults.flatMap { it.second } }
+    val crossIndexOf = remember(crossFlatTracks) {
+        HashMap<String, Int>().apply {
+            crossFlatTracks.forEachIndexed { index, track -> put(track.contentUri, index) }
+        }
+    }
     Box(modifier = modifier) {
         when {
-            loading && results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_loading))
-            failed && results.isEmpty() -> CenteredHint(
+            loading && results.isEmpty() && crossResults.isEmpty() ->
+                CenteredHint(stringResource(R.string.provider_search_loading))
+            failed && results.isEmpty() && crossResults.isEmpty() && !crossLoading -> CenteredHint(
                 text = stringResource(R.string.provider_search_error),
                 actionText = stringResource(R.string.provider_search_retry),
                 onAction = { retryToken += 1 },
             )
-            searched && results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_empty))
-            results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_idle, providerName))
+            searched && results.isEmpty() && crossResults.isEmpty() && !crossLoading ->
+                CenteredHint(stringResource(R.string.provider_search_empty))
+            results.isEmpty() && crossResults.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_idle, providerName))
             else -> LazyColumn(
                 state = listState,
                 contentPadding = listContentPadding,
@@ -244,15 +288,50 @@ private fun ProviderSearchResults(
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 overscrollEffect = null,
             ) {
-                itemsIndexed(results, key = { _, track -> track.contentUri }) { index, track ->
-                    MusicTrackRow(
-                        track = track,
-                        isCurrent = track.contentUri == currentTrackContentUri,
-                        onClick = { onPlayTracks(results, index) },
-                        onMoreClick = null,
-                        descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                    )
+                if (results.isNotEmpty()) {
+                    item(key = "provider_native_header") {
+                        SmallTitle(text = providerName)
+                    }
+                    itemsIndexed(results, key = { _, track -> track.contentUri }) { index, track ->
+                        MusicTrackRow(
+                            track = track,
+                            isCurrent = track.contentUri == currentTrackContentUri,
+                            onClick = { onPlayTracks(results, index) },
+                            onMoreClick = null,
+                            descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                if (crossResults.isNotEmpty()) {
+                    item(key = "provider_cross_header") {
+                        SmallTitle(text = stringResource(R.string.cross_search_section_title))
+                    }
+                    crossResults.forEach { (sourceProvider, tracks) ->
+                        item(key = "provider_cross_sub_${sourceProvider.wireName}") {
+                            Text(
+                                text = MusicProviderRegistry.displayName(sourceProvider),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                            )
+                        }
+                        itemsIndexed(
+                            items = tracks,
+                            key = { _, track -> "cross_${track.contentUri}" },
+                        ) { _, track ->
+                            val flatIndex = crossIndexOf[track.contentUri] ?: 0
+                            MusicTrackRow(
+                                track = track,
+                                isCurrent = track.contentUri == currentTrackContentUri,
+                                onClick = { onPlayTracks(crossFlatTracks, flatIndex) },
+                                onMoreClick = null,
+                                descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
+                                descriptionOverride = MusicProviderRegistry.displayName(sourceProvider),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
                 }
                 item(key = "provider_load_more") {
                     if (nextOffset != null) {

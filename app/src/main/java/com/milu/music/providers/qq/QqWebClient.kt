@@ -151,12 +151,21 @@ class QqWebClient(
         val info = fileInfoCache[mid]?.second ?: runCatching { fetchFileInfo(mid) }.getOrNull()
         val mediaMid = info?.mediaMid?.takeIf { it.isNotBlank() } ?: mid
         val file = info?.file
+        val loggedIn = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.QQ) != null
         val candidates = buildList {
-            if (hasSize(file, "size_128mp3", "size_128")) add("M500$mediaMid.mp3")
-            if (hasSize(file, "size_96aac", "size_48aac")) add("C400$mediaMid.m4a")
-            if (hasSize(file, "size_320mp3", "size_320")) add("M800$mediaMid.mp3")
-            if (hasSize(file, "size_192ogg")) add("O600$mediaMid.ogg")
-            if (hasSize(file, "size_flac")) add("F000$mediaMid.flac")
+            if (loggedIn) {
+                if (hasSize(file, "size_flac")) add("F000$mediaMid.flac")
+                if (hasSize(file, "size_320mp3", "size_320")) add("M800$mediaMid.mp3")
+                if (hasSize(file, "size_192ogg")) add("O600$mediaMid.ogg")
+                if (hasSize(file, "size_128mp3", "size_128")) add("M500$mediaMid.mp3")
+                if (hasSize(file, "size_96aac", "size_48aac")) add("C400$mediaMid.m4a")
+            } else {
+                if (hasSize(file, "size_128mp3", "size_128")) add("M500$mediaMid.mp3")
+                if (hasSize(file, "size_96aac", "size_48aac")) add("C400$mediaMid.m4a")
+                if (hasSize(file, "size_320mp3", "size_320")) add("M800$mediaMid.mp3")
+                if (hasSize(file, "size_192ogg")) add("O600$mediaMid.ogg")
+                if (hasSize(file, "size_flac")) add("F000$mediaMid.flac")
+            }
             if (isEmpty()) add("M500$mediaMid.mp3")
         }.distinct()
         for (filename in candidates) {

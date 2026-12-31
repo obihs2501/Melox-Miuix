@@ -13,6 +13,7 @@ import com.milu.music.data.repository.SettingsRepository
 import com.milu.music.memory.FairMemoryManager
 import com.milu.music.ui.component.library.trimArtworkMemoryCache
 import com.milu.music.ui.component.playback.trimBlurredArtworkMemoryCache
+import kotlinx.coroutines.launch
 
 class MeloxApplication : Application() {
     internal val lxSourceStore by lazy { com.milu.music.lx.LxSourceStore(this) }
@@ -62,6 +63,12 @@ class MeloxApplication : Application() {
             val result = lxAudioResolver.resolveExternal(request)
             (result as? com.milu.cloud.api.CloudAudioResult.Stream)?.let {
                 com.milu.music.providers.playback.ResolvedProviderStream(it.url, it.headers)
+            }
+        }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            settingsRepository.settings.collect { appSettings ->
+                com.milu.music.providers.playback.ProviderPlayback.crossPlatformFallbackEnabled =
+                    appSettings.crossPlatformSearchEnabled
             }
         }
         fairMemoryManager = FairMemoryManager(::trimImageCaches)

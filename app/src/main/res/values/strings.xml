@@ -658,4 +658,15 @@
     <string name="settings_not_logged_in">Not signed in</string>
     <string name="settings_accounts_title">Platform accounts</string>
     <string name="settings_asmr_space_entry">ASMR.one space</string>
+    <string name="settings_cross_platform_title">Cross-platform supplement</string>
+    <string name="settings_cross_platform_summary">Own account first, then the same song on other platforms, then LX sources; skip if all fail</string>
+    <string name="settings_more_appearance_title">More appearance options</string>
+    <string name="settings_more_appearance_summary">Blur and interface language</string>
+    <string name="settings_accounts_summary">%1$d/%2$d accounts signed in</string>
+    <string name="settings_asmr_options_title">ASMR.one space settings</string>
+    <string name="settings_asmr_options_summary">Account, mirrors and subtitle-only mode</string>
+    <string name="settings_not_logged_in_any">Not signed in</string>
+    <string name="expand">Expand</string>
+    <string name="collapse">Collapse</string>
+    <string name="cross_search_section_title">Other platforms</string>
 </resources>

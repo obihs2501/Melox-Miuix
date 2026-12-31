@@ -385,6 +385,20 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setAsmrSpaceEnabled(enabled) }
     }
 
+    /** Selects the active platform and ASMR space together so both survive app restarts. */
+    fun setActiveProviderSpace(wireName: String, asmrSpaceEnabled: Boolean) {
+        if (uiState.value.settings.asmrSpaceEnabled != asmrSpaceEnabled) {
+            playbackController.switchSpace(asmrSpaceEnabled)
+        }
+        viewModelScope.launch {
+            settingsRepository.setActiveProviderSpace(wireName, asmrSpaceEnabled)
+        }
+    }
+
+    fun setCrossPlatformSearchEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setCrossPlatformSearchEnabled(enabled) }
+    }
+
     fun setAsmrSubtitleOnly(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAsmrSubtitleOnly(enabled) }
     }

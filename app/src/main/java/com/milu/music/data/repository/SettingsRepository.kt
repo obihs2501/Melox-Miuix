@@ -194,6 +194,8 @@ class SettingsRepository(context: Context) {
                 preferences[Keys.AudioCacheLimitMb] ?: com.milu.music.cloud.DEFAULT_AUDIO_CACHE_LIMIT_MB,
             ),
             asmrSpaceEnabled = preferences[Keys.AsmrSpaceEnabled] ?: false,
+            activeProviderWireName = preferences[Keys.ActiveProviderWireName]?.takeIf { it.isNotBlank() } ?: "netease",
+            crossPlatformSearchEnabled = preferences[Keys.CrossPlatformSearchEnabled] ?: true,
             asmrSubtitleOnly = preferences[Keys.AsmrSubtitleOnly] ?: false,
             autoCheckUpdate = preferences[Keys.AutoCheckUpdate] ?: true,
             showMusicTagEditor = preferences[Keys.ShowMusicTagEditor] ?: true,
@@ -513,6 +515,25 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[Keys.AsmrSpaceEnabled] = enabled }
     }
 
+    /** Persists the selected music platform and ASMR space atomically for process restarts. */
+    suspend fun setActiveProviderSpace(wireName: String, asmrSpaceEnabled: Boolean) {
+        dataStore.edit {
+            it[Keys.ActiveProviderWireName] = wireName.ifBlank { "netease" }
+            it[Keys.AsmrSpaceEnabled] = asmrSpaceEnabled
+        }
+    }
+
+    suspend fun setCrossPlatformSearchEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.CrossPlatformSearchEnabled] = enabled }
+
+    /** One-shot read used by playback threads before resolving cross-platform fallbacks. */
+    suspend fun getCrossPlatformSearchEnabledOnce(): Boolean =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { settings.first().crossPlatformSearchEnabled }.getOrDefault(true)
+        }
+
+    }
+
     suspend fun setAsmrSubtitleOnly(enabled: Boolean) {
         dataStore.edit { it[Keys.AsmrSubtitleOnly] = enabled }
     }
@@ -714,6 +735,8 @@ class SettingsRepository(context: Context) {
         val DesktopLyricsTopOffsetDp = intPreferencesKey("desktop_lyrics_top_offset_dp")
         val AudioCacheLimitMb = intPreferencesKey("audio_cache_limit_mb")
         val AsmrSpaceEnabled = booleanPreferencesKey("asmr_space_enabled")
+        val ActiveProviderWireName = stringPreferencesKey("active_provider_wire_name")
+        val CrossPlatformSearchEnabled = booleanPreferencesKey("cross_platform_search_enabled")
         val AsmrSubtitleOnly = booleanPreferencesKey("asmr_subtitle_only")
         val AutoCheckUpdate = booleanPreferencesKey("auto_check_update")
         val ShowMusicTagEditor = booleanPreferencesKey("show_music_tag_editor")

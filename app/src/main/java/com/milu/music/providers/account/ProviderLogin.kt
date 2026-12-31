@@ -256,11 +256,12 @@ object ProviderLogin {
         body: String = "",
         web: Boolean = true,
         mid: String = kugouMid(),
+        clienttime: String = (System.currentTimeMillis() / 1000L).toString(),
     ): String {
         val params = sortedMapOf(
             "appid" to (if (web) KG_APP_ID_WEB else "3116"),
             "clientver" to "11440",
-            "clienttime" to (System.currentTimeMillis() / 1000L).toString(),
+            "clienttime" to clienttime,
             "mid" to mid,
             "dfid" to "-",
             "uuid" to "-",
@@ -334,25 +335,34 @@ object ProviderLogin {
     }
 
     private fun kugouNickname(uid: String, token: String): String? {
-        val time = System.currentTimeMillis() / 1000L
-        val proof = JSONObject().put("token", token).put("clienttime", time).toString().toByteArray(Charsets.UTF_8)
+        val time = (System.currentTimeMillis() / 1000L).toString()
+        val timeSec = time.toLong()
+        val proof = JSONObject().put("token", token).put("clienttime", timeSec).toString().toByteArray(Charsets.UTF_8)
         val key = KeyFactory.getInstance("RSA").generatePublic(
             X509EncodedKeySpec(Base64.decode(KG_PROFILE_PUB, Base64.DEFAULT)),
         )
         val cipher = Cipher.getInstance("RSA/ECB/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val encrypted = cipher.doFinal(proof.copyOf(128)).joinToString("") { "%02X".format(it.toInt() and 255) }
-        val body = JSONObject().put("visit_time", time).put("usertype", 1).put("p", encrypted).put("userid", uid).toString()
-        val url = kugouSignedUrl(
-            "https://gateway.kugou.com", "/v3/get_my_info", mapOf("plat" to "1"), body, web = false,
-        )
+        val body = JSONObject().put("visit_time", timeSec).put("usertype", 1).put("p", encrypted)
+            .put("userid", uid.toLongOrNull() ?: 0L).toString()
         val mid = kugouMid()
-        val ct = (System.currentTimeMillis() / 1000L).toString()
+        val url = kugouSignedUrl(
+            "https://gateway.kugou.com",
+            "/v3/get_my_info",
+            mapOf("plat" to "1", "userid" to uid, "token" to token),
+            body,
+            web = false,
+            mid = mid,
+            clienttime = time,
+        )
         val text = ProviderHttp.postText(
             url, body,
             mapOf(
-                "User-Agent" to ProviderHttp.USER_AGENT,
-                "mid" to mid, "clienttime" to ct, "dfid" to "-", "kg-rc" to "1", "kg-rec" to "1",
+                "Accept" to "application/json",
+                "User-Agent" to "AuraPlayer/1.0",
+                "mid" to mid, "clienttime" to time, "dfid" to "-", "kg-rc" to "1", "kg-thash" to "5d816a0",
+                "kg-rec" to "1",
                 "x-router" to "usercenter.kugou.com",
                 "Cookie" to "userid=$uid; token=$token",
             ),
@@ -360,6 +370,63 @@ object ProviderLogin {
         val data = ProviderHttp.parseJson(text).optJSONObject("data") ?: return null
         return data.optString("nickname").ifBlank { data.optString("username") }
     }
+
+    /** Queries concept membership status for a signed-in Kugou Concept session. */
+    internal fun kugouMembershipIsVip(): Boolean {
+        val account = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUGOU) ?: return false
+        val uid = account.userId
+        val token = account.token.ifBlank { return false }
+        val mid = kugouMid()
+        val url = kugouSignedUrl(
+            "https://kugouvip.kugou.com",
+            "/v1/get_union_vip",
+            mapOf("busi_type" to "concept", "userid" to uid, "token" to token),
+            body = "",
+            web = false,
+            mid = mid,
+        )
+        return runCatching {
+            val json = ProviderHttp.parseJson(
+                ProviderHttp.getText(
+                    url,
+                    mapOf(
+                        "Accept" to "application/json",
+                        "User-Agent" to "AuraPlayer/1.0",
+                        "mid" to mid,
+                        "kg-rc" to "1",
+                        "kg-thash" to "5d816a0",
+                        "kg-rec" to "1",
+                        "Cookie" to "userid=$uid; token=$token",
+                    ),
+                ),
+            )
+            val data = json.optJSONObject("data") ?: return@runCatching false
+            if (data.optInt("is_vip", 0) == 1) return@runCatching true
+            val busi = data.optJSONArray("busi_vip")
+            if (busi != null) {
+                for (i in 0 until busi.length()) {
+                    if (busi.optJSONObject(i)?.optInt("is_vip", 0) == 1) return@runCatching true
+                }
+            }
+            false
+        }.getOrDefault(false)
+    }
+
+    /** Re-fetches Kugou nickname for sessions that only stored the placeholder nickname. */
+    suspend fun refreshKugouNicknameIfPlaceholder(): ProviderAccount? = withContext(Dispatchers.IO) {
+        val current = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUGOU) ?: return@withContext null
+        val isPlaceholder = current.nickname.isBlank() || current.nickname.startsWith("酷狗用户 ")
+        if (!isPlaceholder) return@withContext current
+        val fresh = runCatching { kugouNickname(current.userId, current.token) }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (fresh != null && fresh != current.nickname) {
+            val updated = current.copy(nickname = fresh)
+            com.milu.music.providers.account.ProviderAccounts.save(MusicProviderId.KUGOU, updated)
+            updated
+        } else {
+            current
+        }
+    }
+
 
     // ------------------------------------------------------------------
     // Bodian QR (AliveSmusic ExtraMusicApi)

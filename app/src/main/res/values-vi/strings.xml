@@ -653,4 +653,15 @@
     <string name="settings_not_logged_in">Chưa đăng nhập</string>
     <string name="settings_accounts_title">Tài khoản nền tảng</string>
     <string name="settings_asmr_space_entry">Không gian ASMR.one</string>
+    <string name="settings_cross_platform_title">Bổ sung liên nền tảng</string>
+    <string name="settings_cross_platform_summary">Ưu tiên tài khoản nền tảng hiện tại, rồi bài cùng tên ở nền tảng khác, sau đó nguồn LX; hết thì chuyển bài</string>
+    <string name="settings_more_appearance_title">Tùy chọn giao diện khác</string>
+    <string name="settings_more_appearance_summary">Hiệu ứng mờ và ngôn ngữ giao diện</string>
+    <string name="settings_accounts_summary">Đã đăng nhập %1$d/%2$d nền tảng</string>
+    <string name="settings_asmr_options_title">Cài đặt không gian ASMR.one</string>
+    <string name="settings_asmr_options_summary">Tài khoản, máy chủ gương và chế độ chỉ phụ đề</string>
+    <string name="settings_not_logged_in_any">Chưa đăng nhập</string>
+    <string name="expand">Mở rộng</string>
+    <string name="collapse">Thu gọn</string>
+    <string name="cross_search_section_title">Nền tảng khác</string>
 </resources>

@@ -38,6 +38,7 @@ data class ProviderLxRequest(
 class ProviderPlaybackResolver(
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val lxFallback: (suspend (ProviderLxRequest) -> ResolvedProviderStream?)? = null,
+    private val crossPlatformEnabled: () -> Boolean = { ProviderPlayback.crossPlatformFallbackEnabled },
 ) {
     private val bilibili by lazy { BilibiliWebClient() }
     private val qq by lazy { QqWebClient() }
@@ -74,11 +75,46 @@ class ProviderPlaybackResolver(
         val stream = try {
             resolveNative(ref)
         } catch (failure: Exception) {
-            resolveViaLx(uri, ref, quality) ?: throw failure
+            val cross = if (crossPlatformEnabled() && ref !is ProviderMediaRef.Bilibili) {
+                val meta = ProviderTrackRegistry.find(uri)
+                if (meta != null && meta.title.isNotBlank()) {
+                    runBlocking {
+                        ProviderCrossSource.resolveCrossNative(
+                            query = com.milu.music.lx.LxTrackQuery(
+                                trackId = providerMediaStableId(uri),
+                                title = meta.title,
+                                artists = meta.artists,
+                                album = meta.album,
+                                durationMs = meta.durationMs,
+                            ),
+                            exclude = ref.providerId(),
+                            forceRefresh = forceRefresh,
+                            resolveTrack = { matched ->
+                                val matchedRef = parseProviderMediaUri(matched.contentUri)
+                                    ?: throw IOException("Unsupported cross match")
+                                resolveNative(matchedRef)
+                            },
+                        )
+                    }
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+            cross ?: resolveViaLx(uri, ref, quality) ?: throw failure
         }
         if (cache.size > 128) cache.clear()
         cache[ref.cacheKey] = Cached(stream, now + STREAM_TTL_MS)
         return stream
+    }
+
+    private fun ProviderMediaRef.providerId(): MusicProviderId = when (this) {
+        is ProviderMediaRef.Bilibili -> MusicProviderId.BILIBILI
+        is ProviderMediaRef.Qq -> MusicProviderId.QQ
+        is ProviderMediaRef.Kugou -> MusicProviderId.KUGOU
+        is ProviderMediaRef.Kuwo -> MusicProviderId.KUWO
+        is ProviderMediaRef.Bodian -> MusicProviderId.BODIAN
     }
 
     private fun resolveNative(ref: ProviderMediaRef): ResolvedProviderStream = when (ref) {
@@ -246,6 +282,9 @@ class ProviderPlaybackResolver(
 }
 
 object ProviderPlayback {
+    @Volatile
+    var crossPlatformFallbackEnabled: Boolean = true
+
     @Volatile
     private var lxFallback: (suspend (ProviderLxRequest) -> ResolvedProviderStream?)? = null
 
