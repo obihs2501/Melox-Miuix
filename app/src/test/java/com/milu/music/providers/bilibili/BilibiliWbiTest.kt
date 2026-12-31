@@ -33,7 +33,7 @@ class BilibiliWbiTest {
 
     @Test fun encodeDropsReservedCharactersAndSpaces() {
         assertEquals("a%20b", BilibiliWbi.encode("a b"))
-        assertEquals("ab", BilibiliWbi.encode("a!b'c(d)e*f"))
+        assertEquals("abcdef", BilibiliWbi.encode("a!b'c(d)e*f"))
         assertEquals("%E6%99%B4%E5%A4%A9", BilibiliWbi.encode("晴天"))
         assertTrue(BilibiliWbi.encode("~").contains("~"))
     }

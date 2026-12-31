@@ -34,6 +34,14 @@ sealed interface ProviderMediaRef {
         override val provider: MusicProviderId get() = MusicProviderId.KUGOU
         override val uri: String get() = "$KUGOU_TRACK_PREFIX${id.hash.lowercase(Locale.ROOT)}"
         override val cacheKey: String get() = "kugou:${id.hash.lowercase(Locale.ROOT)}"
+
+        // Kugou hashes are hex and case-insensitive; the canonical URI is lowercase.
+        override fun equals(other: Any?): Boolean =
+            other is Kugou && id.hash.equals(other.id.hash, ignoreCase = true) &&
+                id.albumAudioId == other.id.albumAudioId
+
+        override fun hashCode(): Int = 31 * id.hash.lowercase(Locale.ROOT).hashCode() +
+            id.albumAudioId.hashCode()
     }
 
     data class Kuwo(val id: KuwoTrackRef) : ProviderMediaRef {
