@@ -64,6 +64,44 @@ internal object ProviderHttp {
         headers: Map<String, String> = emptyMap(),
     ): JSONObject = parseJson(postText(url, body.toString(), headers))
 
+    /** HTTP result that also exposes `Set-Cookie` headers for login flows. */
+    data class RawResponse(
+        val code: Int,
+        val body: ByteArray,
+        val setCookies: List<String>,
+    ) {
+        fun bodyText(): String = String(body, Charsets.UTF_8)
+    }
+
+    fun getRaw(url: String, headers: Map<String, String> = emptyMap()): RawResponse =
+        raw(url, "GET", headers, null)
+
+    fun postRaw(
+        url: String,
+        body: String,
+        headers: Map<String, String> = emptyMap(),
+    ): RawResponse = raw(url, "POST", headers, body)
+
+    private fun raw(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: String?,
+    ): RawResponse {
+        val connection = open(url, method, headers, body)
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            val setCookies = connection.headerFields.entries
+                .filter { (key, _) -> key.equals("Set-Cookie", ignoreCase = true) }
+                .flatMap { (_, values) -> values.orEmpty() }
+            return RawResponse(code, bytes, setCookies)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun parseJson(text: String): JSONObject {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) throw IOException("EMPTY_RESPONSE")

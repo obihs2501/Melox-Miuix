@@ -13,6 +13,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import com.milu.music.ui.component.adjustPadding
 import com.milu.music.ui.component.LocalGlassSearchQuery
+import com.milu.music.ui.component.LocalMiniPlayerBottomPadding
 import com.milu.music.ui.component.PageScaffold
 import com.milu.music.ui.component.SmallTopAppBar
 import com.milu.music.ui.component.TopAppBar
@@ -87,6 +88,7 @@ internal fun PlayerPage(
         },
     ) { innerPadding ->
         val showingSearch = LocalGlassSearchQuery.current != null
+        val miniBottom = LocalMiniPlayerBottomPadding.current
         // The page bar owns top/system insets; the outer scaffold owns bottom-bar clearance.
         Box(
             modifier = Modifier
@@ -104,7 +106,8 @@ internal fun PlayerPage(
                 innerPadding.adjustPadding(
                     bottom = {
                         val outerBottom = outerPadding.calculateBottomPadding()
-                        if (showingSearch) maxOf(it, outerBottom) else outerBottom
+                        val base = maxOf(outerBottom, miniBottom)
+                        if (showingSearch) maxOf(it, base) else base
                     },
                 ),
                 scrollBehavior,

@@ -630,4 +630,32 @@
     <string name="welcome_continue">Continue</string>
     <string name="lyrics_advance">Early line switching</string>
     <string name="lyrics_advance_summary">Show the next line of word-timed lyrics up to 2 seconds early. Word animation keeps its original timing (multi-singer lyrics are unaffected).</string>
+    <string name="provider_login_success">Signed in as %1$s</string>
+    <string name="provider_login_qr_create_failed">Could not create a QR code. Check your connection and retry.</string>
+    <string name="provider_account_title">%1$s account</string>
+    <string name="provider_login_qr_title">Scan QR to sign in · %1$s</string>
+    <string name="provider_login_cookie_title">Import Cookie</string>
+    <string name="provider_login_web_title">Web sign-in · %1$s</string>
+    <string name="provider_login_qr_entry">Scan QR code</string>
+    <string name="provider_login_qr_entry_summary">Scan with the official mobile app</string>
+    <string name="provider_login_web_entry">Sign in on official web page</string>
+    <string name="provider_login_web_entry_summary">Complete sign-in in the built-in browser</string>
+    <string name="provider_login_cookie_entry">Import Cookie manually</string>
+    <string name="provider_login_cookie_entry_summary">Paste Cookie copied from a signed-in browser</string>
+    <string name="provider_login_cookie_kugou_summary">Paste Cookie or userid:token</string>
+    <string name="provider_login_qr_expired">QR code expired or unavailable. Tap Retry.</string>
+    <string name="provider_qr_status_waiting">Waiting for scan…</string>
+    <string name="provider_qr_status_scanned">Scanned. Please confirm on your phone.</string>
+    <string name="provider_cookie_hint_bili">Requires SESSDATA, e.g. SESSDATA=xxxx; bili_jct=xxxx</string>
+    <string name="provider_cookie_hint_qq">Requires uin and qqmusic_key (or qm_keyst)</string>
+    <string name="provider_cookie_hint_kugou">Requires userid and token, or enter userid:token</string>
+    <string name="provider_cookie_hint_bodian">Requires uid and token</string>
+    <string name="provider_cookie_hint_kuwo">Requires uid and sid</string>
+    <string name="provider_login_invalid_credential">Sign-in failed. Check that the Cookie or token is valid.</string>
+    <string name="provider_login_web_hint">Sign in on the official page. This window closes automatically once signed in. Other platforms\' cookies are not affected.</string>
+    <string name="provider_login_bili_subtitle_tip">Signing in unlocks Bilibili CC/AI subtitles for more accurate video lyrics.</string>
+    <string name="settings_login_action">Sign in</string>
+    <string name="settings_not_logged_in">Not signed in</string>
+    <string name="settings_accounts_title">Platform accounts</string>
+    <string name="settings_asmr_space_entry">ASMR.one space</string>
 </resources>

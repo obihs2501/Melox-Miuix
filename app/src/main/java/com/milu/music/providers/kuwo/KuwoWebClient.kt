@@ -42,6 +42,7 @@ class KuwoWebClient : MusicProvider {
         charts = true,
         playlists = true,
         lyrics = true,
+        account = true,
     )
 
     override suspend fun search(query: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
@@ -121,12 +122,92 @@ class KuwoWebClient : MusicProvider {
                 val id = stableId.removePrefix("chart:")
                 if (KUWO_CHARTS.none { it.first == id }) ProviderPage(emptyList()) else kuwoChartPage(id, start, size)
             }
+            stableId.startsWith("kuwo_user:") -> {
+                val id = stableId.removePrefix("kuwo_user:")
+                kuwoUserPlaylistTracks(id, start, size)
+            }
             stableId.startsWith("pl:") -> {
                 val id = stableId.removePrefix("pl:")
                 if (!RID.matches(id)) ProviderPage(emptyList()) else kuwoEditorialPage(id, start, size)
             }
             else -> ProviderPage(emptyList())
         }
+    }
+
+    private val kuwoPlaylistSigs = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    override suspend fun playlists(offset: Int, limit: Int): ProviderPage<ProviderPlaylist> {
+        val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUWO)
+            ?: return ProviderPage(emptyList())
+        val uid = session.userId
+        val sid = session.cookie.substringAfter("sid=", "").substringBefore(';')
+        if (uid.isBlank() || sid.isBlank()) return ProviderPage(emptyList())
+        val url = kuwoCloudUrl(uid, sid, "pl3_getuserlists")
+        val json = parseLenientKuwoJson(
+            ProviderHttp.getText(url, headers = mapOf("User-Agent" to "kwmusic/9.6.0.0")),
+        ) ?: return ProviderPage(emptyList())
+        val rows = json.optJSONObject("data")?.optJSONArray("plist") ?: json.optJSONArray("plist")
+            ?: return ProviderPage(emptyList())
+        val list = (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val id = row.optString("id").ifBlank { row.optString("pid") }.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            kuwoPlaylistSigs[id] = row.optString("sig").ifBlank { row.optString("sign") }
+            val title = listOf("title", "name", "dissname", "specialname")
+                .firstNotNullOfOrNull { row.optString(it).takeIf { s -> s.isNotBlank() } } ?: "酷我歌单"
+            providerPlaylist(
+                provider = MusicProviderId.KUWO,
+                stableId = "kuwo_user:$id",
+                title = title,
+                artworkUrl = normalizeProviderImageUrl(listOf("pic", "img", "cover").map { row.optString(it) }.firstOrNull { it.isNotBlank() }.orEmpty()).ifBlank { null },
+                trackCount = row.optString("musicnum").toIntOrNull(),
+                subtitle = if (row.optString("type").equals("MYFAVORITE", true)) "我喜欢" else "酷我歌单",
+                artworkHeaders = ARTWORK_HEADERS,
+            )
+        }
+        return ProviderPage(list, null)
+    }
+
+    private fun kuwoUserPlaylistTracks(id: String, start: Int, size: Int): ProviderPage<MusicTrack> {
+        val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUWO)
+            ?: return ProviderPage(emptyList())
+        val uid = session.userId
+        val sid = session.cookie.substringAfter("sid=", "").substringBefore(';')
+        if (uid.isBlank() || sid.isBlank() || !RID.matches(id)) return ProviderPage(emptyList())
+        val sig = kuwoPlaylistSigs[id] ?: run { runCatching { playlists(0, 50) }; kuwoPlaylistSigs[id].orEmpty() }
+        val url = kuwoCloudUrl(uid, sid, "pl3_getlist&pid=$id&sig=$sig&pn=")
+        val json = parseLenientKuwoJson(
+            ProviderHttp.getText(url, headers = mapOf("User-Agent" to "kwmusic/9.6.0.0")),
+        ) ?: return ProviderPage(emptyList())
+        val rows = json.optJSONObject("info")?.optJSONArray("musiclist")
+            ?: json.optJSONObject("data")?.optJSONObject("info")?.optJSONArray("musiclist")
+            ?: json.optJSONObject("data")?.optJSONArray("musiclist")
+            ?: json.optJSONArray("musiclist") ?: JSONArray()
+        val tracks = (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val rid = (row.optString("id").ifBlank { row.optString("musicrid") }).removePrefix("MUSIC_")
+                .takeIf { RID.matches(it) } ?: return@mapNotNull null
+            providerTrack(
+                contentUri = ProviderMediaRef.Kuwo(KuwoTrackRef(rid)).uri,
+                title = row.optString("name").ifBlank { row.optString("title") }.ifBlank { rid },
+                artist = row.optString("artist").ifBlank { null },
+                album = row.optString("album").ifBlank { null },
+                durationMs = row.optLong("duration", 0L) * 1000L,
+                artworkUrl = null,
+                artworkHeaders = ARTWORK_HEADERS,
+            )
+        }
+        return ProviderPage(tracks.distinctBy { it.contentUri }, if (tracks.size >= size) start + size else null)
+    }
+
+    private fun parseLenientKuwoJson(text: String): JSONObject? =
+        runCatching { LenientJson.parseObject(text.trim()) }.getOrNull()
+            ?: runCatching { JSONObject(text.trim().replace('\'', '"')) }.getOrNull()
+
+    private fun kuwoCloudUrl(uid: String, sid: String, op: String): String {
+        val devid = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+        return "https://nplserver.kuwo.cn/pl.svc?op=$op&encode=utf-8&plat=pc&corp=kuwo" +
+            "&uid=${ProviderHttp.encode(uid)}&sid=${ProviderHttp.encode(sid)}&devid=$devid" +
+            "&prod=${ProviderHttp.encode("MUSIC_9.6.0.0_UG1")}&ttime=${System.currentTimeMillis()}&source=%20"
     }
 
     override suspend fun parseSharedLink(input: String): MusicTrack? {
@@ -185,10 +266,14 @@ class KuwoWebClient : MusicProvider {
         buildLrc(lines)
     }
 
-    private fun kuwoText(url: String): String = ProviderHttp.getText(
-        url,
-        headers = mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"),
-    )
+    private fun kuwoText(url: String): String {
+        val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUWO)
+        return ProviderHttp.getText(
+            url,
+            headers = mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64)") +
+                if (session != null && session.cookie.isNotBlank()) mapOf("Cookie" to session.cookie) else emptyMap(),
+        )
+    }
 
     private fun kuwoChartPage(id: String, offset: Int, size: Int): ProviderPage<MusicTrack> {
         val url = "https://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=${offset / size}&rn=$size&type=bang&data=content&id=$id"

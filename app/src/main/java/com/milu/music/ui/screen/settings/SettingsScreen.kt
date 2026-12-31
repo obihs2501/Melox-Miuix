@@ -1,12 +1,6 @@
 package com.milu.music.ui.screen.settings
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +36,8 @@ import com.milu.music.model.BottomBarStyle
 import com.milu.music.model.ThemeMode
 import com.milu.music.providers.MusicProviderId
 import com.milu.music.providers.MusicProviderRegistry
+import com.milu.music.providers.account.ProviderAccounts
+import com.milu.music.ui.screen.home.rememberCloudHomeAccountNickname
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.OverlayDialog
@@ -102,6 +98,7 @@ fun SettingsScreen(
     contentPadding: PaddingValues = PaddingValues(),
     asmrSpaceEnabled: Boolean = settings.asmrSpaceEnabled,
     onAsmrSpaceEnabledChange: (Boolean) -> Unit = {},
+    onAsmrSelected: () -> Unit = {},
     asmrSubtitleOnly: Boolean = settings.asmrSubtitleOnly,
     onAsmrSubtitleOnlyChange: (Boolean) -> Unit = {},
 ) {
@@ -111,6 +108,20 @@ fun SettingsScreen(
     val asmrMirror by app.asmrStore.mirrorUrl.collectAsStateWithLifecycle()
     val alistMirror by app.asmrStore.alistMirrorUrl.collectAsStateWithLifecycle()
     val asmrAccount by app.asmrStore.account.collectAsStateWithLifecycle()
+    val neteaseNickname = rememberCloudHomeAccountNickname()
+    val biliAccount by remember { ProviderAccounts.accountFlow(MusicProviderId.BILIBILI) }.collectAsStateWithLifecycle()
+    val qqAccount by remember { ProviderAccounts.accountFlow(MusicProviderId.QQ) }.collectAsStateWithLifecycle()
+    val kugouAccount by remember { ProviderAccounts.accountFlow(MusicProviderId.KUGOU) }.collectAsStateWithLifecycle()
+    val bodianAccount by remember { ProviderAccounts.accountFlow(MusicProviderId.BODIAN) }.collectAsStateWithLifecycle()
+    val kuwoAccount by remember { ProviderAccounts.accountFlow(MusicProviderId.KUWO) }.collectAsStateWithLifecycle()
+    val providerAccountNames = mapOf(
+        MusicProviderId.BILIBILI to biliAccount.account?.nickname,
+        MusicProviderId.QQ to qqAccount.account?.nickname,
+        MusicProviderId.KUGOU to kugouAccount.account?.nickname,
+        MusicProviderId.BODIAN to bodianAccount.account?.nickname,
+        MusicProviderId.KUWO to kuwoAccount.account?.nickname,
+    )
+    var loginProvider by remember { mutableStateOf<MusicProviderId?>(null) }
 
     var showMirrorDialog by remember { mutableStateOf(false) }
     var editingAlistMirror by remember { mutableStateOf(false) }
@@ -263,17 +274,17 @@ fun SettingsScreen(
                     startAction = { SettingsRowIcon(cacheIcon) },
                     onClick = onOpenPlaybackBehavior,
                 )
-                AnimatedVisibility(
-                    visible = !asmrSpaceEnabled,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-                ) {
-                    ArrowPreference(
-                        title = stringResource(R.string.listening_statistics_title),
-                        startAction = { SettingsRowIcon(statsIcon) },
-                        onClick = onOpenListeningStatistics,
-                    )
-                }
+                ArrowPreference(
+                    title = stringResource(R.string.listening_statistics_title),
+                    startAction = { SettingsRowIcon(statsIcon) },
+                    onClick = onOpenListeningStatistics,
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.lx_sources_title),
+                    summary = stringResource(R.string.lx_sources_entry_summary),
+                    startAction = { SettingsRowIcon(sourceIcon) },
+                    onClick = onOpenLxSources,
+                )
             }
         }
 
@@ -282,128 +293,124 @@ fun SettingsScreen(
         }
         item(key = "platforms") {
             SettingsCard {
+                val platformSummary = when {
+                    asmrSpaceEnabled -> stringResource(R.string.settings_asmr_space_entry)
+                    activeProvider == MusicProviderId.NETEASE -> stringResource(R.string.settings_platform_netease_summary)
+                    else -> stringResource(R.string.settings_platform_provider_summary)
+                }
                 OverlayDropdownPreference(
                     title = stringResource(R.string.settings_platform_title),
-                    summary = stringResource(
-                        if (activeProvider == MusicProviderId.NETEASE) {
-                            R.string.settings_platform_netease_summary
-                        } else {
-                            R.string.settings_platform_provider_summary
-                        },
-                    ),
-                    startAction = { SettingsRowIcon(accountIcon) },
+                    summary = platformSummary,
+                    startAction = { SettingsRowIcon(accountIcon, active = asmrSpaceEnabled) },
                     entry = DropdownEntry(
                         items = MusicProviderRegistry.order.map { provider ->
                             DropdownItem(
                                 text = MusicProviderRegistry.displayName(provider),
-                                selected = activeProvider == provider,
-                                onClick = { if (provider != activeProvider) onProviderSelected(provider) },
+                                selected = !asmrSpaceEnabled && activeProvider == provider,
+                                onClick = { onProviderSelected(provider) },
                             )
-                        },
+                        } + DropdownItem(
+                            text = stringResource(R.string.settings_asmr_space_entry),
+                            selected = asmrSpaceEnabled,
+                            onClick = onAsmrSelected,
+                        ),
                     ),
                 )
             }
         }
 
-        item(key = "source_space_title") {
-            SmallTitle(text = stringResource(R.string.settings_section_source_and_space))
+        item(key = "accounts_title") {
+            SmallTitle(text = stringResource(R.string.settings_accounts_title))
         }
-        item(key = "source_space") {
+        item(key = "accounts") {
             SettingsCard {
-                SwitchPreference(
-                    title = stringResource(R.string.asmr_space_title),
-                    summary = stringResource(
-                        if (asmrSpaceEnabled) R.string.asmr_space_active_summary else R.string.asmr_space_summary,
-                    ),
-                    startAction = { SettingsRowIcon(spaceIcon, active = asmrSpaceEnabled) },
-                    checked = asmrSpaceEnabled,
-                    onCheckedChange = onAsmrSpaceEnabledChange,
+                val notLoggedIn = stringResource(R.string.settings_not_logged_in)
+                ArrowPreference(
+                    title = MusicProviderRegistry.displayName(MusicProviderId.NETEASE),
+                    summary = neteaseNickname ?: notLoggedIn,
+                    startAction = { SettingsRowIcon(accountIcon) },
+                    onClick = onOpenCloud,
                 )
-                AnimatedVisibility(
-                    visible = !asmrSpaceEnabled,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-                ) {
-                    Column {
-                        ArrowPreference(
-                            title = stringResource(R.string.cloud_title),
-                            startAction = { SettingsRowIcon(accountIcon) },
-                            onClick = onOpenCloud,
-                        )
-                        ArrowPreference(
-                            title = stringResource(R.string.lx_sources_title),
-                            summary = stringResource(R.string.lx_sources_entry_summary),
-                            startAction = { SettingsRowIcon(sourceIcon) },
-                            onClick = onOpenLxSources,
-                        )
-                    }
+                listOf(
+                    MusicProviderId.BILIBILI,
+                    MusicProviderId.QQ,
+                    MusicProviderId.KUGOU,
+                    MusicProviderId.BODIAN,
+                    MusicProviderId.KUWO,
+                ).forEach { provider ->
+                    ArrowPreference(
+                        title = MusicProviderRegistry.displayName(provider),
+                        summary = providerAccountNames[provider] ?: notLoggedIn,
+                        startAction = { SettingsRowIcon(accountIcon) },
+                        onClick = { loginProvider = provider },
+                    )
                 }
-                AnimatedVisibility(
-                    visible = asmrSpaceEnabled,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-                ) {
-                    Column {
-                        OverlayDropdownPreference(
-                            items = mirrorOptions,
-                            selectedIndex = selectedMirrorIndex,
-                            title = stringResource(R.string.asmr_mirror_title),
-                            startAction = { SettingsRowIcon(spaceIcon) },
-                            onSelectedIndexChange = { index ->
-                                val picked = mirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
-                                if (picked == customMirrorLabel) {
-                                    editingAlistMirror = false
-                                    mirrorError = null
-                                    customMirrorState.setTextAndPlaceCursorAtEnd(asmrMirror)
-                                    showMirrorDialog = true
-                                } else {
-                                    app.asmrStore.setMirrorUrl(picked)
-                                }
-                            },
-                        )
-                        OverlayDropdownPreference(
-                            items = alistMirrorOptions,
-                            selectedIndex = selectedAlistMirrorIndex,
-                            title = stringResource(R.string.asmr_alist_mirror_title),
-                            startAction = { SettingsRowIcon(folderIcon) },
-                            onSelectedIndexChange = { index ->
-                                val picked = alistMirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
-                                if (picked == customMirrorLabel) {
-                                    editingAlistMirror = true
-                                    mirrorError = null
-                                    customMirrorState.setTextAndPlaceCursorAtEnd(alistMirror)
-                                    showMirrorDialog = true
-                                } else {
-                                    app.asmrStore.setAlistMirrorUrl(picked)
-                                }
-                            },
-                        )
-                        SwitchPreference(
-                            title = stringResource(R.string.asmr_subtitle_only_title),
-                            summary = stringResource(R.string.asmr_subtitle_only_summary),
-                            startAction = { SettingsRowIcon(langIcon) },
-                            checked = asmrSubtitleOnly,
-                            onCheckedChange = onAsmrSubtitleOnlyChange,
-                        )
-                        ArrowPreference(
-                            title = stringResource(R.string.asmr_account_title),
-                            summary = asmrAccount?.let {
-                                stringResource(R.string.asmr_account_signed_in, it.username)
-                            } ?: stringResource(R.string.asmr_account_guest),
-                            startAction = { SettingsRowIcon(accountIcon) },
-                            onClick = {
-                                if (asmrAccount != null) {
-                                    showLogoutDialog = true
-                                } else {
-                                    loginError = null
-                                    userState.setTextAndPlaceCursorAtEnd("")
-                                    passState.setTextAndPlaceCursorAtEnd("")
-                                    showLoginDialog = true
-                                }
-                            },
-                        )
-                    }
-                }
+            }
+        }
+
+        item(key = "asmr_title") {
+            SmallTitle(text = stringResource(R.string.settings_asmr_space_entry))
+        }
+        item(key = "asmr") {
+            SettingsCard {
+                ArrowPreference(
+                    title = stringResource(R.string.asmr_account_title),
+                    summary = asmrAccount?.let {
+                        stringResource(R.string.asmr_account_signed_in, it.username)
+                    } ?: stringResource(R.string.asmr_account_guest),
+                    startAction = { SettingsRowIcon(accountIcon) },
+                    onClick = {
+                        if (asmrAccount != null) {
+                            showLogoutDialog = true
+                        } else {
+                            loginError = null
+                            userState.setTextAndPlaceCursorAtEnd("")
+                            passState.setTextAndPlaceCursorAtEnd("")
+                            showLoginDialog = true
+                        }
+                    },
+                )
+                OverlayDropdownPreference(
+                    items = mirrorOptions,
+                    selectedIndex = selectedMirrorIndex,
+                    title = stringResource(R.string.asmr_mirror_title),
+                    startAction = { SettingsRowIcon(spaceIcon) },
+                    onSelectedIndexChange = { index ->
+                        val picked = mirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
+                        if (picked == customMirrorLabel) {
+                            editingAlistMirror = false
+                            mirrorError = null
+                            customMirrorState.setTextAndPlaceCursorAtEnd(asmrMirror)
+                            showMirrorDialog = true
+                        } else {
+                            app.asmrStore.setMirrorUrl(picked)
+                        }
+                    },
+                )
+                OverlayDropdownPreference(
+                    items = alistMirrorOptions,
+                    selectedIndex = selectedAlistMirrorIndex,
+                    title = stringResource(R.string.asmr_alist_mirror_title),
+                    startAction = { SettingsRowIcon(folderIcon) },
+                    onSelectedIndexChange = { index ->
+                        val picked = alistMirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
+                        if (picked == customMirrorLabel) {
+                            editingAlistMirror = true
+                            mirrorError = null
+                            customMirrorState.setTextAndPlaceCursorAtEnd(alistMirror)
+                            showMirrorDialog = true
+                        } else {
+                            app.asmrStore.setAlistMirrorUrl(picked)
+                        }
+                    },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.asmr_subtitle_only_title),
+                    summary = stringResource(R.string.asmr_subtitle_only_summary),
+                    startAction = { SettingsRowIcon(langIcon) },
+                    checked = asmrSubtitleOnly,
+                    onCheckedChange = onAsmrSubtitleOnlyChange,
+                )
             }
         }
 
@@ -552,6 +559,11 @@ fun SettingsScreen(
             },
         )
     }
+
+    ProviderAccountDialogHost(
+        provider = loginProvider,
+        onDismiss = { loginProvider = null },
+    )
 }
 
 @Composable

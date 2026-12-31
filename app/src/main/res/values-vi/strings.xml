@@ -625,4 +625,32 @@
     <string name="welcome_continue">Tiếp tục</string>
     <string name="lyrics_advance">Chuyển dòng sớm</string>
     <string name="lyrics_advance_summary">Hiển thị dòng lời tiếp theo sớm tối đa 2 giây với lời có mốc thời gian theo từng từ. Hiệu ứng từng từ vẫn theo thời điểm gốc (không áp dụng cho lời có nhiều giọng hát chính).</string>
+    <string name="provider_login_success">Đã đăng nhập %1$s</string>
+    <string name="provider_login_qr_create_failed">Không tạo được mã QR. Hãy kiểm tra kết nối và thử lại</string>
+    <string name="provider_account_title">Tài khoản %1$s</string>
+    <string name="provider_login_qr_title">Quét QR đăng nhập · %1$s</string>
+    <string name="provider_login_cookie_title">Nhập Cookie</string>
+    <string name="provider_login_web_title">Đăng nhập web · %1$s</string>
+    <string name="provider_login_qr_entry">Quét mã QR</string>
+    <string name="provider_login_qr_entry_summary">Dùng ứng dụng chính thức trên điện thoại để quét</string>
+    <string name="provider_login_web_entry">Đăng nhập trang web chính thức</string>
+    <string name="provider_login_web_entry_summary">Hoàn tất đăng nhập trong trình duyệt tích hợp</string>
+    <string name="provider_login_cookie_entry">Nhập Cookie thủ công</string>
+    <string name="provider_login_cookie_entry_summary">Dán Cookie từ trình duyệt đã đăng nhập</string>
+    <string name="provider_login_cookie_kugou_summary">Dán Cookie hoặc userid:token</string>
+    <string name="provider_login_qr_expired">Mã QR đã hết hạn hoặc không khả dụng. Nhấn Thử lại</string>
+    <string name="provider_qr_status_waiting">Đang chờ quét…</string>
+    <string name="provider_qr_status_scanned">Đã quét. Vui lòng xác nhận trên điện thoại</string>
+    <string name="provider_cookie_hint_bili">Cần SESSDATA, ví dụ SESSDATA=xxxx; bili_jct=xxxx</string>
+    <string name="provider_cookie_hint_qq">Cần uin và qqmusic_key (hoặc qm_keyst)</string>
+    <string name="provider_cookie_hint_kugou">Cần userid và token, hoặc nhập userid:token</string>
+    <string name="provider_cookie_hint_bodian">Cần uid và token</string>
+    <string name="provider_cookie_hint_kuwo">Cần uid và sid</string>
+    <string name="provider_login_invalid_credential">Đăng nhập thất bại. Hãy kiểm tra Cookie hoặc thông tin xác thực</string>
+    <string name="provider_login_web_hint">Đăng nhập trên trang chính thức. Cửa sổ tự đóng sau khi đăng nhập. Không ảnh hưởng đến đăng nhập của nền tảng khác.</string>
+    <string name="provider_login_bili_subtitle_tip">Đăng nhập Bilibili để lấy phụ đề CC/AI và đồng bộ phụ đề chính xác hơn.</string>
+    <string name="settings_login_action">Đăng nhập</string>
+    <string name="settings_not_logged_in">Chưa đăng nhập</string>
+    <string name="settings_accounts_title">Tài khoản nền tảng</string>
+    <string name="settings_asmr_space_entry">Không gian ASMR.one</string>
 </resources>

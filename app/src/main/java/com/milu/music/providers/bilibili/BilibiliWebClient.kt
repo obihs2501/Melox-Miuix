@@ -39,6 +39,7 @@ class BilibiliWebClient(
         home = true,
         charts = true,
         lyrics = true,
+        account = true,
     )
 
     @Volatile private var mixinKeyCache: String = ""
@@ -188,16 +189,79 @@ class BilibiliWebClient(
     override suspend fun home(): List<ProviderHomeSection> {
         val page = popularTracks(1)
         if (page.tracks.isEmpty()) return emptyList()
-        return listOf(
-            ProviderHomeSection.Tracks(
-                stableId = "popular",
+        val sections = ArrayList<ProviderHomeSection>()
+        if (com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.BILIBILI) != null) {
+            val favs = runCatching { playlists(0, 20).items }.getOrDefault(emptyList())
+            if (favs.isNotEmpty()) {
+                sections += ProviderHomeSection.Playlists("user_playlists", "我的收藏夹", "B站账号收藏夹", favs)
+            }
+        }
+        sections += ProviderHomeSection.Tracks(
+            stableId = "popular",
                 title = "热门推荐",
                 subtitle = "按分区筛选热门视频",
                 tracks = page.tracks,
                 layout = ProviderTrackLayout.VIDEO_GRID,
                 nextOffset = if (page.hasMore) POPULAR_PAGE_SIZE else null,
-            ),
         )
+        return sections
+    }
+
+    override suspend fun resolvePlaylist(stableId: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
+        if (!stableId.startsWith("fav:")) return ProviderPage(emptyList())
+        val mediaId = stableId.removePrefix("fav:").toLongOrNull() ?: return ProviderPage(emptyList())
+        val size = limit.coerceIn(1, 40)
+        val pageNum = offset.coerceAtLeast(0) / size + 1
+        return try {
+            val data = requireOk(
+                getJson(
+                    "$API_BASE/x/v3/fav/resource/list",
+                    mapOf("media_id" to mediaId.toString(), "pn" to pageNum.toString(), "ps" to size.toString()),
+                ),
+                "bili_fav_list",
+            )
+            val rows = data.optJSONArray("medias") ?: return ProviderPage(emptyList())
+            val tracks = (0 until rows.length()).mapNotNull { i ->
+                val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                val bvid = row.optString("bvid").takeIf { it.startsWith("BV") } ?: return@mapNotNull null
+                val videoId = BilibiliVideoId.parse(bvid) ?: return@mapNotNull null
+                providerTrack(
+                    contentUri = BilibiliRef(videoId, 1).stableKey,
+                    title = cleanBilibiliText(row.optString("title")).ifBlank { bvid },
+                    artist = row.optJSONObject("upper")?.optString("name")?.ifBlank { null },
+                    album = null,
+                    durationMs = (row.optLong("duration", 0L) * 1000L).coerceAtLeast(0L),
+                    artworkUrl = normalizeProviderImageUrl(row.optString("cover")).ifBlank { null },
+                    artworkHeaders = ARTWORK_HEADERS,
+                )
+            }
+            ProviderPage(tracks, if (data.optBoolean("has_more", false) && tracks.isNotEmpty()) offset + size else null)
+        } catch (e: IOException) {
+            throw e
+        }
+    }
+
+    override suspend fun playlists(offset: Int, limit: Int): ProviderPage<ProviderPlaylist> {
+        val account = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.BILIBILI)
+            ?: return ProviderPage(emptyList())
+        val mid = account.userId.toLongOrNull() ?: return ProviderPage(emptyList())
+        val json = getJson("$API_BASE/x/v3/fav/folder/created/list-all", mapOf("up_mid" to mid.toString()))
+        if (json.optInt("code", -1) != 0) return ProviderPage(emptyList())
+        val rows = json.optJSONObject("data")?.optJSONArray("list") ?: return ProviderPage(emptyList())
+        val playlists = (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val id = row.optLong("id", 0L).takeIf { it > 0L } ?: return@mapNotNull null
+            providerPlaylist(
+                provider = MusicProviderId.BILIBILI,
+                stableId = "fav:$id",
+                title = row.optString("title").ifBlank { "收藏夹" },
+                artworkUrl = normalizeProviderImageUrl(row.optString("cover")).ifBlank { null },
+                trackCount = row.optInt("media_count", 0).takeIf { it > 0 },
+                subtitle = "我的收藏夹",
+                artworkHeaders = ARTWORK_HEADERS,
+            )
+        }
+        return ProviderPage(playlists, null)
     }
 
     override suspend fun homePage(offset: Int, limit: Int): ProviderPage<MusicTrack> {
@@ -328,7 +392,7 @@ class BilibiliWebClient(
             ),
         )
         for (subtitle in sorted.take(4)) {
-            val json = runCatching { ProviderHttp.getJson(subtitle.url, headers = apiHeaders("")) }.getOrNull()
+            val json = runCatching { ProviderHttp.getJson(subtitle.url, headers = apiHeaders(effectiveCookie())) }.getOrNull()
                 ?: continue
             val lrc = parseBilibiliSubtitleLrc(json)
             if (lrc != null) return lrc
@@ -464,7 +528,7 @@ class BilibiliWebClient(
     // ---------------------------------------------------------------------
 
     private fun getJson(url: String, params: Map<String, String>): JSONObject =
-        ProviderHttp.getJson(url, params, apiHeaders(ensureBuvidCookie()))
+        ProviderHttp.getJson(url, params, apiHeaders(effectiveCookie()))
 
     private fun requireOk(json: JSONObject, what: String): JSONObject {
         val code = json.optInt("code", -1)
@@ -473,6 +537,23 @@ class BilibiliWebClient(
             throw IOException("$what: $message ($code)")
         }
         return json.optJSONObject("data") ?: JSONObject()
+    }
+
+    private fun effectiveCookie(): String {
+        val userCookie = com.milu.music.providers.account.ProviderAccounts.cookie(MusicProviderId.BILIBILI)
+        return if (userCookie.isNotBlank()) mergeBiliCookie(ensureBuvidCookie(), userCookie) else ensureBuvidCookie()
+    }
+
+    internal fun mergeBiliCookie(anon: String, user: String): String {
+        val pairs = LinkedHashMap<String, String>()
+        (anon + ";" + user).split(';').forEach { part ->
+            val idx = part.indexOf('=')
+            if (idx <= 0) return@forEach
+            val k = part.substring(0, idx).trim()
+            val v = part.substring(idx + 1).trim()
+            if (k.isNotEmpty() && v.isNotEmpty()) pairs[k] = v
+        }
+        return pairs.entries.joinToString("; ") { (k, v) -> "$k=$v" }
     }
 
     private fun apiHeaders(cookie: String): Map<String, String> = buildMap {

@@ -110,6 +110,44 @@ class ProviderLyricsTest {
         assertEquals(9L, pickProviderLyricMatch(listOf(candidate), query, 213_500L)?.id)
     }
 
+    @Test
+    fun rejectsModerateDurationDriftOnExactTitle() {
+        val query = buildProviderLyricQuery("晴天", emptyList())!!
+        // 25s offset (intro/outro) used to pass with score 90; must now be rejected.
+        val shifted = track(1L, "晴天", listOf("周杰伦"), 294_000L)
+        assertNull(pickProviderLyricMatch(listOf(shifted), query, 269_000L))
+        val close = track(2L, "晴天", listOf("周杰伦"), 272_000L)
+        assertEquals(2L, pickProviderLyricMatch(listOf(shifted, close), query, 269_000L)?.id)
+    }
+
+    @Test
+    fun rejectsVariantMismatchWhenQueryIsStudioVersion() {
+        val query = buildProviderLyricQuery("晴天 - 周杰伦", emptyList())!!
+        val live = track(1L, "晴天 (Live)", listOf("周杰伦"), 269_000L)
+        val inst = track(2L, "晴天 伴奏", listOf("周杰伦"), 269_000L)
+        val studio = track(3L, "晴天", listOf("周杰伦"), 269_500L)
+        assertEquals(3L, pickProviderLyricMatch(listOf(live, inst, studio), query, 269_000L)?.id)
+        assertNull(pickProviderLyricMatch(listOf(live, inst), query, 269_000L))
+    }
+
+    @Test
+    fun uploaderArtistMismatchDoesNotBlockExactDurationMatch() {
+        val query = buildProviderLyricQuery("夜曲 完整版", listOf("音乐搬运"))!!
+        assertEquals(false, query.explicitArtist)
+        val candidate = track(5L, "夜曲", listOf("周杰伦"), 269_000L)
+        assertEquals(5L, pickProviderLyricMatch(listOf(candidate), query, 269_500L)?.id)
+        // Uploader name must not be used in search query text.
+        assertEquals(listOf("夜曲"), query.searchTexts)
+    }
+
+    @Test
+    fun explicitArtistMismatchRequiresExactDuration() {
+        val query = buildProviderLyricQuery("夜曲 - 周杰伦", emptyList())!!
+        assertEquals(true, query.explicitArtist)
+        val otherSinger = track(1L, "夜曲", listOf("翻唱者"), 295_000L)
+        assertNull(pickProviderLyricMatch(listOf(otherSinger), query, 269_000L))
+    }
+
     private fun track(id: Long, title: String, artists: List<String>, durationMs: Long): CloudTrack =
         CloudTrack(
             id = id,

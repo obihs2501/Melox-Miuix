@@ -11,9 +11,13 @@ internal data class ProviderLyricQuery(
     val title: String,
     val artist: String?,
     val searchTexts: List<String>,
+    /** True when [artist] came from an explicit `Title - Artist` split rather than the uploader name. */
+    val explicitArtist: Boolean = false,
+    val variants: Set<String> = emptySet(),
 )
 
 internal const val MIN_PROVIDER_LYRIC_MATCH_SCORE = 85
+internal const val MAX_PROVIDER_DURATION_DIFF_MS = 12_000L
 
 private val LEADING_TAGS = Regex("^\\s*(?:【[^】]*】|\\[[^\\]]*]|（[^）]*）|\\([^)]*\\))\\s*")
 private val TITLE_BOOK_MARKS = Regex("[《》「」『』]")
@@ -62,10 +66,17 @@ internal fun buildProviderLyricQuery(rawTitle: String, artists: List<String>): P
     if (title.isEmpty()) return null
     val artist = artistHint ?: artists.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
     val searchTexts = buildList {
-        if (artist != null) add("$title $artist")
+        // Only prepend an explicit artist name; uploader names (UP主) pollute catalogue search.
+        if (artistHint != null && artist != null) add("$title $artist")
         add(title)
     }.distinct()
-    return ProviderLyricQuery(title = title, artist = artist, searchTexts = searchTexts)
+    return ProviderLyricQuery(
+        title = title,
+        artist = artist,
+        searchTexts = searchTexts,
+        explicitArtist = artistHint != null,
+        variants = detectVariants(original + " " + title),
+    )
 }
 
 private fun cleanTitleSegment(raw: String): String {
@@ -102,6 +113,18 @@ private fun cleanTitleSegment(raw: String): String {
     return text.trim()
 }
 
+/** Version markers that change timing (Live/伴奏/翻唱/变速/DJ). */
+internal fun detectVariants(raw: String): Set<String> {
+    val lower = raw.lowercase(Locale.ROOT)
+    val out = LinkedHashSet<String>()
+    if (Regex("(?:live|现场|演唱會|演唱会| unplugged )").containsMatchIn(lower)) out += "live"
+    if (Regex("(?:伴奏|纯音乐|純音樂|instrumental|karaoke|off vocal|offvocal|backing)").containsMatchIn(lower)) out += "inst"
+    if (Regex("(?:翻唱|cover|原声|原聲)").containsMatchIn(lower)) out += "cover"
+    if (Regex("(?:dj版|dj版| remix|remix版|慢摇|慢搖)").containsMatchIn(lower)) out += "remix"
+    if (Regex("(?:变速|變速|加速|减速|減速|0\.\d+x|1\.\d+x|sped ?up|slowed)").containsMatchIn(lower)) out += "speed"
+    return out
+}
+
 /** Case-, width- and punctuation-insensitive form used to compare song titles. */
 internal fun normalizeLyricTitle(raw: String): String {
     val folded = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
@@ -124,35 +147,54 @@ internal fun pickProviderLyricMatch(
     val qTitle = normalizeLyricTitle(query.title)
     if (qTitle.isEmpty()) return null
     val qArtist = query.artist?.let(::normalizeLyricTitle)?.takeIf { it.isNotEmpty() }
+    val queryVariants = query.variants.ifEmpty { detectVariants(query.title) }
     var best: CloudTrack? = null
     var bestScore = Int.MIN_VALUE
     var bestDiff = Long.MAX_VALUE
     for (candidate in candidates) {
         val cTitle = normalizeLyricTitle(candidate.title)
         if (cTitle.isEmpty()) continue
-        val titleScore = when {
-            cTitle == qTitle -> 100
-            minOf(cTitle.length, qTitle.length) >= 2 && (cTitle.contains(qTitle) || qTitle.contains(cTitle)) -> 70
-            else -> 0
-        }
-        if (titleScore == 0) continue
-        val artistScore = if (qArtist != null) {
-            val names = candidate.artists.map(::normalizeLyricTitle).filter { it.isNotEmpty() }
-            val matched = names.any { name ->
-                name == qArtist ||
-                    (minOf(name.length, qArtist.length) >= 2 && (name.contains(qArtist) || qArtist.contains(name)))
-            }
-            if (matched) 25 else 0
-        } else 0
+        val exact = cTitle == qTitle
+        val partial = !exact &&
+            minOf(cTitle.length, qTitle.length) >= 2 &&
+            (cTitle.contains(qTitle) || qTitle.contains(cTitle))
+        if (!exact && !partial) continue
+
+        // Candidate version must not introduce Live/伴奏/翻唱/remix variants absent from the source.
+        val candidateVariants = detectVariants(candidate.title)
+        if ((candidateVariants - queryVariants).isNotEmpty()) continue
+
         val hasDuration = durationMs > 0L && candidate.durationMs > 0L
         val diff = if (hasDuration) abs(candidate.durationMs - durationMs) else 0L
+        // Strict duration window: video intros/edits make anything further than ~12s out of sync.
+        if (hasDuration && diff > MAX_PROVIDER_DURATION_DIFF_MS) continue
+
+        val names = candidate.artists.map(::normalizeLyricTitle).filter { it.isNotEmpty() }
+        val artistMatched = if (qArtist != null) {
+            names.any { name ->
+                name == qArtist ||
+                    (minOf(name.length, qArtist.length) >= 2 &&
+                        (name.contains(qArtist) || qArtist.contains(name)))
+            }
+        } else false
+
+        if (partial) {
+            // Partial titles are only safe with exact duration agreement and matching artist.
+            if (!artistMatched || (hasDuration && diff > 5_000L)) continue
+        }
+        if (query.explicitArtist && qArtist != null && !artistMatched) {
+            // When the artist is explicitly named, require artist agreement unless duration is exact.
+            if (!hasDuration || diff > 2_000L) continue
+        }
+
+        val titleScore = if (exact) 100 else 70
+        val artistScore = if (artistMatched) 25 else 0
         val durationScore = when {
             !hasDuration -> 0
             diff <= 3_000L -> 25
-            diff <= 10_000L -> 15
-            diff <= 25_000L -> 5
-            diff <= 45_000L -> -10
-            else -> -30
+            diff <= 6_000L -> 18
+            diff <= 10_000L -> 10
+            else -> 4
         }
         val score = titleScore + artistScore + durationScore
         if (score < MIN_PROVIDER_LYRIC_MATCH_SCORE) continue

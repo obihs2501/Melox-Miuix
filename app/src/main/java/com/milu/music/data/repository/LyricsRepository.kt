@@ -191,8 +191,11 @@ class LyricsRepository(context: Context) {
      * Kuwo, Bodian lyric APIs; Bilibili CC subtitles), then a catalogue match by title/artist.
      */
     private suspend fun loadProviderLyrics(request: LyricsRequest): LyricsDocument? {
-        providerLyricsCache[request.contentUri]?.let { return it }
         val ref = parseProviderMediaUri(request.contentUri) ?: return null
+        // Key by login state so signing in (unlocking Bilibili CC subtitles) refreshes cached fallbacks.
+        val signedIn = com.milu.music.providers.account.ProviderAccounts.cookie(ref.provider).isNotBlank()
+        val cacheKey = request.contentUri + if (signedIn) "#auth" else "#anon"
+        providerLyricsCache[cacheKey]?.let { return it }
         val provider = ProviderPlayback.provider(ref.provider)
         val raw = if (provider != null) {
             try {
@@ -212,7 +215,7 @@ class LyricsRepository(context: Context) {
         } ?: loadMatchedProviderLyrics(request)
         if (document != null) {
             if (providerLyricsCache.size >= MAX_PROVIDER_LYRIC_CACHE) providerLyricsCache.clear()
-            providerLyricsCache[request.contentUri] = document
+            providerLyricsCache[cacheKey] = document
         }
         return document
     }

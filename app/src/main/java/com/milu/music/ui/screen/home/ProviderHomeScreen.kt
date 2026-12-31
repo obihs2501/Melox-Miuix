@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -86,7 +88,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private const val PROVIDER_FEED_PAGE_SIZE = 20
 private const val PROVIDER_PLAYLIST_PAGE_SIZE = 50
-private const val PROVIDER_MAX_FILTER_CATEGORIES = 12
+private const val PROVIDER_MAX_FILTER_CATEGORIES = 8
 private val PROVIDER_SONG_CARD_WIDTH = 126.dp
 private val BADGE_BACKGROUND = Color.Black.copy(alpha = 0.62f)
 
@@ -248,9 +250,25 @@ private fun ProviderFeed(
             }
         }
 
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val availableWidth = maxWidth
+        val playlistColumns = when {
+            availableWidth >= 1250.dp -> 6
+            availableWidth >= 980.dp -> 5
+            availableWidth >= 760.dp -> 4
+            availableWidth >= 540.dp -> 3
+            else -> 2
+        }
+        val videoColumns = when {
+            availableWidth >= 1350.dp -> 4
+            availableWidth >= 860.dp -> 3
+            else -> 2
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 1360.dp)
                 .fillMaxSize()
                 .scrollEndHaptic()
                 .overScrollVertical(scrollBehavior = scrollBehavior)
@@ -343,18 +361,18 @@ private fun ProviderFeed(
                                         )
                                     }
                                 } else {
-                                    val rows = (visible.size + 1) / 2
+                                    val rows = (visible.size + videoColumns - 1) / videoColumns
                                     items(
                                         count = rows,
-                                        key = { row -> "${section.stableId}_video_row_${activeFilter}_$row" },
+                                        key = { row -> "${section.stableId}_video_row_${activeFilter}_${videoColumns}_$row" },
                                         contentType = { "video_row" },
                                     ) { row ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            for (column in 0..1) {
-                                                val index = row * 2 + column
+                                            for (column in 0 until videoColumns) {
+                                                val index = row * videoColumns + column
                                                 val track = visible.getOrNull(index)
                                                 if (track == null) {
                                                     Spacer(Modifier.weight(1f))
@@ -407,18 +425,19 @@ private fun ProviderFeed(
                                     onPlayAll = null,
                                 )
                             }
-                            val rows = (section.playlists.size + 1) / 2
+                            val plCount = section.playlists.size
+                            val plRows = (plCount + playlistColumns - 1) / playlistColumns
                             items(
-                                count = rows,
-                                key = { row -> "${section.stableId}_playlist_row_$row" },
+                                count = plRows,
+                                key = { row -> "${section.stableId}_playlist_row_${playlistColumns}_$row" },
                                 contentType = { "playlist_row" },
                             ) { row ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    for (column in 0..1) {
-                                        val playlist = section.playlists.getOrNull(row * 2 + column)
+                                    for (column in 0 until playlistColumns) {
+                                        val playlist = section.playlists.getOrNull(row * playlistColumns + column)
                                         if (playlist == null) {
                                             Spacer(Modifier.weight(1f))
                                         } else {
@@ -435,6 +454,7 @@ private fun ProviderFeed(
                     }
                 }
             }
+        }
         }
 
         val pendingParts = partsDialog
@@ -792,7 +812,7 @@ private fun ProviderFilterRow(
     modifier: Modifier = Modifier,
 ) {
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().padding(end = 6.dp),
         contentPadding = PaddingValues(horizontal = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

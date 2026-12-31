@@ -42,6 +42,7 @@ class KugouWebClient : MusicProvider {
         charts = true,
         playlists = true,
         lyrics = true,
+        account = true,
     )
 
     override suspend fun search(query: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
@@ -107,17 +108,70 @@ class KugouWebClient : MusicProvider {
     @Throws(IOException::class)
     fun resolveAudio(hash: String): String {
         val normalized = hash.lowercase(Locale.ROOT)
+        val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUGOU)
+        if (session != null && session.userId.isNotBlank() && session.token.isNotBlank()) {
+            resolveAccountAudio(normalized, session.userId, session.token)?.let { return it }
+        }
         val json = ProviderHttp.getJson(
             "$PLAY_BASE/app/i/getSongInfo.php",
             mapOf("cmd" to "playInfo", "hash" to normalized),
             headers = mapOf(
                 "User-Agent" to ProviderHttp.USER_AGENT,
                 "Referer" to "https://www.kugou.com/",
-            ),
+            ) + kugouAccountCookieHeader(),
         )
-        val url = json.optString("url").trim()
+        val url = json.optString("url")
         if (url.isEmpty() || json.optInt("status", 0) != 1) throw IOException("KUGOU_UNAVAILABLE")
         return if (url.startsWith("http://", ignoreCase = true)) "https://${url.drop(7)}" else url
+    }
+
+    private fun kugouAccountCookieHeader(): Map<String, String> {
+        val cookie = com.milu.music.providers.account.ProviderAccounts.cookie(MusicProviderId.KUGOU)
+        return if (cookie.isNotBlank()) mapOf("Cookie" to cookie) else emptyMap()
+    }
+
+    /** Resolves higher-quality streams with a signed-in Kugou session via gateway.kugou.com/v5/url. */
+    private fun resolveAccountAudio(hash: String, userId: String, token: String): String? {
+        val mid = com.milu.music.providers.account.ProviderAccounts.prefsForDevices()
+            .getString("kugou.device_mid", null).orEmpty()
+        if (mid.length != 32) return null
+        for (quality in listOf("flac", "320", "128")) {
+            val time = (System.currentTimeMillis() / 1000L).toString()
+            val params = sortedMapOf(
+                "appid" to "3116", "clientver" to "11440", "clienttime" to time,
+                "mid" to mid, "dfid" to "-", "uuid" to "-", "userid" to userId, "token" to token,
+                "album_id" to "0", "album_audio_id" to "0", "area_code" to "1", "hash" to hash,
+                "quality" to quality, "behavior" to "play", "cmd" to "26", "pidversion" to "3001",
+                "ssa_flag" to "is_fromtrack", "version" to "11430", "page_id" to "967177915",
+                "key" to ProviderHttp.md5Hex(hash + "185672dd44712f60bb1736df5a377e82" + "3116" + mid + userId),
+            )
+            val salt = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA"
+            val raw = JSONObject()
+            val signature = ProviderHttp.md5Hex(
+                salt + params.entries.joinToString("") { "${it.key}=${it.value}" } + raw.toString() + salt,
+            )
+            params["signature"] = signature
+            val url = ProviderHttp.buildUrl("https://gateway.kugou.com/v5/url", params)
+            val json = runCatching {
+                ProviderHttp.postJson(
+                    url, raw,
+                    mapOf(
+                        "User-Agent" to ProviderHttp.USER_AGENT,
+                        "mid" to mid, "clienttime" to time, "dfid" to "-", "kg-rc" to "1", "kg-rec" to "1",
+                        "x-router" to "trackercdn.kugou.com",
+                        "Cookie" to "userid=$userId; token=$token",
+                    ),
+                )
+            }.getOrNull() ?: continue
+            if (json.optInt("status", 0) != 1) continue
+            val data = json.optJSONObject("data") ?: json.optJSONArray("data")?.optJSONObject(0) ?: json
+            if (data.optInt("is_free_part", 0) == 1) continue
+            val array = data.optJSONArray("url")
+            val address = (array?.optString(0)?.takeIf { it.isNotBlank() } ?: data.optString("play_url"))
+                .takeIf { it.startsWith("http") } ?: continue
+            return if (address.startsWith("http://")) "https://${address.drop(7)}" else address
+        }
+        return null
     }
 
     // ---------------------------------------------------------------------
@@ -130,6 +184,10 @@ class KugouWebClient : MusicProvider {
         val playlists = kugouSpecialPlaylists(front)
         val ranks = kugouRanks(front)
         val sections = ArrayList<ProviderHomeSection>()
+        if (com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUGOU) != null) {
+            val own = runCatching { playlists(0, 20).items }.getOrDefault(emptyList())
+            if (own.isNotEmpty()) sections += ProviderHomeSection.Playlists("user_playlists", "我的歌单", "酷狗账号歌单", own)
+        }
         val singles = daily.ifEmpty {
             ranks.firstOrNull()?.let { rank ->
                 runCatching { rankSongs(rank.id, 0, 20).items }.getOrNull().orEmpty()
@@ -177,6 +235,8 @@ class KugouWebClient : MusicProvider {
             stableId.startsWith("special:") ->
                 stableId.removePrefix("special:").toLongOrNull()?.let { specialSongs(it, start, size) }
                     ?: ProviderPage(emptyList())
+            stableId.startsWith("user_list:") ->
+                accountPlaylistSongs(stableId.removePrefix("user_list:").toLongOrNull() ?: return ProviderPage(emptyList()), start, size)
             else -> ProviderPage(emptyList())
         }
     }
@@ -241,6 +301,84 @@ class KugouWebClient : MusicProvider {
         return null
     }
 
+    override suspend fun playlists(offset: Int, limit: Int): ProviderPage<ProviderPlaylist> {
+        val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUGOU)
+            ?: return ProviderPage(emptyList())
+        if (session.userId.isBlank() || session.token.isBlank()) return ProviderPage(emptyList())
+        val mid = com.milu.music.providers.account.ProviderAccounts.prefsForDevices()
+            .getString("kugou.device_mid", null).orEmpty().ifBlank { session.userId }
+        val time = (System.currentTimeMillis() / 1000L).toString()
+        val body = JSONObject()
+            .put("userid", session.userId).put("token", session.token)
+            .put("total_ver", 979).put("type", 2).put("page", offset.coerceAtLeast(0) / limit.coerceAtLeast(1) + 1)
+            .put("pagesize", limit.coerceIn(1, 50))
+        val params = sortedMapOf(
+            "appid" to "3116", "clientver" to "11440", "clienttime" to time,
+            "mid" to mid, "dfid" to "-", "uuid" to "-", "plat" to "1",
+            "userid" to session.userId, "token" to session.token,
+        )
+        val salt = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA"
+        params["signature"] = ProviderHttp.md5Hex(
+            salt + params.entries.joinToString("") { "${it.key}=${it.value}" } + body.toString() + salt,
+        )
+        val json = ProviderHttp.postJson(
+            ProviderHttp.buildUrl("https://gateway.kugou.com/v7/get_all_list", params),
+            body,
+            mapOf(
+                "User-Agent" to ProviderHttp.USER_AGENT, "mid" to mid, "clienttime" to time,
+                "x-router" to "cloudlist.service.kugou.com", "Cookie" to "userid=${session.userId}; token=${session.token}",
+            ),
+        )
+        val rows = json.optJSONObject("data")?.optJSONArray("info") ?: return ProviderPage(emptyList())
+        val playlists = (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val listId = row.optLong("listid", row.optLong("specialid", 0L)).takeIf { it > 0L } ?: return@mapNotNull null
+            val name = row.firstString("listname", "specialname", "name").ifBlank { "酷狗歌单" }
+            providerPlaylist(
+                provider = MusicProviderId.KUGOU,
+                stableId = "user_list:$listId",
+                title = name,
+                artworkUrl = normalizeProviderImageUrl(row.optString("imgurl").replace("{size}", "400")).ifBlank { null },
+                trackCount = row.optInt("count", 0).takeIf { it > 0 },
+                subtitle = "我的歌单",
+                artworkHeaders = KUGOU_FEED_ARTWORK_HEADERS,
+            )
+        }
+        return ProviderPage(playlists, null)
+    }
+
+    private fun accountPlaylistSongs(listId: Long, start: Int, size: Int): ProviderPage<MusicTrack> {
+        val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUGOU)
+            ?: return ProviderPage(emptyList())
+        val body = JSONObject()
+            .put("listid", listId).put("userid", session.userId).put("token", session.token)
+            .put("area_code", 1).put("show_relate_goods", 0).put("pagesize", size)
+            .put("allplatform", 1).put("show_cover", 1).put("type", 0).put("page", start / size + 1)
+        val time = (System.currentTimeMillis() / 1000L).toString()
+        val mid = com.milu.music.providers.account.ProviderAccounts.prefsForDevices()
+            .getString("kugou.device_mid", null).orEmpty().ifBlank { session.userId }
+        val params = sortedMapOf(
+            "appid" to "3116", "clientver" to "11440", "clienttime" to time,
+            "mid" to mid, "dfid" to "-", "uuid" to "-", "plat" to "1",
+            "userid" to session.userId, "token" to session.token,
+        )
+        val salt = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA"
+        params["signature"] = ProviderHttp.md5Hex(
+            salt + params.entries.joinToString("") { "${it.key}=${it.value}" } + body.toString() + salt,
+        )
+        val json = ProviderHttp.postJson(
+            ProviderHttp.buildUrl("https://gateway.kugou.com/v4/get_list_all_file", params),
+            body,
+            mapOf(
+                "User-Agent" to ProviderHttp.USER_AGENT, "mid" to mid, "clienttime" to time,
+                "x-router" to "cloudlist.service.kugou.com", "Cookie" to "userid=${session.userId}; token=${session.token}",
+            ),
+        )
+        val rows = json.optJSONObject("data")?.optJSONArray("info") ?: JSONArray()
+        val tracks = parseKugouTracks(rows)
+        return ProviderPage(tracks, if (rows.length() >= size) start + size else null)
+    }
+
     private fun kugouGet(url: String): JSONObject {
         val json = ProviderHttp.getJson(
             url,
@@ -248,7 +386,7 @@ class KugouWebClient : MusicProvider {
                 "User-Agent" to ProviderHttp.USER_AGENT,
                 "Referer" to "https://www.kugou.com/",
                 "Accept" to "application/json, text/plain, */*",
-            ),
+            ) + kugouAccountCookieHeader(),
         )
         if (json.optInt("status", 1) != 1) throw IOException("KUGOU_UNAVAILABLE")
         return json

@@ -609,4 +609,32 @@
     <string name="welcome_continue">続ける</string>
     <string name="lyrics_advance">次の行を早めに表示</string>
     <string name="lyrics_advance_summary">文字単位のタイミングがある歌詞では、次の行を最大 2 秒早く表示します。各文字のアニメーションは元のタイミングのままです（複数の歌い手がいる歌詞は対象外）。</string>
+    <string name="provider_login_success">%1$s でログインしました</string>
+    <string name="provider_login_qr_create_failed">QRコードを作成できません。接続を確認して再試行してください</string>
+    <string name="provider_account_title">%1$s アカウント</string>
+    <string name="provider_login_qr_title">QRコードでログイン · %1$s</string>
+    <string name="provider_login_cookie_title">Cookie をインポート</string>
+    <string name="provider_login_web_title">Web ログイン · %1$s</string>
+    <string name="provider_login_qr_entry">QRコードログイン</string>
+    <string name="provider_login_qr_entry_summary">公式モバイルアプリでスキャン</string>
+    <string name="provider_login_web_entry">公式ウェブページでログイン</string>
+    <string name="provider_login_web_entry_summary">内蔵ブラウザで公式ログインを完了</string>
+    <string name="provider_login_cookie_entry">Cookie を手動でインポート</string>
+    <string name="provider_login_cookie_entry_summary">ログイン済みブラウザの Cookie を貼り付け</string>
+    <string name="provider_login_cookie_kugou_summary">Cookie または userid:token を貼り付け</string>
+    <string name="provider_login_qr_expired">QRコードの期限が切れました。再試行して更新してください</string>
+    <string name="provider_qr_status_waiting">スキャン待機中…</string>
+    <string name="provider_qr_status_scanned">スキャン済み。スマホで確認してください</string>
+    <string name="provider_cookie_hint_bili">SESSDATA が必要です（例: SESSDATA=xxxx; bili_jct=xxxx）</string>
+    <string name="provider_cookie_hint_qq">uin と qqmusic_key（または qm_keyst）が必要です</string>
+    <string name="provider_cookie_hint_kugou">userid と token、または userid:token が必要です</string>
+    <string name="provider_cookie_hint_bodian">uid と token が必要です</string>
+    <string name="provider_cookie_hint_kuwo">uid と sid が必要です</string>
+    <string name="provider_login_invalid_credential">ログインに失敗しました。Cookie または認証情報を確認してください</string>
+    <string name="provider_login_web_hint">公式ページでログインしてください。検出後すぐに閉じます。他のサービスのログイン状態には影響しません。</string>
+    <string name="provider_login_bili_subtitle_tip">Bilibili にログインすると CC/AI 字幕を取得でき、歌詞の同期精度が上がります。</string>
+    <string name="settings_login_action">ログイン</string>
+    <string name="settings_not_logged_in">未ログイン</string>
+    <string name="settings_accounts_title">サービスアカウント</string>
+    <string name="settings_asmr_space_entry">ASMR.one スペース</string>
 </resources>

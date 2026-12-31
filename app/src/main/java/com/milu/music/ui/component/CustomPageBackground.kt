@@ -81,6 +81,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 internal val LocalAlphabetIndexBottomPadding = compositionLocalOf { 0.dp }
+internal val LocalMiniPlayerBottomPadding = compositionLocalOf { 0.dp }
 internal val LocalAlphabetIndexTopBarHeight = compositionLocalOf<MutableIntState?> { null }
 internal val LocalPageAlphabetIndexPadding = compositionLocalOf<PaddingValues> { PaddingValues() }
 

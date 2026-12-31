@@ -609,4 +609,32 @@
     <string name="welcome_continue">继续</string>
     <string name="lyrics_advance">提前换行</string>
     <string name="lyrics_advance_summary">逐字歌词最多提前2秒切换至下一行，逐字动画保持原时序（多主唱歌词不受影响）</string>
+    <string name="provider_login_success">已登录 %1$s</string>
+    <string name="provider_login_qr_create_failed">二维码生成失败，请检查网络后重试</string>
+    <string name="provider_account_title">%1$s 账号</string>
+    <string name="provider_login_qr_title">扫码登录 · %1$s</string>
+    <string name="provider_login_cookie_title">导入 Cookie</string>
+    <string name="provider_login_web_title">网页登录 · %1$s</string>
+    <string name="provider_login_qr_entry">扫码登录</string>
+    <string name="provider_login_qr_entry_summary">使用对应官方手机 App 扫码</string>
+    <string name="provider_login_web_entry">官方网页登录</string>
+    <string name="provider_login_web_entry_summary">在内置浏览器中完成官方登录</string>
+    <string name="provider_login_cookie_entry">手动导入 Cookie</string>
+    <string name="provider_login_cookie_entry_summary">粘贴已登录浏览器中的 Cookie</string>
+    <string name="provider_login_cookie_kugou_summary">粘贴 Cookie 或 userid:token</string>
+    <string name="provider_login_qr_expired">二维码已过期或不可用，点击重试刷新</string>
+    <string name="provider_qr_status_waiting">等待扫码…</string>
+    <string name="provider_qr_status_scanned">已扫码，请在手机上确认登录</string>
+    <string name="provider_cookie_hint_bili">需包含 SESSDATA，例如 SESSDATA=xxxx; bili_jct=xxxx</string>
+    <string name="provider_cookie_hint_qq">需包含 uin 与 qqmusic_key（或 qm_keyst）</string>
+    <string name="provider_cookie_hint_kugou">需包含 userid 与 token，或直接输入 userid:token</string>
+    <string name="provider_cookie_hint_bodian">需包含 uid 与 token</string>
+    <string name="provider_cookie_hint_kuwo">需包含 uid 与 sid</string>
+    <string name="provider_login_invalid_credential">登录失败，请确认 Cookie 或凭证有效后重试</string>
+    <string name="provider_login_web_hint">请在官方页面完成登录，检测到登录成功后会自动关闭。不会影响其他平台的登录状态。</string>
+    <string name="provider_login_bili_subtitle_tip">登录 B 站账号后可获取视频 CC/AI 字幕，歌词同步更准确。</string>
+    <string name="settings_login_action">登录</string>
+    <string name="settings_not_logged_in">未登录</string>
+    <string name="settings_accounts_title">平台账号</string>
+    <string name="settings_asmr_space_entry">ASMR.one 空间</string>
 </resources>

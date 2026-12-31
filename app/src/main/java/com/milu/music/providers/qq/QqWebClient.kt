@@ -42,6 +42,7 @@ class QqWebClient(
         charts = true,
         playlists = true,
         lyrics = true,
+        account = true,
     )
 
     private data class TrackFileInfo(
@@ -76,9 +77,9 @@ class QqWebClient(
                 "n" to safeLimit.toString(),
                 "t" to "0",
                 "cr" to "1",
-                "uin" to "0",
-                "g_tk" to "5381",
-                "g_tk_new_20200303" to "5381",
+                "uin" to qqUinParam(),
+                "g_tk" to qqGtkParam().toString(),
+                "g_tk_new_20200303" to qqGtkParam().toString(),
             ),
             headers = yqqHeaders(),
         )
@@ -188,7 +189,7 @@ class QqWebClient(
                             put("songmid", JSONArray().put(mid))
                             put("songtype", JSONArray().put(0))
                             put("filename", JSONArray().put(filename))
-                            put("uin", "0")
+                            put("uin", qqUinParam())
                             put("loginflag", 1)
                             put("platform", "20")
                         },
@@ -274,6 +275,10 @@ class QqWebClient(
 
     override suspend fun home(): List<ProviderHomeSection> {
         val sections = ArrayList<ProviderHomeSection>()
+        if (com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.QQ) != null) {
+            val own = runCatching { playlists(0, 20).items }.getOrDefault(emptyList())
+            if (own.isNotEmpty()) sections += ProviderHomeSection.Playlists("user_playlists", "我的歌单", "QQ音乐收藏歌单", own)
+        }
         runCatching { newSongs() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { tracks ->
             sections += ProviderHomeSection.Tracks("qq_new_songs", "新歌推荐", "QQ音乐新歌首发", tracks)
         }
@@ -308,6 +313,39 @@ class QqWebClient(
             sections += ProviderHomeSection.Playlists("qq_recommend", "推荐歌单", "QQ音乐编辑精选", playlists)
         }
         return sections
+    }
+
+    override suspend fun playlists(offset: Int, limit: Int): ProviderPage<ProviderPlaylist> {
+        val uin = qqUinParam()
+        if (uin == "0") return ProviderPage(emptyList())
+        val list = ArrayList<ProviderPlaylist>()
+        runCatching {
+            val json = ProviderHttp.getJson(
+                "$C_ORIGIN/rsc/fcgi-bin/fcg_user_created_diss",
+                mapOf(
+                    "hostuin" to uin, "sin" to offset.coerceAtLeast(0).toString(), "size" to limit.coerceIn(1, 200).toString(),
+                    "g_tk" to qqGtkParam().toString(), "format" to "json", "inCharset" to "utf8",
+                    "outCharset" to "utf-8", "notice" to "0", "platform" to "yqq.json", "needNewCode" to "0",
+                ),
+                yqqHeaders(),
+            )
+            val rows = json.optJSONObject("data")?.optJSONArray("disslist") ?: JSONArray()
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val tid = row.optLong("tid", row.optLong("dissid", 0L)).takeIf { it > 0L } ?: continue
+                val cover = row.optString("diss_cover").ifBlank { row.optString("imgurl") }.replace("http://", "https://")
+                list += providerPlaylist(
+                    provider = MusicProviderId.QQ,
+                    stableId = "diss:$tid",
+                    title = row.optString("diss_name").ifBlank { row.optString("dissname") }.ifBlank { "QQ歌单" },
+                    artworkUrl = cover.ifBlank { null },
+                    trackCount = row.optInt("song_cnt", row.optInt("songnum", 0)).takeIf { it > 0 },
+                    subtitle = "QQ音乐歌单",
+                    artworkHeaders = ARTWORK_HEADERS,
+                )
+            }
+        }
+        return ProviderPage(list.distinctBy { it.stableId }, null)
     }
 
     override suspend fun resolvePlaylist(stableId: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
@@ -377,7 +415,7 @@ class QqWebClient(
             )
         }
         val json = runCatching {
-            ProviderHttp.postJson("$U_ORIGIN/cgi-bin/musicu.fcg", payload, LYRIC_HEADERS)
+            ProviderHttp.postJson("$U_ORIGIN/cgi-bin/musicu.fcg", payload, lyricHeaders)
         }.getOrNull() ?: return@withContext null
         val data = json.optJSONObject("req_0")?.optJSONObject("data") ?: return@withContext null
         decodeBase64Text(data.optString("lyric"))?.takeIf { it.contains('[') }
@@ -391,7 +429,7 @@ class QqWebClient(
                     put("ct", 24)
                     put("cv", 0)
                     put("format", "json")
-                    put("uin", "0")
+                    put("uin", qqUinParam())
                     put("g_tk", 5381)
                     put("g_tk_new_20200303", 5381)
                 },
@@ -597,11 +635,32 @@ class QqWebClient(
         }
     }
 
-    private fun yqqHeaders(): Map<String, String> = mapOf(
-        "User-Agent" to ProviderHttp.USER_AGENT,
-        "Referer" to "https://y.qq.com/",
-        "Origin" to "https://y.qq.com",
-    )
+    private fun qqSessionMap(): Map<String, String> =
+        com.milu.music.providers.account.ProviderLogin.qqSessionCookies(
+            com.milu.music.providers.account.ProviderAccounts.cookie(MusicProviderId.QQ),
+        )
+
+    private fun qqUinParam(): String =
+        com.milu.music.providers.account.ProviderLogin.qqUin(qqSessionMap()).ifBlank { "0" }
+
+    private fun qqGtkParam(): Long {
+        val m = qqSessionMap()
+        val key = listOf("qqmusic_key", "qm_keyst", "skey").firstNotNullOfOrNull { m[it]?.takeIf { v -> v.isNotBlank() } }.orEmpty()
+        var h = 5381L
+        for (ch in key) h += (h shl 5) + ch.code
+        return h and 0x7fffffffL
+    }
+
+    private val lyricHeaders: Map<String, String>
+        get() = yqqHeaders() + ("User-Agent" to "okhttp/3.14.9")
+
+    private fun yqqHeaders(): Map<String, String> = buildMap {
+        put("User-Agent", ProviderHttp.USER_AGENT)
+        put("Referer", "https://y.qq.com/")
+        put("Origin", "https://y.qq.com")
+        val cookie = com.milu.music.providers.account.ProviderAccounts.cookie(MusicProviderId.QQ)
+        if (cookie.isNotBlank()) put("Cookie", cookie)
+    }
 
     private companion object {
         const val U_ORIGIN = "https://u.y.qq.com"
@@ -610,7 +669,7 @@ class QqWebClient(
         const val FILE_INFO_TTL_MS = 30 * 60 * 1000L
         val MID = Regex("[A-Za-z0-9_-]{1,128}")
         val ARTWORK_HEADERS = mapOf("User-Agent" to ProviderHttp.USER_AGENT, "Referer" to "https://y.qq.com/")
-        val LYRIC_HEADERS = mapOf("User-Agent" to "okhttp/3.14.9", "Referer" to "https://y.qq.com/")
+        
     }
 }
 

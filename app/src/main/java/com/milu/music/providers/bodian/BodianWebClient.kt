@@ -45,6 +45,7 @@ class BodianWebClient(
         charts = true,
         playlists = true,
         lyrics = true,
+        account = true,
     )
 
     override suspend fun search(query: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
@@ -262,20 +263,29 @@ class BodianWebClient(
         call(path, params).optJSONObject("data") ?: JSONObject()
 
     private fun call(path: String, params: Map<String, String>): JSONObject {
+        val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.BODIAN)
+        val query = if (session != null && session.userId.isNotBlank() && session.token.isNotBlank()) {
+            params + ("uid" to session.userId) + ("token" to session.token)
+        } else params
+        val headers = buildMap<String, String> {
+            put("User-Agent", "Dart/3.3 (dart:io)")
+            put("plat", "win")
+            put("channel", "W1")
+            put("ver", "1.1.7")
+            put("svrver", "13")
+            put("api-ver", "application/json")
+            put("brand", "Windows")
+            put("net", "wifi")
+            put("devid", deviceId)
+            put("qimei36", deviceId)
+            if (session != null && session.userId.isNotBlank() && session.token.isNotBlank()) {
+                put("uid", session.userId)
+                put("token", session.token)
+            }
+        }
         val json = ProviderHttp.getJson(
-            ProviderHttp.buildUrl("$API_BASE/$path", params),
-            headers = mapOf(
-                "User-Agent" to "Dart/3.3 (dart:io)",
-                "plat" to "win",
-                "channel" to "W1",
-                "ver" to "1.1.7",
-                "svrver" to "13",
-                "api-ver" to "application/json",
-                "brand" to "Windows",
-                "net" to "wifi",
-                "devid" to deviceId,
-                "qimei36" to deviceId,
-            ),
+            ProviderHttp.buildUrl("$API_BASE/$path", query),
+            headers = headers,
         )
         val code = json.optInt("code", 200)
         if (code != 200) throw IOException("BODIAN_$code")
