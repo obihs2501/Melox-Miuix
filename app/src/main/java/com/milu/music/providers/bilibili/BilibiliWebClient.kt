@@ -7,7 +7,10 @@ import com.milu.music.model.MusicTrack
 import com.milu.music.providers.MusicProvider
 import com.milu.music.providers.MusicProviderCapabilities
 import com.milu.music.providers.MusicProviderId
+import com.milu.music.providers.ProviderHomeSection
 import com.milu.music.providers.ProviderPage
+import com.milu.music.providers.ProviderTrackLayout
+import com.milu.music.providers.buildLrc
 import com.milu.music.providers.playback.ProviderHttp
 import com.milu.music.providers.playback.providerTrack
 import java.io.IOException
@@ -16,6 +19,8 @@ import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,6 +36,9 @@ class BilibiliWebClient(
     override val capabilities: MusicProviderCapabilities = MusicProviderCapabilities(
         search = true,
         pastedLinks = true,
+        home = true,
+        charts = true,
+        lyrics = true,
     )
 
     @Volatile private var mixinKeyCache: String = ""
@@ -171,6 +179,194 @@ class BilibiliWebClient(
         detailCache[key] = now to meta
         if (detailCache.size > 64) detailCache.clear()
         return meta
+    }
+
+    // ---------------------------------------------------------------------
+    // Home / discover feeds (ported from AliveSmusic BilibiliApi popular/ranking/precious)
+    // ---------------------------------------------------------------------
+
+    override suspend fun home(): List<ProviderHomeSection> {
+        val page = popularTracks(1)
+        if (page.tracks.isEmpty()) return emptyList()
+        return listOf(
+            ProviderHomeSection.Tracks(
+                stableId = "popular",
+                title = "热门推荐",
+                subtitle = "按分区筛选热门视频",
+                tracks = page.tracks,
+                layout = ProviderTrackLayout.VIDEO_GRID,
+                nextOffset = if (page.hasMore) POPULAR_PAGE_SIZE else null,
+            ),
+        )
+    }
+
+    override suspend fun homePage(offset: Int, limit: Int): ProviderPage<MusicTrack> {
+        val start = offset.coerceAtLeast(0)
+        val page = popularTracks(start / POPULAR_PAGE_SIZE + 1)
+        return ProviderPage(page.tracks, if (page.hasMore) start + POPULAR_PAGE_SIZE else null)
+    }
+
+    override suspend fun discover(): List<ProviderHomeSection> {
+        val ranking = runCatching { rankingTracks() }.getOrNull().orEmpty()
+        val precious = runCatching { preciousTracks() }.getOrNull().orEmpty()
+        return buildList {
+            if (ranking.isNotEmpty()) {
+                add(
+                    ProviderHomeSection.Tracks(
+                        stableId = "ranking",
+                        title = "全站排行榜",
+                        subtitle = "bilibili 全站视频排行",
+                        tracks = ranking,
+                        layout = ProviderTrackLayout.VIDEO_GRID,
+                    ),
+                )
+            }
+            if (precious.isNotEmpty()) {
+                add(
+                    ProviderHomeSection.Tracks(
+                        stableId = "precious",
+                        title = "入站必刷",
+                        subtitle = "百大入站必刷视频",
+                        tracks = precious,
+                        layout = ProviderTrackLayout.VIDEO_GRID,
+                    ),
+                )
+            }
+        }
+    }
+
+    override suspend fun parts(track: MusicTrack): List<MusicTrack> {
+        val ref = BilibiliRef.fromStableKey(track.contentUri) ?: return emptyList()
+        val video = runCatching { videoDetail(ref.videoId) }.getOrNull() ?: return emptyList()
+        if (video.parts.size <= 1) return emptyList()
+        val baseTitle = video.title.ifBlank { ref.videoId.value }
+        val artwork = bilibiliCoverUrl(video.coverUrl)
+        return video.parts.map { part ->
+            val title = if (part.page <= 1) {
+                baseTitle
+            } else {
+                val partTitle = part.title.trim()
+                if (partTitle.isBlank() || partTitle == baseTitle) "$baseTitle · P${part.page}"
+                else "$baseTitle · P${part.page} $partTitle"
+            }
+            providerTrack(
+                contentUri = BilibiliRef(ref.videoId, part.page).stableKey,
+                title = title,
+                artist = video.uploader.ifBlank { null },
+                album = null,
+                durationMs = part.durationSeconds * 1000L,
+                artworkUrl = artwork,
+                artworkHeaders = ARTWORK_HEADERS,
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Lyrics: Bilibili CC subtitles, ported from AliveSmusic BilibiliApi.fetchLyrics.
+    // Anonymous player/v2 usually returns an empty subtitle list; LyricsRepository then falls
+    // back to matching the video title against the lyric catalogues.
+    // ---------------------------------------------------------------------
+
+    override suspend fun lyrics(contentUri: String): String? = withContext(Dispatchers.IO) {
+        val ref = BilibiliRef.fromStableKey(contentUri) ?: return@withContext null
+        val video = runCatching { videoDetail(ref.videoId) }.getOrNull() ?: return@withContext null
+        val part = video.parts.firstOrNull { it.page == ref.page }
+            ?: video.parts.firstOrNull()
+            ?: return@withContext null
+        val subtitles = runCatching { playerSubtitles(video.bvid, part.cid) }.getOrNull().orEmpty()
+        pickSubtitleLrc(subtitles)
+    }
+
+    private data class BilibiliSubtitle(
+        val lan: String,
+        val lanDoc: String,
+        val url: String,
+        val isAi: Boolean,
+    ) {
+        val isChinese: Boolean
+            get() = lan.contains("zh", ignoreCase = true) || lanDoc.contains("中文") ||
+                lanDoc.contains("简体") || lanDoc.contains("繁体") || lanDoc.contains("國語") ||
+                lanDoc.contains("粤語")
+    }
+
+    private fun playerSubtitles(bvid: String, cid: Long): List<BilibiliSubtitle> {
+        var json = getJson("$API_BASE/x/player/wbi/v2", signed(mapOf("bvid" to bvid, "cid" to cid.toString())))
+        if (json.optInt("code", -1) != 0) {
+            json = getJson("$API_BASE/x/player/v2", mapOf("bvid" to bvid, "cid" to cid.toString()))
+        }
+        if (json.optInt("code", -1) != 0) return emptyList()
+        val array = json.optJSONObject("data")?.optJSONObject("subtitle")?.optJSONArray("subtitles")
+            ?: return emptyList()
+        val result = ArrayList<BilibiliSubtitle>(array.length())
+        for (index in 0 until array.length()) {
+            val row = array.optJSONObject(index) ?: continue
+            val rawUrl = row.optString("subtitle_url")
+            if (rawUrl.isBlank()) continue
+            result += BilibiliSubtitle(
+                lan = row.optString("lan"),
+                lanDoc = row.optString("lan_doc"),
+                url = normalizeHttpUrl(if (rawUrl.startsWith("//")) "https:$rawUrl" else rawUrl),
+                isAi = row.optInt("type", 0) == 1,
+            )
+        }
+        return result
+    }
+
+    private fun pickSubtitleLrc(subtitles: List<BilibiliSubtitle>): String? {
+        if (subtitles.isEmpty()) return null
+        val sorted = subtitles.filter { it.url.isNotBlank() }.sortedWith(
+            compareBy<BilibiliSubtitle>(
+                { if (it.isChinese) 0 else 1 },
+                { if (it.isAi) 1 else 0 },
+                {
+                    when (it.lan.lowercase(Locale.US)) {
+                        "zh-hans", "zh-cn", "ai-zh" -> 0
+                        else -> if (it.lan.contains("zh", ignoreCase = true)) 1 else 2
+                    }
+                },
+                { it.lan },
+            ),
+        )
+        for (subtitle in sorted.take(4)) {
+            val json = runCatching { ProviderHttp.getJson(subtitle.url, headers = apiHeaders("")) }.getOrNull()
+                ?: continue
+            val lrc = parseBilibiliSubtitleLrc(json)
+            if (lrc != null) return lrc
+        }
+        return null
+    }
+
+    private data class BilibiliPopularPage(val tracks: List<MusicTrack>, val hasMore: Boolean)
+
+    private fun popularTracks(page: Int): BilibiliPopularPage {
+        val data = requireOk(
+            getJson(
+                "$API_BASE/x/web-interface/popular",
+                mapOf("pn" to page.coerceAtLeast(1).toString(), "ps" to POPULAR_PAGE_SIZE.toString()),
+            ),
+            "bili_popular",
+        )
+        val items = parseBilibiliVideoTracks(data)
+        val noMore = data.optBoolean("no_more", false)
+        return BilibiliPopularPage(items, hasMore = !noMore && items.size >= POPULAR_PAGE_SIZE)
+    }
+
+    /** 全站排行榜（rid=0 / type=all），需带匿名 buvid3/buvid4 指纹，否则容易返回 -352。 */
+    private fun rankingTracks(): List<MusicTrack> {
+        val data = requireOk(
+            getJson("$API_BASE/x/web-interface/ranking/v2", mapOf("rid" to "0", "type" to "all")),
+            "bili_ranking",
+        )
+        return parseBilibiliVideoTracks(data)
+    }
+
+    /** 入站必刷（popular/precious），公开接口，一次返回完整榜单。 */
+    private fun preciousTracks(): List<MusicTrack> {
+        val data = requireOk(
+            getJson("$API_BASE/x/web-interface/popular/precious", mapOf("page_size" to "100", "page" to "1")),
+            "bili_precious",
+        )
+        return parseBilibiliVideoTracks(data)
     }
 
     // ---------------------------------------------------------------------
@@ -340,6 +536,7 @@ class BilibiliWebClient(
         const val ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8"
         const val DETAIL_TTL_MS = 5 * 60 * 1000L
         const val BUVID_TTL_MS = 6 * 60 * 60 * 1000L
+        const val POPULAR_PAGE_SIZE = 20
         val ARTWORK_HEADERS = mapOf(
             "User-Agent" to ProviderHttp.USER_AGENT,
             "Referer" to REFERER,
@@ -348,6 +545,61 @@ class BilibiliWebClient(
 }
 
 data class ResolvedBilibiliAudio(val url: String, val cid: Long, val durationMs: Long)
+
+private val BILI_FEED_ARTWORK_HEADERS = mapOf(
+    "User-Agent" to ProviderHttp.USER_AGENT,
+    "Referer" to "https://www.bilibili.com/",
+)
+
+/** 封面列表统一压到 960x540 webp，避免整张 1080P 原图进列表。 */
+private fun bilibiliCoverUrl(raw: String, width: Int = 960): String {
+    val normalized = normalizeHttpUrl(raw)
+    if (normalized.isEmpty()) return ""
+    if (!normalized.contains("hdslb.com") || normalized.contains("@")) return normalized
+    val height = (width * 9 / 16).coerceAtLeast(1)
+    return "$normalized@${width}w_${height}h_1c.webp"
+}
+
+/** 热门 / 排行榜 / 入站必刷共用同一套视频条目结构（owner + stat 等字段一致）。 */
+internal fun parseBilibiliVideoTracks(data: JSONObject): List<MusicTrack> {
+    val array = data.optJSONArray("list") ?: return emptyList()
+    val tracks = ArrayList<MusicTrack>(array.length())
+    for (index in 0 until array.length()) {
+        val row = array.optJSONObject(index) ?: continue
+        val bvid = row.optString("bvid")
+        if (!bvid.startsWith("BV")) continue
+        val videoId = BilibiliVideoId.parse(bvid) ?: continue
+        val title = cleanBilibiliText(row.optString("title"))
+        if (title.isBlank()) continue
+        val owner = row.optJSONObject("owner") ?: JSONObject()
+        tracks += providerTrack(
+            contentUri = BilibiliRef(videoId, 1).stableKey,
+            title = title,
+            artist = owner.optString("name").trim().ifBlank { "未知UP主" },
+            album = null,
+            durationMs = (row.optLong("duration", 0L) * 1000L).coerceAtLeast(0L),
+            artworkUrl = bilibiliCoverUrl(row.optString("pic")),
+            artworkHeaders = BILI_FEED_ARTWORK_HEADERS,
+            category = row.optString("tname").ifBlank { row.optString("typename") },
+        )
+    }
+    return tracks
+}
+
+/** Converts a Bilibili CC subtitle JSON (`{"body":[{"from":..,"to":..,"content":".."}]}`) into LRC. */
+internal fun parseBilibiliSubtitleLrc(json: JSONObject): String? {
+    val body = json.optJSONArray("body") ?: return null
+    val lines = ArrayList<Pair<Long, String>>(body.length())
+    for (index in 0 until body.length()) {
+        val row = body.optJSONObject(index) ?: continue
+        val content = row.optString("content").trim()
+        if (content.isEmpty()) continue
+        val from = row.optDouble("from", -1.0)
+        if (from.isNaN() || from < 0.0) continue
+        lines += (from * 1000.0).toLong().coerceAtLeast(0L) to content
+    }
+    return buildLrc(lines)
+}
 
 private fun normalizeHttpUrl(raw: String): String {
     val trimmed = raw.trim()

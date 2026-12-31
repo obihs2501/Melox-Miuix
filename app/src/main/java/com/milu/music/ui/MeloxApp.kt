@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerDefaults
@@ -74,6 +75,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -177,7 +180,10 @@ import com.milu.music.ui.screen.home.CloudHomeListKind
 import com.milu.music.ui.screen.home.CloudHomeListScreen
 import com.milu.music.ui.screen.home.HomeAccountChip
 import com.milu.music.ui.screen.home.HomeScreen
+import com.milu.music.ui.screen.home.ProviderDiscoverScreen
+import com.milu.music.ui.screen.home.ProviderHomeScreen
 import com.milu.music.ui.screen.home.ProviderScreen
+import com.milu.music.ui.screen.home.ProviderSearchResultsScreen
 import com.milu.music.ui.screen.home.homeGreetingRes
 import com.milu.music.ui.screen.home.rememberCloudHomeAccountKey
 import com.milu.music.ui.screen.home.rememberCloudHomeAccountNickname
@@ -1101,93 +1107,144 @@ fun MeloxApp(
                 Box(rememberRootPageConstraints(pagerState, page), propagateMinConstraints = true) {
                 CompositionLocalProvider(LocalRootPageWallpaperFixed provides true) {
                 when (page) {
-                    HOME_TAB_INDEX -> PlayerPage(
-                        title = if (useSmallTopAppBar) homeTitle else stringResource(homeGreetingRes()),
-                        outerPadding = outerPadding,
-                        scrollBehavior = homeScrollBehavior,
-                        useSmallTopAppBar = useSmallTopAppBar,
-                        actions = {
-                            if (!asmrSpace) {
-                                OverlayIconDropdownMenu(
-                                    modifier = Modifier.topBarIconSize(),
-                                    entry = DropdownEntry(
-                                        items = MusicProviderRegistry.order.map { provider ->
-                                            DropdownItem(
-                                                text = MusicProviderRegistry.displayName(provider),
-                                                selected = activeProvider == provider,
-                                                enabled = activeProvider != provider,
-                                                onClick = {
-                                                    if (provider != activeProvider) {
-                                                        // Clear audio before any new provider state becomes visible.
-                                                        viewModel.clearQueue()
-                                                        roamTrackUris = emptySet()
-                                                        roamRefilledTrack = null
-                                                        homeSearchVisible = false
-                                                        songSearchVisible = false
-                                                        librarySearchVisible = false
-                                                        currentRoute = AppRoute.ROOT
-                                                        activeProviderWireName = provider.wireName
-                                                        rootScope.launch { pagerState.scrollToPage(HOME_TAB_INDEX) }
-                                                    }
-                                                },
-                                            )
-                                        },
-                                    ),
-                                ) {
-                                    Text(
-                                        text = MusicProviderRegistry.displayName(activeProvider),
-                                        style = MiuixTheme.textStyles.body2,
-                                    )
-                                }
+                    HOME_TAB_INDEX -> {
+                        val providerName = MusicProviderRegistry.displayName(activeProvider)
+                        val homeSearchLabel = if (asmrSpace) {
+                            stringResource(R.string.asmr_search_hint)
+                        } else if (activeProvider != MusicProviderId.NETEASE) {
+                            stringResource(R.string.provider_search_hint, providerName)
+                        } else {
+                            stringResource(R.string.cloud_search_home_hint)
+                        }
+                        val pillWidth = remember(providerName) { providerPillWidth(providerName) }
+                        PlayerPage(
+                            title = if (useSmallTopAppBar) homeTitle else stringResource(homeGreetingRes()),
+                            outerPadding = outerPadding,
+                            scrollBehavior = homeScrollBehavior,
+                            useSmallTopAppBar = useSmallTopAppBar,
+                            navigationIcon = {
                                 if (activeProvider == MusicProviderId.NETEASE) {
-                                    HomeAccountChip(
-                                        nickname = rememberCloudHomeAccountNickname(),
-                                        onClick = { currentRoute = AppRoute.CLOUD },
+                                    IconButton(onClick = {
+                                        homeSearchVisible = false
+                                        homeSearchFocused = false
+                                        songSearchVisible = false
+                                        songSearchFocused = false
+                                        librarySearchVisible = false
+                                        librarySearchFocused = false
+                                        viewModel.setAsmrSpaceEnabled(!asmrSpace)
+                                    }) {
+                                        Icon(
+                                            imageVector = MiuixIcons.Symbol.Earphones.toImageVector(),
+                                            contentDescription = stringResource(
+                                                if (asmrSpace) R.string.asmr_space_exit_action
+                                                else R.string.asmr_space_enter_action,
+                                            ),
+                                            modifier = Modifier.topBarIconSize(),
+                                            tint = if (asmrSpace) {
+                                                MiuixTheme.colorScheme.primary
+                                            } else {
+                                                MiuixTheme.colorScheme.onSurface
+                                            },
+                                        )
+                                    }
+                                }
+                            },
+                            actions = {
+                                if (!asmrSpace) {
+                                    OverlayIconDropdownMenu(
+                                        modifier = Modifier
+                                            .height(28.dp)
+                                            .width(pillWidth),
+                                        entry = DropdownEntry(
+                                            items = MusicProviderRegistry.order.map { provider ->
+                                                DropdownItem(
+                                                    text = MusicProviderRegistry.displayName(provider),
+                                                    selected = activeProvider == provider,
+                                                    enabled = activeProvider != provider,
+                                                    onClick = {
+                                                        if (provider != activeProvider) {
+                                                            // Clear audio before any new provider state becomes visible.
+                                                            viewModel.clearQueue()
+                                                            roamTrackUris = emptySet()
+                                                            roamRefilledTrack = null
+                                                            homeSearchVisible = false
+                                                            songSearchVisible = false
+                                                            librarySearchVisible = false
+                                                            currentRoute = AppRoute.ROOT
+                                                            activeProviderWireName = provider.wireName
+                                                            rootScope.launch { pagerState.scrollToPage(HOME_TAB_INDEX) }
+                                                        }
+                                                    },
+                                                )
+                                            },
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = providerName,
+                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                            style = MiuixTheme.textStyles.body2,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Visible,
+                                        )
+                                    }
+                                    if (activeProvider == MusicProviderId.NETEASE) {
+                                        HomeAccountChip(
+                                            nickname = rememberCloudHomeAccountNickname(),
+                                            onClick = { currentRoute = AppRoute.CLOUD },
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = {
+                                    homeSearchVisible = true
+                                    homeSearchFocused = true
+                                }) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Symbol.Search.toImageVector(),
+                                        contentDescription = homeSearchLabel,
+                                        modifier = Modifier.topBarIconSize(),
                                     )
                                 }
-                            }
-                            if (activeProvider == MusicProviderId.NETEASE) IconButton(onClick = {
-                                homeSearchVisible = true
-                                homeSearchFocused = true
-                            }) {
-                                Icon(
-                                    imageVector = MiuixIcons.Symbol.Search.toImageVector(),
-                                    contentDescription = stringResource(
-                                        if (asmrSpace) R.string.asmr_search_hint else R.string.cloud_search_home_hint,
-                                    ),
-                                    modifier = Modifier.topBarIconSize(),
+                            },
+                            bottomContent = {
+                                LibrarySearchBar(
+                                    visible = homeSearchVisible,
+                                    focused = homeSearchFocused,
+                                    backEnabled = pagerState.currentPage == HOME_TAB_INDEX,
+                                    queryState = homeSearchQuery,
+                                    label = homeSearchLabel,
+                                    onFocusedChange = { homeSearchFocused = it },
+                                    onVisibleChange = { visible ->
+                                        homeSearchVisible = visible
+                                        if (!visible) {
+                                            homeSearchFocused = false
+                                        }
+                                    },
                                 )
-                            }
-                        },
-                        bottomContent = {
-                            LibrarySearchBar(
-                                visible = homeSearchVisible,
-                                focused = homeSearchFocused,
-                                backEnabled = pagerState.currentPage == HOME_TAB_INDEX,
-                                queryState = homeSearchQuery,
-                                label = stringResource(
-                                    if (asmrSpace) R.string.asmr_search_hint else R.string.cloud_search_home_hint,
-                                ),
-                                onFocusedChange = { homeSearchFocused = it },
-                                onVisibleChange = { visible ->
-                                    homeSearchVisible = visible
-                                    if (!visible) {
-                                        homeSearchFocused = false
-                                    }
-                                },
-                            )
-                        },
-                    ) { contentPadding, scrollBehavior ->
-                        val homeSearchDraft = LocalGlassSearchQuery.current
-                        if (activeProvider != MusicProviderId.NETEASE) {
-                            ProviderScreen(
-                                provider = activeProvider,
-                                contentPadding = contentPadding,
-                                scrollBehavior = scrollBehavior,
-                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
-                                onPlayTracks = { tracks, index -> viewModel.playTracks(tracks, index) },
-                            )
-                        } else if (asmrSpace) {
+                            },
+                        ) { contentPadding, scrollBehavior ->
+                            val homeSearchDraft = LocalGlassSearchQuery.current
+                            if (activeProvider != MusicProviderId.NETEASE) {
+                                if (homeSearchDraft != null) {
+                                    ProviderSearchResultsScreen(
+                                        provider = activeProvider,
+                                        query = homeSearchDraft,
+                                        contentPadding = contentPadding,
+                                        scrollBehavior = scrollBehavior,
+                                        currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                        onPlayTracks = { tracks, index -> viewModel.playTracks(tracks, index) },
+                                    )
+                                } else {
+                                    ProviderHomeScreen(
+                                        provider = activeProvider,
+                                        isActive = pagerState.currentPage == HOME_TAB_INDEX,
+                                        contentPadding = contentPadding,
+                                        scrollBehavior = scrollBehavior,
+                                        currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                        onPlayTracks = { tracks, index -> viewModel.playTracks(tracks, index) },
+                                    )
+                                }
+                            } else if (asmrSpace) {
                             if (homeSearchDraft != null) {
                                 AsmrSearchResultsScreen(
                                     query = homeSearchDraft,
@@ -1300,6 +1357,7 @@ fun MeloxApp(
                             )
                         }
                     }
+                    }
 
                     SONGS_TAB_INDEX -> {
                         if (activeProvider != MusicProviderId.NETEASE) {
@@ -1309,8 +1367,9 @@ fun MeloxApp(
                                 scrollBehavior = libraryScrollBehavior,
                                 useSmallTopAppBar = useSmallTopAppBar,
                             ) { contentPadding, scrollBehavior ->
-                                ProviderScreen(
+                                ProviderDiscoverScreen(
                                     provider = activeProvider,
+                                    isActive = pagerState.currentPage == SONGS_TAB_INDEX,
                                     contentPadding = contentPadding,
                                     scrollBehavior = scrollBehavior,
                                     currentTrackContentUri = compactPlayback.currentItem?.contentUri,
@@ -1328,6 +1387,31 @@ fun MeloxApp(
                             scrollBehavior = songsScrollBehavior,
                             useSmallTopAppBar = useSmallTopAppBar,
                             allowHorizontalEdgeHandoff = true,
+                            navigationIcon = {
+                                IconButton(onClick = {
+                                    homeSearchVisible = false
+                                    homeSearchFocused = false
+                                    songSearchVisible = false
+                                    songSearchFocused = false
+                                    librarySearchVisible = false
+                                    librarySearchFocused = false
+                                    viewModel.setAsmrSpaceEnabled(!asmrSpace)
+                                }) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Symbol.Earphones.toImageVector(),
+                                        contentDescription = stringResource(
+                                            if (asmrSpace) R.string.asmr_space_exit_action
+                                            else R.string.asmr_space_enter_action,
+                                        ),
+                                        modifier = Modifier.topBarIconSize(),
+                                        tint = if (asmrSpace) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                }
+                            },
                             actions = {
                                 val toggleSearch = {
                                     songSearchVisible = !songSearchVisible
@@ -1506,6 +1590,9 @@ fun MeloxApp(
                                     viewModel.clearQueue()
                                     roamTrackUris = emptySet()
                                     roamRefilledTrack = null
+                                    if (provider != MusicProviderId.NETEASE && asmrSpace) {
+                                        viewModel.setAsmrSpaceEnabled(false)
+                                    }
                                     activeProviderWireName = provider.wireName
                                     currentRoute = AppRoute.ROOT
                                     rootScope.launch { pagerState.scrollToPage(HOME_TAB_INDEX) }
@@ -1517,6 +1604,15 @@ fun MeloxApp(
                                 homeSearchVisible = false
                                 songSearchVisible = false
                                 librarySearchVisible = false
+                                if (enabled && activeProvider != MusicProviderId.NETEASE) {
+                                    // ASMR space lives inside the NetEase home; leave other provider feeds first.
+                                    viewModel.clearQueue()
+                                    roamTrackUris = emptySet()
+                                    roamRefilledTrack = null
+                                    activeProviderWireName = MusicProviderId.NETEASE.wireName
+                                    currentRoute = AppRoute.ROOT
+                                    rootScope.launch { pagerState.scrollToPage(HOME_TAB_INDEX) }
+                                }
                                 viewModel.setAsmrSpaceEnabled(enabled)
                             },
                             asmrSubtitleOnly = settings.asmrSubtitleOnly,
@@ -1780,7 +1876,7 @@ fun MeloxApp(
                             searchOpen = currentSearchAction?.searchOpen?.value == true,
                             selectedTab = playerPagerState.selectedPage,
                             onTabSelected = onNavigationTabSelected,
-                            sidebarShortcutItems = if (asmrSpace) {
+                            sidebarShortcutItems = if (asmrSpace || activeProvider != MusicProviderId.NETEASE) {
                                 emptyList()
                             } else {
                                 listOf(
@@ -2846,4 +2942,19 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/**
+ * Width of the top-bar provider pill: CJK glyphs advance roughly one em, Latin about half.
+ * The pill keeps a single line so the platform name never wraps to two rows.
+ */
+private fun providerPillWidth(label: String): Dp {
+    val textWidth = label.sumOf { char ->
+        when {
+            char.code >= 0x2E80 -> 15.0
+            char.isWhitespace() -> 4.0
+            else -> 8.5
+        }
+    }
+    return (textWidth + 24.0).coerceIn(56.0, 132.0).dp
 }

@@ -35,6 +35,33 @@ data class ProviderPlaylist(
 
 data class ProviderPage<T>(val items: List<T>, val nextOffset: Int? = null)
 
+/** How the provider feed renders a section's tracks. */
+enum class ProviderTrackLayout { CARDS, VIDEO_GRID }
+
+/** One section of a provider's guest home or discover feed. */
+sealed interface ProviderHomeSection {
+    val stableId: String
+    val title: String
+
+    /** Horizontal song shelf ([ProviderTrackLayout.CARDS]) or two-column video grid. */
+    data class Tracks(
+        override val stableId: String,
+        override val title: String,
+        val subtitle: String? = null,
+        val tracks: List<MusicTrack>,
+        val layout: ProviderTrackLayout = ProviderTrackLayout.CARDS,
+        val nextOffset: Int? = null,
+    ) : ProviderHomeSection
+
+    /** Playlist, chart or album cards that open through [MusicProvider.resolvePlaylist]. */
+    data class Playlists(
+        override val stableId: String,
+        override val title: String,
+        val subtitle: String? = null,
+        val playlists: List<ProviderPlaylist>,
+    ) : ProviderHomeSection
+}
+
 /** Implementations return stable track refs; signed stream URLs are resolved only at playback time. */
 interface MusicProvider {
     val id: MusicProviderId
@@ -50,4 +77,22 @@ interface MusicProvider {
         ProviderPage(emptyList())
 
     suspend fun parseSharedLink(input: String): MusicTrack? = null
+
+    /** Guest home feed. Empty when the provider has no home content. */
+    suspend fun home(): List<ProviderHomeSection> = emptyList()
+
+    /** Next page of a paginated home section (Bilibili hot videos); empty when not paginated. */
+    suspend fun homePage(offset: Int = 0, limit: Int = 20): ProviderPage<MusicTrack> = ProviderPage(emptyList())
+
+    /** Guest discover feed (rankings, charts, recommended playlists). */
+    suspend fun discover(): List<ProviderHomeSection> = emptyList()
+
+    /** Expands a multipart video track into selectable parts; empty when not applicable. */
+    suspend fun parts(track: MusicTrack): List<MusicTrack> = emptyList()
+
+    /**
+     * Timed lyrics text (LRC or WebVTT/SRT) for a stable provider media URI, or null when the
+     * provider has none. Called off the main thread; implementations must not throw for a miss.
+     */
+    suspend fun lyrics(contentUri: String): String? = null
 }

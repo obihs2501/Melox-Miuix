@@ -7,12 +7,21 @@ import com.milu.music.model.MusicTrack
 import com.milu.music.providers.MusicProvider
 import com.milu.music.providers.MusicProviderCapabilities
 import com.milu.music.providers.MusicProviderId
+import com.milu.music.providers.ProviderHomeSection
 import com.milu.music.providers.ProviderPage
+import com.milu.music.providers.ProviderPlaylist
+import com.milu.music.providers.decodeBase64Text
+import com.milu.music.providers.firstString
+import com.milu.music.providers.objects
 import com.milu.music.providers.playback.ProviderHttp
 import com.milu.music.providers.playback.ProviderMediaRef
+import com.milu.music.providers.playback.providerPlaylist
 import com.milu.music.providers.playback.providerTrack
+import com.milu.music.providers.stripTranslatedTitleSuffix
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,6 +37,10 @@ class QqWebClient(
     override val capabilities: MusicProviderCapabilities = MusicProviderCapabilities(
         search = true,
         pastedLinks = true,
+        home = true,
+        charts = true,
+        playlists = true,
+        lyrics = true,
     )
 
     private data class TrackFileInfo(
@@ -254,6 +267,312 @@ class QqWebClient(
         return info
     }
 
+    // ---------------------------------------------------------------------
+    // Home / discover feeds (ported from AliveSmusic QqMusicApi / OfficialQqClient)
+    // ---------------------------------------------------------------------
+
+    override suspend fun home(): List<ProviderHomeSection> {
+        val sections = ArrayList<ProviderHomeSection>()
+        runCatching { newSongs() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { tracks ->
+            sections += ProviderHomeSection.Tracks("qq_new_songs", "新歌推荐", "QQ音乐新歌首发", tracks)
+        }
+        runCatching { mostCollectedSongs() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { tracks ->
+            sections += ProviderHomeSection.Tracks("qq_million", "百万收藏", "QQ音乐百万收藏热歌", tracks)
+        }
+        runCatching { recommendedPlaylists() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { playlists ->
+            sections += ProviderHomeSection.Playlists("qq_recommend", "推荐歌单", "QQ音乐编辑精选", playlists.take(12))
+        }
+        runCatching { chartGroups() }.getOrNull()?.firstOrNull()?.let { group ->
+            val charts = group.charts.take(4).map { it.playlist }
+            if (charts.isNotEmpty()) {
+                sections += ProviderHomeSection.Playlists("qq_charts", "排行榜", "巅峰榜 · ${group.name}", charts)
+            }
+        }
+        return sections
+    }
+
+    override suspend fun discover(): List<ProviderHomeSection> {
+        val sections = ArrayList<ProviderHomeSection>()
+        runCatching { chartGroups() }.getOrNull().orEmpty().forEach { group ->
+            if (group.charts.isNotEmpty()) {
+                sections += ProviderHomeSection.Playlists(
+                    stableId = "qq_charts_${group.name}",
+                    title = group.name.ifBlank { "排行榜" },
+                    subtitle = "QQ音乐排行榜",
+                    playlists = group.charts.map { it.playlist },
+                )
+            }
+        }
+        runCatching { recommendedPlaylists() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { playlists ->
+            sections += ProviderHomeSection.Playlists("qq_recommend", "推荐歌单", "QQ音乐编辑精选", playlists)
+        }
+        return sections
+    }
+
+    override suspend fun resolvePlaylist(stableId: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
+        val size = limit.coerceIn(1, 100)
+        val start = offset.coerceAtLeast(0)
+        return when {
+            stableId.startsWith("diss:") ->
+                stableId.removePrefix("diss:").toLongOrNull()?.let { playlistSongs(it, start, size) }
+                    ?: ProviderPage(emptyList())
+            stableId.startsWith("chart:") -> {
+                val parts = stableId.removePrefix("chart:").split(":", limit = 2)
+                val topId = parts.getOrNull(0)?.toLongOrNull()
+                val period = parts.getOrNull(1).orEmpty()
+                if (topId != null && period.isNotBlank()) chartSongs(topId, period, start, size) else ProviderPage(emptyList())
+            }
+            else -> ProviderPage(emptyList())
+        }
+    }
+
+    /**
+     * QQ lyrics by song MID (`GetPlayLyricInfo` with `crypt=0`, which returns plain base64 LRC).
+     * Request shape adapted from AliveSmusic QqLyrics.java.
+     */
+    override suspend fun lyrics(contentUri: String): String? = withContext(Dispatchers.IO) {
+        val ref = parseProviderMediaUri(contentUri) as? ProviderMediaRef.Qq ?: return@withContext null
+        val payload = JSONObject().apply {
+            put(
+                "comm",
+                JSONObject().apply {
+                    put("ct", 11)
+                    put("cv", 1003006)
+                    put("v", 1003006)
+                    put("os_ver", "15")
+                    put("phonetype", "24122RKC7C")
+                    put("tmeAppID", "qqmusiclight")
+                    put("nettype", "NETWORK_WIFI")
+                },
+            )
+            put(
+                "req_0",
+                JSONObject().apply {
+                    put("method", "GetPlayLyricInfo")
+                    put("module", "music.musichallSong.PlayLyricInfo")
+                    put(
+                        "param",
+                        JSONObject().apply {
+                            put("songMID", ref.id.mid)
+                            put("songID", 0)
+                            put("songName", "")
+                            put("albumName", "")
+                            put("singerName", "")
+                            put("crypt", 0)
+                            put("qrc", 0)
+                            put("trans", 0)
+                            put("roma", 0)
+                            put("cv", 2111)
+                            put("ct", 19)
+                            put("lrc_t", 0)
+                            put("qrc_t", 0)
+                            put("roma_t", 0)
+                            put("trans_t", 0)
+                            put("type", 0)
+                            put("interval", 0)
+                        },
+                    )
+                },
+            )
+        }
+        val json = runCatching {
+            ProviderHttp.postJson("$U_ORIGIN/cgi-bin/musicu.fcg", payload, LYRIC_HEADERS)
+        }.getOrNull() ?: return@withContext null
+        val data = json.optJSONObject("req_0")?.optJSONObject("data") ?: return@withContext null
+        decodeBase64Text(data.optString("lyric"))?.takeIf { it.contains('[') }
+    }
+
+    private fun musicu(block: JSONObject): JSONObject {
+        val payload = JSONObject().apply {
+            put(
+                "comm",
+                JSONObject().apply {
+                    put("ct", 24)
+                    put("cv", 0)
+                    put("format", "json")
+                    put("uin", "0")
+                    put("g_tk", 5381)
+                    put("g_tk_new_20200303", 5381)
+                },
+            )
+            put("req_0", block)
+        }
+        val json = ProviderHttp.postJson("$U_ORIGIN/cgi-bin/musicu.fcg", payload, yqqHeaders())
+        val code = json.optInt("code", 0)
+        if (code != 0) throw IOException("QQ_API_$code")
+        val result = json.optJSONObject("req_0") ?: throw IOException("INVALID_RESPONSE")
+        val resultCode = result.optInt("code", 0)
+        if (resultCode != 0) throw IOException("QQ_API_$resultCode")
+        return result.optJSONObject("data") ?: JSONObject()
+    }
+
+    private fun catalogRequest(module: String, method: String, params: JSONObject = JSONObject()): JSONObject =
+        musicu(JSONObject().put("module", module).put("method", method).put("param", params))
+
+    private fun chartGroups(): List<QqChartGroup> {
+        val data = catalogRequest("musicToplist.ToplistInfoServer", "GetAll")
+        return parseQqChartGroups(data)
+    }
+
+    private fun chartSongs(topId: Long, period: String, offset: Int, size: Int): ProviderPage<MusicTrack> {
+        val data = catalogRequest(
+            "musicToplist.ToplistInfoServer",
+            "GetDetail",
+            JSONObject().apply {
+                put("topId", topId)
+                put("period", period)
+                put("offset", offset)
+                put("num", size)
+            },
+        )
+        val rows = data.optJSONArray("songInfoList") ?: data.optJSONArray("list")
+            ?: throw IOException("INVALID_RESPONSE")
+        val total = data.optJSONObject("data")?.optInt("totalNum") ?: data.optInt("total")
+        return trackPage(rows, offset, size, total)
+    }
+
+    private fun newSongs(): List<MusicTrack> {
+        val data = catalogRequest("newsong.NewSongServer", "get_new_song_info", JSONObject().put("type", 5))
+        val rows = data.optJSONArray("songlist") ?: data.optJSONArray("list")
+            ?: throw IOException("INVALID_RESPONSE")
+        return parseSongs(rows).distinctBy { it.contentUri }
+    }
+
+    private fun mostCollectedSongs(): List<MusicTrack> {
+        val result = catalogRequest(
+            "music.playlist.PlaylistSquare",
+            "GetRecommendFeed",
+            JSONObject().apply {
+                put("From", 0)
+                put("Size", 100)
+            },
+        )
+        val best = result.optJSONArray("List").objects()
+            .mapNotNull { it.optJSONObject("Playlist")?.optJSONObject("basic") }
+            .filter { it.optLong("tid") > 0L && it.optLong("fav_cnt") > 0L && it.optString("title").isNotBlank() }
+            .maxByOrNull { it.optLong("fav_cnt") }
+            ?: return emptyList()
+        return runCatching { playlistSongs(best.optLong("tid"), 0, 30).items }.getOrDefault(emptyList())
+    }
+
+    private fun recommendedPlaylists(): List<ProviderPlaylist> {
+        val json = ProviderHttp.getJson(
+            "$C_ORIGIN/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg",
+            mapOf(
+                "picmid" to "1",
+                "rnd" to nowMs().toString(),
+                "g_tk" to "5381",
+                "loginUin" to "0",
+                "hostUin" to "0",
+                "format" to "json",
+                "inCharset" to "utf8",
+                "outCharset" to "utf-8",
+                "notice" to "0",
+                "platform" to "yqq.json",
+                "needNewCode" to "0",
+                "categoryId" to "10000000",
+                "sortId" to "5",
+                "sin" to "0",
+                "ein" to "29",
+            ),
+            yqqHeaders(),
+        )
+        return parseQqRecommendedPlaylists(json)
+    }
+
+    private fun playlistSongs(id: Long, offset: Int, limit: Int): ProviderPage<MusicTrack> {
+        val size = limit.coerceIn(1, 100)
+        val modern = runCatching {
+            catalogRequest(
+                "music.srfDissInfo.aiDissInfo",
+                "uniform_get_Dissinfo",
+                JSONObject().apply {
+                    put("disstid", id)
+                    put("login_uin", 0)
+                    put("tag", 1)
+                    put("userinfo", 1)
+                    put("song_begin", offset)
+                    put("song_num", size)
+                },
+            )
+        }.getOrNull()?.takeIf { data ->
+            val rows = data.optJSONArray("songlist")
+            data.optInt("code") == 0 && rows != null && (offset > 0 || rows.length() > 0)
+        }
+        val data = modern ?: run {
+            val json = ProviderHttp.getJson(
+                "$C_ORIGIN/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg",
+                mapOf(
+                    "type" to "1",
+                    "json" to "1",
+                    "utf8" to "1",
+                    "onlysong" to "0",
+                    "new_format" to "1",
+                    "disstid" to id.toString(),
+                    "song_begin" to offset.toString(),
+                    "song_num" to size.toString(),
+                    "format" to "json",
+                    "inCharset" to "utf8",
+                    "outCharset" to "utf-8",
+                    "platform" to "yqq.json",
+                    "needNewCode" to "0",
+                ),
+                yqqHeaders(),
+            )
+            val code = json.optInt("code")
+            if (code != 0) throw IOException("QQ_API_$code")
+            json.optJSONArray("cdlist")?.optJSONObject(0) ?: throw IOException("INVALID_RESPONSE")
+        }
+        val rows = data.optJSONArray("songlist") ?: throw IOException("INVALID_RESPONSE")
+        val directoryCount = data.optJSONObject("dirinfo")?.optInt("songnum", -1) ?: data.optInt("songnum", -1)
+        val total = data.optInt("total_song_num", directoryCount).takeIf { it >= 0 }
+        val nextOffset = offset + rows.length()
+        val hasMore = rows.length() > 0 && (data.optInt("hasmore") == 1 || (total != null && nextOffset < total))
+        return ProviderPage(parseSongs(rows).distinctBy { it.contentUri }, if (hasMore) nextOffset else null)
+    }
+
+    private fun trackPage(rows: JSONArray, offset: Int, size: Int, total: Int): ProviderPage<MusicTrack> {
+        val next = offset + rows.length()
+        val hasMore = rows.length() > 0 && if (total > 0) next < total else rows.length() >= size
+        return ProviderPage(parseSongs(rows), if (hasMore) next else null)
+    }
+
+    private fun parseSongs(array: JSONArray): List<MusicTrack> = array.objects().mapNotNull { raw ->
+        val o = raw.optJSONObject("songInfo") ?: raw.optJSONObject("musicData") ?: raw
+        val mid = o.optString("songmid").ifBlank { o.optString("mid") }
+        if (!MID.matches(mid)) return@mapNotNull null
+        val title = stripTranslatedTitleSuffix(
+            listOf("songorig", "name", "title", "songname")
+                .firstNotNullOfOrNull { key -> o.optString(key).takeIf { it.isNotBlank() } }.orEmpty(),
+        ).let(ProviderHttp::htmlDecode).trim()
+        if (title.isBlank()) return@mapNotNull null
+        val singers = o.optJSONArray("singer").objects().mapNotNull { singer ->
+            singer.optString("name").trim().takeIf { it.isNotEmpty() }
+        }
+        val albumInfo = o.optJSONObject("album")
+        val albumMid = o.optString("albummid").ifBlank { albumInfo?.optString("mid").orEmpty() }
+        val album = o.optString("albumname").ifBlank { albumInfo?.optString("name").orEmpty() }
+            .let(ProviderHttp::htmlDecode).trim().ifBlank { null }
+        val seconds = o.optLong("interval", 0L).coerceAtLeast(0L)
+        val artwork = albumMid.takeIf { it.isNotBlank() }
+            ?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" }
+        val mediaMid = o.optString("media_mid").ifBlank { o.optString("strMediaMid") }
+            .ifBlank { o.optJSONObject("file")?.optString("media_mid").orEmpty() }
+        if (mediaMid.isNotBlank()) {
+            val file = o.optJSONObject("file") ?: fileSizesFromSearchRow(o)
+            rememberFileInfo(mid, TrackFileInfo(mediaMid, file))
+        }
+        providerTrack(
+            contentUri = ProviderMediaRef.Qq(QqTrackId(mid)).uri,
+            title = title,
+            artist = singers.joinToString(" / ").ifBlank { null },
+            album = album,
+            durationMs = seconds * 1000L,
+            artworkUrl = artwork,
+            artworkHeaders = ARTWORK_HEADERS,
+        )
+    }
+
     private fun rememberFileInfo(mid: String, info: TrackFileInfo) {
         fileInfoCache[mid] = nowMs() to info
     }
@@ -290,5 +609,80 @@ class QqWebClient(
         const val FILE_INFO_TTL_MS = 30 * 60 * 1000L
         val MID = Regex("[A-Za-z0-9_-]{1,128}")
         val ARTWORK_HEADERS = mapOf("User-Agent" to ProviderHttp.USER_AGENT, "Referer" to "https://y.qq.com/")
+        val LYRIC_HEADERS = mapOf("User-Agent" to "okhttp/3.14.9", "Referer" to "https://y.qq.com/")
     }
+}
+
+/** QQ chart group (巅峰榜 / 地区榜 / 特色榜 / 全球榜) with its playable charts. */
+internal data class QqChart(
+    val playlist: ProviderPlaylist,
+    val period: String,
+    val updateTips: String,
+    val previews: List<Pair<String, String>>,
+)
+
+internal data class QqChartGroup(val name: String, val charts: List<QqChart>)
+
+private val QQ_FEED_ARTWORK_HEADERS = mapOf(
+    "User-Agent" to ProviderHttp.USER_AGENT,
+    "Referer" to "https://y.qq.com/",
+)
+
+private fun qqHttpsUrl(raw: String): String {
+    val trimmed = raw.trim()
+    return if (trimmed.startsWith("http://")) "https://" + trimmed.removePrefix("http://") else trimmed
+}
+
+/** Parses `musicToplist.ToplistInfoServer/GetAll` data into grouped charts. */
+internal fun parseQqChartGroups(data: JSONObject): List<QqChartGroup> {
+    val groups = data.optJSONArray("group") ?: data.optJSONArray("data") ?: return emptyList()
+    return groups.objects().mapNotNull { group ->
+        val charts = (group.optJSONArray("toplist") ?: group.optJSONArray("list")).objects().mapNotNull { chart ->
+            val id = chart.optLong("topId", chart.optLong("value"))
+            val name = chart.optString("title", chart.optString("label"))
+            val period = chart.optString("period")
+            if (id <= 0L || name.isBlank() || period.isBlank()) return@mapNotNull null
+            val artwork = chart.firstString("headPicUrl", "picUrl").let(::qqHttpsUrl)
+            val previews = chart.optJSONArray("song").objects().take(3).mapNotNull { track ->
+                val title = track.optString("title")
+                title.takeIf { it.isNotBlank() }?.let { it to track.optString("singerName") }
+            }
+            val updateTips = chart.firstString("updateTips")
+            QqChart(
+                playlist = providerPlaylist(
+                    provider = MusicProviderId.QQ,
+                    stableId = "chart:$id:$period",
+                    title = name,
+                    artworkUrl = artwork,
+                    trackCount = chart.optInt("totalNum", 0),
+                    subtitle = updateTips,
+                    artworkHeaders = QQ_FEED_ARTWORK_HEADERS,
+                ),
+                period = period,
+                updateTips = updateTips,
+                previews = previews,
+            )
+        }.distinctBy { it.playlist.stableId }
+        if (charts.isEmpty()) null else QqChartGroup(group.optString("groupName", group.optString("title")), charts)
+    }
+}
+
+/** Parses `fcg_get_diss_by_tag.fcg` recommended playlists. */
+internal fun parseQqRecommendedPlaylists(json: JSONObject): List<ProviderPlaylist> {
+    if (json.optInt("code", 0) != 0) return emptyList()
+    val list = json.optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
+    return list.objects().mapNotNull { o ->
+        val id = o.optLong("dissid", o.optLong("tid"))
+        val name = o.firstString("dissname", "diss_name")
+        if (id <= 0L || name.isBlank()) return@mapNotNull null
+        providerPlaylist(
+            provider = MusicProviderId.QQ,
+            stableId = "diss:$id",
+            title = name,
+            artworkUrl = o.firstString("imgurl", "diss_cover").let(::qqHttpsUrl),
+            trackCount = o.optInt("songnum", o.optInt("song_cnt", 0)),
+            subtitle = "QQ音乐歌单",
+            artworkHeaders = QQ_FEED_ARTWORK_HEADERS,
+        )
+    }.distinctBy { it.stableId }
 }

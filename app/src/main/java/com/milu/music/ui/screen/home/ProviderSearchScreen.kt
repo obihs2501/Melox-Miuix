@@ -35,6 +35,7 @@ import com.milu.music.providers.MusicProviderId
 import com.milu.music.providers.MusicProviderRegistry
 import com.milu.music.providers.playback.ProviderPlayback
 import com.milu.music.ui.component.LazyColumn
+import com.milu.music.ui.component.adjustPadding
 import com.milu.music.ui.component.library.MusicTrackDescriptionMode
 import com.milu.music.ui.component.library.MusicTrackRow
 import com.milu.music.ui.component.overScrollVertical
@@ -53,8 +54,8 @@ private const val PROVIDER_PAGE_SIZE = 30
 private const val SEARCH_DEBOUNCE_MS = 450L
 
 /**
- * Main content for a non-NetEase platform: a search-and-play surface backed by the unified
- * ExoPlayer pipeline and the provider's in-app stream resolver.
+ * Library-tab search surface for a non-NetEase platform: a search field plus results backed by
+ * the unified ExoPlayer pipeline and the provider's in-app stream resolver.
  */
 @Composable
 internal fun ProviderScreen(
@@ -75,6 +76,38 @@ internal fun ProviderScreen(
     }
 }
 
+/**
+ * Results-only search surface for the Home tab search bar of a non-NetEase platform. The query
+ * comes from the shared glass search field; results use the same debounce and paging as
+ * [ProviderScreen].
+ */
+@Composable
+internal fun ProviderSearchResultsScreen(
+    provider: MusicProviderId,
+    query: String,
+    contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
+    currentTrackContentUri: String?,
+    onPlayTracks: (List<MusicTrack>, Int) -> Unit,
+) {
+    key(provider) {
+        ProviderSearchResults(
+            provider = provider,
+            query = query,
+            modifier = Modifier.fillMaxSize(),
+            listContentPadding = contentPadding.adjustPadding(
+                start = { it + 16.dp },
+                end = { it + 16.dp },
+                top = { it + 8.dp },
+                bottom = { it + 24.dp },
+            ),
+            scrollBehavior = scrollBehavior,
+            currentTrackContentUri = currentTrackContentUri,
+            onPlayTracks = onPlayTracks,
+        )
+    }
+}
+
 @Composable
 private fun ProviderSearchContent(
     provider: MusicProviderId,
@@ -83,12 +116,54 @@ private fun ProviderSearchContent(
     currentTrackContentUri: String?,
     onPlayTracks: (List<MusicTrack>, Int) -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val queryState = rememberTextFieldState()
-    val listState = rememberLazyListState()
     val providerName = remember(provider) { MusicProviderRegistry.displayName(provider) }
     var query by remember { mutableStateOf("") }
+
+    LaunchedEffect(queryState) {
+        snapshotFlow { queryState.text.toString() }.collect { query = it }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextField(
+            state = queryState,
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.provider_search_hint, providerName),
+            useLabelAsPlaceholder = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
+        )
+        ProviderSearchResults(
+            provider = provider,
+            query = query,
+            modifier = Modifier.fillMaxSize(),
+            listContentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+            scrollBehavior = scrollBehavior,
+            currentTrackContentUri = currentTrackContentUri,
+            onPlayTracks = onPlayTracks,
+        )
+    }
+}
+
+@Composable
+private fun ProviderSearchResults(
+    provider: MusicProviderId,
+    query: String,
+    listContentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
+    currentTrackContentUri: String?,
+    onPlayTracks: (List<MusicTrack>, Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val providerName = remember(provider) { MusicProviderRegistry.displayName(provider) }
     var results by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var nextOffset by remember { mutableStateOf<Int?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -97,10 +172,6 @@ private fun ProviderSearchContent(
     var searched by remember { mutableStateOf(false) }
     var retryToken by remember { mutableIntStateOf(0) }
     val errorMessage = stringResource(R.string.provider_search_error)
-
-    LaunchedEffect(queryState) {
-        snapshotFlow { queryState.text.toString() }.collect { query = it }
-    }
 
     LaunchedEffect(query, provider, retryToken) {
         val trimmed = query.trim()
@@ -153,64 +224,49 @@ private fun ProviderSearchContent(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TextField(
-            state = queryState,
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.provider_search_hint, providerName),
-            useLabelAsPlaceholder = true,
-            lineLimits = TextFieldLineLimits.SingleLine,
-        )
-        Box(modifier = Modifier.fillMaxSize()) {
-            when {
-                loading && results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_loading))
-                failed && results.isEmpty() -> CenteredHint(
-                    text = stringResource(R.string.provider_search_error),
-                    actionText = stringResource(R.string.provider_search_retry),
-                    onAction = { retryToken += 1 },
-                )
-                searched && results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_empty))
-                results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_idle, providerName))
-                else -> LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scrollEndHaptic()
-                        .overScrollVertical(scrollBehavior = scrollBehavior)
-                        .nestedScroll(scrollBehavior.nestedScrollConnection),
-                    overscrollEffect = null,
-                ) {
-                    itemsIndexed(results, key = { _, track -> track.contentUri }) { index, track ->
-                        MusicTrackRow(
-                            track = track,
-                            isCurrent = track.contentUri == currentTrackContentUri,
-                            onClick = { onPlayTracks(results, index) },
-                            onMoreClick = null,
-                            descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                        )
-                    }
-                    item(key = "provider_load_more") {
-                        if (nextOffset != null) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Button(onClick = loadMore, enabled = !loadingMore) {
-                                    Text(
-                                        stringResource(
-                                            if (loadingMore) R.string.provider_search_loading_more
-                                            else R.string.provider_search_load_more,
-                                        ),
-                                    )
-                                }
+    Box(modifier = modifier) {
+        when {
+            loading && results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_loading))
+            failed && results.isEmpty() -> CenteredHint(
+                text = stringResource(R.string.provider_search_error),
+                actionText = stringResource(R.string.provider_search_retry),
+                onAction = { retryToken += 1 },
+            )
+            searched && results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_empty))
+            results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_idle, providerName))
+            else -> LazyColumn(
+                state = listState,
+                contentPadding = listContentPadding,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollVertical(scrollBehavior = scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                overscrollEffect = null,
+            ) {
+                itemsIndexed(results, key = { _, track -> track.contentUri }) { index, track ->
+                    MusicTrackRow(
+                        track = track,
+                        isCurrent = track.contentUri == currentTrackContentUri,
+                        onClick = { onPlayTracks(results, index) },
+                        onMoreClick = null,
+                        descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                    )
+                }
+                item(key = "provider_load_more") {
+                    if (nextOffset != null) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Button(onClick = loadMore, enabled = !loadingMore) {
+                                Text(
+                                    stringResource(
+                                        if (loadingMore) R.string.provider_search_loading_more
+                                        else R.string.provider_search_load_more,
+                                    ),
+                                )
                             }
                         }
                     }
@@ -221,7 +277,7 @@ private fun ProviderSearchContent(
 }
 
 @Composable
-private fun CenteredHint(
+internal fun CenteredHint(
     text: String,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,

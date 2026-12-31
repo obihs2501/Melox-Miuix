@@ -9,6 +9,7 @@ data class ProviderTrackMetadata(
     val artists: List<String>,
     val album: String,
     val durationMs: Long,
+    val category: String = "",
 )
 
 /**
@@ -21,7 +22,14 @@ object ProviderTrackRegistry {
     private val entries = ConcurrentHashMap<String, ProviderTrackMetadata>()
     private val artistSplit = Regex("\\s*(?:/|、|&|;|,|\\|)\\s*")
 
-    fun register(contentUri: String, title: String?, artist: String?, album: String?, durationMs: Long) {
+    fun register(
+        contentUri: String,
+        title: String?,
+        artist: String?,
+        album: String?,
+        durationMs: Long,
+        category: String = "",
+    ) {
         val cleanTitle = title?.trim().orEmpty()
         if (cleanTitle.isEmpty() || !contentUri.isProviderMediaUri()) return
         val artists = artist.orEmpty().split(artistSplit).map { it.trim() }.filter { it.isNotEmpty() }
@@ -31,6 +39,7 @@ object ProviderTrackRegistry {
             artists = artists,
             album = album?.trim().orEmpty(),
             durationMs = durationMs.coerceAtLeast(0L),
+            category = category.trim(),
         )
     }
 

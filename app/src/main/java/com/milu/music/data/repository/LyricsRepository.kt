@@ -12,18 +12,27 @@ import com.milu.music.asmr.asmrTrackRef
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.data.lyrics.LatestCloudSongGuard
 import com.milu.music.data.lyrics.LyricsParser
+import com.milu.music.data.lyrics.buildProviderLyricQuery
 import com.milu.music.data.lyrics.loadCloudLyricsDocument
+import com.milu.music.data.lyrics.pickProviderLyricMatch
+import com.milu.music.data.lyrics.toLyricsDocument
 import com.milu.music.model.LyricsDocument
 import com.milu.music.model.LyricsFormat
 import com.milu.music.model.LyricsFormatPriority
 import com.milu.music.model.LyricsSource
 import com.milu.music.model.LyricsSourcePriority
+import com.milu.music.providers.playback.ProviderPlayback
+import com.milu.music.providers.playback.ProviderTrackRegistry
+import com.milu.music.providers.playback.isProviderMediaUri
+import com.milu.music.providers.playback.parseProviderMediaUri
 import com.kyant.taglib.TagLib
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -49,6 +58,7 @@ class LyricsRepository(context: Context) {
     private val applicationContext = context.applicationContext
     private val contentResolver = applicationContext.contentResolver
     private val inFlight = ConcurrentHashMap<LyricsRequest, CompletableDeferred<LyricsDocument?>>()
+    private val providerLyricsCache = ConcurrentHashMap<String, LyricsDocument>()
     private val cloudLyricsProvider by lazy { (applicationContext as? MeloxApplication)?.cloud?.lyrics }
     private val cloudSongGuard = LatestCloudSongGuard()
 
@@ -110,6 +120,9 @@ class LyricsRepository(context: Context) {
     }
 
     private suspend fun readDocument(request: LyricsRequest): LyricsDocument? {
+        if (request.contentUri.isProviderMediaUri()) {
+            return loadProviderLyrics(request)
+        }
         if (request.contentUri.alistTrackPath() != null) {
             val app = applicationContext as? MeloxApplication ?: return null
             val rec = app.asmrStore.alistTrackRecord(request.contentUri) ?: return null
@@ -170,6 +183,65 @@ class LyricsRepository(context: Context) {
             }
         }
         readFailure?.let { throw LyricsReadException(failedSources, it) }
+        return null
+    }
+
+    /**
+     * Lyrics for a non-NetEase provider track: the provider's own lyric source first (QQ, Kugou,
+     * Kuwo, Bodian lyric APIs; Bilibili CC subtitles), then a catalogue match by title/artist.
+     */
+    private suspend fun loadProviderLyrics(request: LyricsRequest): LyricsDocument? {
+        providerLyricsCache[request.contentUri]?.let { return it }
+        val ref = parseProviderMediaUri(request.contentUri) ?: return null
+        val provider = ProviderPlayback.provider(ref.provider)
+        val raw = if (provider != null) {
+            try {
+                withContext(Dispatchers.IO) { provider.lyrics(request.contentUri) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+        val document = raw?.takeIf { it.isNotBlank() }?.let { text ->
+            LyricsParser.parse(
+                raw = text,
+                source = LyricsSource.SIDECAR,
+                durationMs = request.durationMs,
+            )
+        } ?: loadMatchedProviderLyrics(request)
+        if (document != null) {
+            if (providerLyricsCache.size >= MAX_PROVIDER_LYRIC_CACHE) providerLyricsCache.clear()
+            providerLyricsCache[request.contentUri] = document
+        }
+        return document
+    }
+
+    /** Matches a provider track's title/artist against the NetEase catalogue's lyrics. */
+    private suspend fun loadMatchedProviderLyrics(request: LyricsRequest): LyricsDocument? {
+        val app = applicationContext as? MeloxApplication ?: return null
+        val meta = ProviderTrackRegistry.find(request.contentUri) ?: return null
+        val query = buildProviderLyricQuery(meta.title, meta.artists) ?: return null
+        val durationMs = if (request.durationMs > 0L) request.durationMs else meta.durationMs
+        val services = runCatching { app.cloud }.getOrNull() ?: return null
+        for (searchText in query.searchTexts) {
+            val candidates = try {
+                withContext(Dispatchers.IO) { services.music.search(searchText, 0, 10) }.items
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                continue
+            }
+            val best = pickProviderLyricMatch(candidates, query, durationMs) ?: continue
+            val lyrics = try {
+                withContext(Dispatchers.IO) { services.lyrics.lyrics(best.id) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                continue
+            }
+            lyrics.toLyricsDocument(durationMs)?.let { return it }
+        }
         return null
     }
 
@@ -339,6 +411,7 @@ class LyricsRepository(context: Context) {
 
     private companion object {
         private const val MAX_SIDECAR_BYTES = 2L * 1024L * 1024L
+        private const val MAX_PROVIDER_LYRIC_CACHE = 128
         private val SHARED_STORAGE_ROOTS = listOf(
             "/storage/emulated/0",
             "/storage/self/primary",

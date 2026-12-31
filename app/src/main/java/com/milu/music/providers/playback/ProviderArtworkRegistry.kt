@@ -2,9 +2,15 @@
 package com.milu.music.providers.playback
 
 import com.milu.music.model.MusicTrack
+import com.milu.music.providers.MusicProviderId
+import com.milu.music.providers.ProviderPlaylist
 import java.util.concurrent.ConcurrentHashMap
 
 data class ProviderArtworkRef(val url: String, val headers: Map<String, String>)
+
+/** Session key of a provider playlist cover stored in [ProviderArtworkRegistry]. */
+fun providerPlaylistArtworkKey(provider: MusicProviderId, stableId: String): String =
+    "provider-playlist:${provider.wireName}:$stableId"
 
 /**
  * Session-scoped map from provider media URIs to their cover URL. Queue snapshots keep only the
@@ -41,10 +47,11 @@ internal fun providerTrack(
     durationMs: Long,
     artworkUrl: String? = null,
     artworkHeaders: Map<String, String> = emptyMap(),
+    category: String? = null,
 ): MusicTrack {
     val cleanTitle = title.trim().ifEmpty { contentUri }
     ProviderArtworkRegistry.register(contentUri, artworkUrl, artworkHeaders)
-    ProviderTrackRegistry.register(contentUri, cleanTitle, artist, album, durationMs)
+    ProviderTrackRegistry.register(contentUri, cleanTitle, artist, album, durationMs, category.orEmpty().trim())
     return MusicTrack(
         id = providerMediaStableId(contentUri),
         title = cleanTitle,
@@ -59,5 +66,31 @@ internal fun providerTrack(
         titleSectionKey = "#",
         titleSortKey = cleanTitle.lowercase(),
         audioPropertiesScanned = true,
+    )
+}
+
+/**
+ * Builds a provider playlist card and registers its cover in [ProviderArtworkRegistry] under
+ * [providerPlaylistArtworkKey] so [ProviderArtwork] can render it without extra request headers.
+ */
+internal fun providerPlaylist(
+    provider: MusicProviderId,
+    stableId: String,
+    title: String,
+    artworkUrl: String? = null,
+    trackCount: Int? = null,
+    subtitle: String? = null,
+    artworkHeaders: Map<String, String> = emptyMap(),
+): ProviderPlaylist {
+    val cleanTitle = title.trim().ifEmpty { stableId }
+    val url = normalizeProviderImageUrl(artworkUrl)
+    ProviderArtworkRegistry.register(providerPlaylistArtworkKey(provider, stableId), url, artworkHeaders)
+    return ProviderPlaylist(
+        provider = provider,
+        stableId = stableId,
+        title = cleanTitle,
+        artworkUrl = url,
+        trackCount = trackCount?.takeIf { it > 0 },
+        subtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() },
     )
 }

@@ -171,6 +171,41 @@ internal fun CloudPlaylistArtwork(
     }
 }
 
+/**
+ * Shows a provider cover registered in [ProviderArtworkRegistry] (playlist covers use
+ * [com.milu.music.providers.playback.providerPlaylistArtworkKey], track covers their content URI).
+ * Shares the bounded download/decode cache with the rest of the library artwork pipeline.
+ */
+@Composable
+internal fun ProviderArtwork(
+    artworkKey: String,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp,
+) {
+    val ref = ProviderArtworkRegistry.find(artworkKey) ?: return
+    BoxWithConstraints(modifier) {
+        val context = LocalContext.current.applicationContext
+        val size = normalizeArtworkTargetSize(with(LocalDensity.current) { maxWidth.roundToPx() })
+        val key = remember(artworkKey, ref.url, size) {
+            createArtworkCacheKey("provider:$artworkKey|${ref.url}", 0L, 0L, size)
+        }
+        val cached = remember(key) { ArtworkCache.get(key) }
+        val result = cached ?: rememberArtworkLoad(key) {
+            ArtworkCache.getOrLoadSuspend(context, key) { loadProviderArtworkThumbnail(ref, size) }
+        }?.value
+        val bitmap = (result as? ArtworkResult.Loaded)?.bitmap
+        if (bitmap != null) {
+            Image(
+                bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().squircleClip(cornerRadius),
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
+            )
+        }
+    }
+}
+
 @Composable
 internal fun AsmrWorkArtwork(
     workId: Long,
