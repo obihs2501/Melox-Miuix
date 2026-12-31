@@ -941,7 +941,7 @@ private fun MultiSearchPlaylistRow(playlist: ProviderPlaylist, onClick: () -> Un
     }
 }
 
-private fun <T> LazyListScope.providerCategoryItems(
+private fun <T : Any> LazyListScope.providerCategoryItems(
     loading: Boolean,
     failed: Boolean,
     items: List<T>,
