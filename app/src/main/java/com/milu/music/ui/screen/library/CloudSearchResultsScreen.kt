@@ -367,12 +367,8 @@ internal fun CloudSearchResultsScreen(
                     // One unified cross-platform list: NetEase songs and other-platform songs
                     // are interleaved so results from multiple sources appear on screen immediately,
                     // each row labelled with its source platform.
-                    val combinedEntries = remember(tracks, crossTaggedTracks) {
-                        mergeNeteaseAndCrossTracks(tracks, crossTaggedTracks)
-                    }
-                    val combinedMusicTracks = remember(combinedEntries) {
-                        combinedEntries.map { it.second }
-                    }
+                    val combinedEntries = mergeNeteaseAndCrossTracks(tracks, crossTaggedTracks)
+                    val combinedMusicTracks = combinedEntries.map { it.second }
                     if (combinedEntries.isNotEmpty()) {
                         itemsIndexed(
                             items = combinedEntries,

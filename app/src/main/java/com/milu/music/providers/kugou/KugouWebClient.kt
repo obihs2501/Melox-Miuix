@@ -46,7 +46,7 @@ class KugouWebClient : MusicProvider {
     )
 
     override suspend fun search(query: String, offset: Int, limit: Int): ProviderPage<MusicTrack> {
-        val page = runCatching { sharedKugouLite.search(query, offset, limit) }.getOrNull()
+        val page = runCatching { KugouLiteRuntime.client.search(query, offset, limit) }.getOrNull()
         if (page != null && page.items.isNotEmpty()) return page
         return webSearchFallback(query, offset, limit)
     }
@@ -121,7 +121,7 @@ class KugouWebClient : MusicProvider {
      */
     @Throws(IOException::class)
     fun resolveAudio(hash: String): String {
-        return sharedKugouLite.resolveAudio(hash)
+        return KugouLiteRuntime.client.resolveAudio(hash)
     }
 
     private fun kugouAccountCookieHeader(): Map<String, String> {
@@ -528,7 +528,7 @@ class KugouWebClient : MusicProvider {
         private val durationMsByHash = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
         internal fun recordKugouTrackMeta(hash: String, albumId: String, mixSongId: String, durationMs: Long) {
-     sharedKugouLite.recordMeta(hash, albumId, mixSongId, durationMs)
+     KugouLiteRuntime.client.recordMeta(hash, albumId, mixSongId, durationMs)
             rememberKugouAlbumMeta(hash, albumId, mixSongId)
             if (durationMs > 0L) durationMsByHash[hash.lowercase(Locale.ROOT)] = durationMs
         }
