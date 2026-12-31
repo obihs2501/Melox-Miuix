@@ -46,8 +46,8 @@ object ProviderAccountFeatures {
                         }.getOrNull()
                     } else null
                     when {
-                        info.superVip -> "SVIP" + (date?.let { " · $it到期" } ?: "")
-                        info.isVip -> "VIP" + (date?.let { " · $it到期" } ?: "")
+                        info.superVip -> "SVIP" + (date?.let { d -> " · ${d}到期" } ?: "")
+                        info.isVip -> "VIP" + (date?.let { d -> " · ${d}到期" } ?: "")
                         else -> null
                     }
                 }

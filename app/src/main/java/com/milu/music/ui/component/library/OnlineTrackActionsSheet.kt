@@ -56,7 +56,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import com.milu.music.ui.component.OverlayDialogActions
 import top.yukonga.miuix.kmp.glass.GlassCard as Card
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -281,7 +281,9 @@ fun OnlineTrackActionsSheet(
                                 isBili -> scope.launch {
                                     catalog = loadCatalogBySearch(ref?.provider, selected.artist.orEmpty(), selected.artist.orEmpty())
                                 }
-                                else -> catalog = loadCatalogBySearch(ref?.provider, selected.artist.orEmpty(), selected.artist.orEmpty())
+                                else -> scope.launch {
+                                    catalog = loadCatalogBySearch(ref?.provider, selected.artist.orEmpty(), selected.artist.orEmpty())
+                                }
                             }
                         },
                     )

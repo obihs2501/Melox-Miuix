@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 object TrackDownloadHelper {
     suspend fun downloadTrack(context: Context, track: MusicTrack): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val stream = ProviderPlayback.resolver.resolve(track.contentUri, false)
+            val stream = ProviderPlayback.resolve(track.contentUri, false)
             val url = stream.url
             val extension = guessExtension(url)
             val baseName = sanitizeFileName(
