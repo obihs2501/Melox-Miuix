@@ -9,6 +9,9 @@ import com.milu.music.providers.MusicProviderCapabilities
 import com.milu.music.providers.MusicProviderId
 import com.milu.music.providers.ProviderHomeSection
 import com.milu.music.providers.ProviderPage
+import com.milu.music.providers.ProviderPlaylist
+import com.milu.music.providers.playback.normalizeProviderImageUrl
+import com.milu.music.providers.playback.providerPlaylist
 import com.milu.music.providers.ProviderTrackLayout
 import com.milu.music.providers.buildLrc
 import com.milu.music.providers.playback.ProviderHttp
@@ -231,7 +234,7 @@ class BilibiliWebClient(
                     artist = row.optJSONObject("upper")?.optString("name")?.ifBlank { null },
                     album = null,
                     durationMs = (row.optLong("duration", 0L) * 1000L).coerceAtLeast(0L),
-                    artworkUrl = normalizeProviderImageUrl(row.optString("cover")).ifBlank { null },
+                    artworkUrl = normalizeProviderImageUrl(row.optString("cover")),
                     artworkHeaders = ARTWORK_HEADERS,
                 )
             }
@@ -255,7 +258,7 @@ class BilibiliWebClient(
                 provider = MusicProviderId.BILIBILI,
                 stableId = "fav:$id",
                 title = row.optString("title").ifBlank { "收藏夹" },
-                artworkUrl = normalizeProviderImageUrl(row.optString("cover")).ifBlank { null },
+                artworkUrl = normalizeProviderImageUrl(row.optString("cover")),
                 trackCount = row.optInt("media_count", 0).takeIf { it > 0 },
                 subtitle = "我的收藏夹",
                 artworkHeaders = ARTWORK_HEADERS,

@@ -100,6 +100,7 @@ internal fun ProviderAccountDialogHost(
     val cookieState = rememberTextFieldState()
     val qrCreateFailedMsg = stringResource(R.string.provider_login_qr_create_failed)
     val networkErrorMsg = stringResource(R.string.provider_search_error)
+    val invalidCredentialMsg = stringResource(R.string.provider_login_invalid_credential)
 
     LaunchedEffect(currentProvider, provider != null) {
         page = ProviderLoginPage.Menu
@@ -246,7 +247,7 @@ internal fun ProviderAccountDialogHost(
         title = title,
         summary = if (page == ProviderLoginPage.Menu) {
             ProviderAccounts.account(currentProvider)?.nickname?.let { name ->
-                stringResource(R.string.provider_account_signed_in, name)
+                stringResource(R.string.asmr_account_signed_in, name)
             }
         } else null,
         enableWindowDim = true,
@@ -427,7 +428,7 @@ internal fun ProviderAccountDialogHost(
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
-                                        errorText = stringResource(R.string.provider_login_invalid_credential)
+                                        errorText = invalidCredentialMsg
                                     } finally {
                                         busy = false
                                     }

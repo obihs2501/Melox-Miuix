@@ -121,7 +121,7 @@ internal fun detectVariants(raw: String): Set<String> {
     if (Regex("(?:伴奏|纯音乐|純音樂|instrumental|karaoke|off vocal|offvocal|backing)").containsMatchIn(lower)) out += "inst"
     if (Regex("(?:翻唱|cover|原声|原聲)").containsMatchIn(lower)) out += "cover"
     if (Regex("(?:dj版|dj版| remix|remix版|慢摇|慢搖)").containsMatchIn(lower)) out += "remix"
-    if (Regex("(?:变速|變速|加速|减速|減速|0\.\d+x|1\.\d+x|sped ?up|slowed)").containsMatchIn(lower)) out += "speed"
+    if (Regex("""(?:变速|變速|加速|减速|減速|\d+\.\d+x|sped ?up|slowed)""").containsMatchIn(lower)) out += "speed"
     return out
 }
 

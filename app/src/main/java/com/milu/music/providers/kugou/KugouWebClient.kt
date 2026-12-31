@@ -338,7 +338,7 @@ class KugouWebClient : MusicProvider {
                 provider = MusicProviderId.KUGOU,
                 stableId = "user_list:$listId",
                 title = name,
-                artworkUrl = normalizeProviderImageUrl(row.optString("imgurl").replace("{size}", "400")).ifBlank { null },
+                artworkUrl = normalizeProviderImageUrl(row.optString("imgurl").replace("{size}", "400")),
                 trackCount = row.optInt("count", 0).takeIf { it > 0 },
                 subtitle = "我的歌单",
                 artworkHeaders = KUGOU_FEED_ARTWORK_HEADERS,

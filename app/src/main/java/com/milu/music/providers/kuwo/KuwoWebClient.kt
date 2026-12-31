@@ -158,7 +158,7 @@ class KuwoWebClient : MusicProvider {
                 provider = MusicProviderId.KUWO,
                 stableId = "kuwo_user:$id",
                 title = title,
-                artworkUrl = normalizeProviderImageUrl(listOf("pic", "img", "cover").map { row.optString(it) }.firstOrNull { it.isNotBlank() }.orEmpty()).ifBlank { null },
+                artworkUrl = normalizeProviderImageUrl(listOf("pic", "img", "cover").map { row.optString(it) }.firstOrNull { it.isNotBlank() }.orEmpty()),
                 trackCount = row.optString("musicnum").toIntOrNull(),
                 subtitle = if (row.optString("type").equals("MYFAVORITE", true)) "我喜欢" else "酷我歌单",
                 artworkHeaders = ARTWORK_HEADERS,
@@ -167,7 +167,7 @@ class KuwoWebClient : MusicProvider {
         return ProviderPage(list, null)
     }
 
-    private fun kuwoUserPlaylistTracks(id: String, start: Int, size: Int): ProviderPage<MusicTrack> {
+    private suspend fun kuwoUserPlaylistTracks(id: String, start: Int, size: Int): ProviderPage<MusicTrack> {
         val session = com.milu.music.providers.account.ProviderAccounts.account(MusicProviderId.KUWO)
             ?: return ProviderPage(emptyList())
         val uid = session.userId

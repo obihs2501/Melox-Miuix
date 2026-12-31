@@ -465,7 +465,7 @@ object ProviderLogin {
         return ProviderQrSession(
             token = token,
             content = "",
-            imageBase64 = Base64.getEncoder().encodeToString(image),
+            imageBase64 = java.util.Base64.getEncoder().encodeToString(image),
         )
     }
 

@@ -58,7 +58,7 @@ object ProviderAccounts {
         synchronized(this) {
             if (appContext != null) return
             appContext = context.applicationContext
-            val shared = prefs()
+            val shared = prefs() ?: return@synchronized
             MusicProviderRegistry.order.forEach { id ->
                 val raw = shared.getString(key(id), null) ?: return@forEach
                 val saved = runCatching { fromJson(JSONObject(raw)) }.getOrNull() ?: return@forEach

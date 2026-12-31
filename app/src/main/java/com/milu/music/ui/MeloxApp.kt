@@ -2057,7 +2057,7 @@ fun MeloxApp(
                                     playerContentBounds = it.boundsInRoot()
                                 },
                             ) {
-                                val measuredMiniBottom = miniPlayerTop?.takeIf {
+                                val measuredMiniBottom = miniPlayerTop?.takeIf { top ->
                                     currentRoute == AppRoute.ROOT && playerContentBounds.height > 0f && top > 0f
                                 }?.let { top ->
                                     with(density) {
