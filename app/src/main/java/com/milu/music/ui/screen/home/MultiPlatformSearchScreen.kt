@@ -952,7 +952,7 @@ private fun <T> LazyListScope.providerCategoryItems(
     rowContent: @Composable (T) -> Unit,
 ) {
     if (items.isNotEmpty()) {
-        itemsIndexed(items = items, key = { i, it -> "ms_cat_${it.keyOf()}_$i" }) { _, item ->
+        itemsIndexed(items = items, key = { i, item -> "ms_cat_${item.keyOf()}_$i" }) { _, item ->
             rowContent(item)
         }
         item(key = "ms_cat_footer") {
