@@ -23,8 +23,10 @@ object TrackDownloadHelper {
             val url = stream.url
             val extension = guessExtension(url)
             val baseName = sanitizeFileName(
-                listOf(track.artist.orEmpty(), track.title).filter { it.isNotBlank() }.joinToString(" - ")
-                    .ifBlank { track.title.orEmpty() },
+                listOfNotNull(
+                    track.artist?.takeIf { a -> a.isNotBlank() },
+                    track.title?.takeIf { s -> s.isNotBlank() },
+                ).joinToString(" - ").ifBlank { track.title.orEmpty() },
             )
             val mime = mimeFor(extension)
 
