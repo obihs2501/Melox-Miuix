@@ -73,7 +73,7 @@ Language: **中文** | [English](./README.en.md) | [日本語](./README.ja.md)
 
 - 正式版 Release：[Releases](https://github.com/obihs2501/Melox-Miuix/releases)（提交信息以 `[milu-release] ` 开头时 CI 产出签名正式包，命名 `MiluMiuix-<版本>-arm64-v8a-release.apk`）
 - 开发版 CI 构建：推送到 `main` 分支会触发 `.github/workflows/milu-baseline.yml`，完成后在对应 Actions Run 的 Artifacts 中下载 **`MiluMiuix-main-<短提交号>-debug`**（arm64-v8a debug 包，debug 签名，可直接覆盖安装同签名版本）。
-- 当前版本：`2.2.1`
+- 当前版本：`2.3.0`
 
 ## 从源码构建
 

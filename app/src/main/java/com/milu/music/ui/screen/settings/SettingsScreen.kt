@@ -524,7 +524,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_about_title),
                     summary = stringResource(
                         R.string.settings_about_summary,
-                        BuildConfig.VERSION_NAME.ifBlank { "2.2.1" },
+                        BuildConfig.VERSION_NAME.ifBlank { "2.3.0" },
                     ),
                     startAction = { SettingsRowIcon(infoIcon) },
                     onClick = onOpenAbout,
