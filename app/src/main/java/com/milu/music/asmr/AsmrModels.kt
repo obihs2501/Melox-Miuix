@@ -2,6 +2,7 @@ package com.milu.music.asmr
 
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.model.MusicTrack
+import com.milu.music.providers.playback.isProviderMediaUri
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -58,9 +59,9 @@ internal fun String.alistTrackPath(): String? {
 internal fun String.isAsmrSpaceTrack(): Boolean =
     asmrTrackRef() != null || alistTrackPath() != null
 
-/** True for any remote track playable by the unified ExoPlayer pipeline (NetEase, ASMR.one, or ASMR.gay/AList). */
+/** True for any remote track playable by the unified ExoPlayer pipeline (NetEase, ASMR, or provider media). */
 internal fun String.isPlayableRemoteTrack(): Boolean =
-    cloudSongId() != null || isAsmrSpaceTrack()
+    cloudSongId() != null || isAsmrSpaceTrack() || isProviderMediaUri()
 
 internal fun alistStableId(path: String): Long {
     val h1 = path.hashCode().toLong()

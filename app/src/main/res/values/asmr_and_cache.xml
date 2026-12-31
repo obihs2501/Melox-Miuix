@@ -5,6 +5,7 @@
     <string name="audio_cache_limit_title">本地缓存上限</string>
     <string name="audio_cache_limit_summary">边播边缓存已听歌曲，超出上限自动清理最久未播放内容</string>
     <string name="audio_cache_limit_off">关闭</string>
+    <string name="audio_cache_limit_unlimited">不限</string>
     <string name="audio_cache_clear_title">清理音频缓存</string>
     <string name="audio_cache_used_summary">当前已使用 %1$s</string>
     <string name="audio_cache_clear_summary">将清除已缓存的 %1$s 音频文件，不会影响歌单与收藏。</string>

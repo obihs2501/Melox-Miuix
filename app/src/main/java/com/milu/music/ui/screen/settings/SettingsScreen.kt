@@ -40,6 +40,8 @@ import com.milu.music.asmr.AsmrApiClient
 import com.milu.music.model.AppSettings
 import com.milu.music.model.BottomBarStyle
 import com.milu.music.model.ThemeMode
+import com.milu.music.providers.MusicProviderId
+import com.milu.music.providers.MusicProviderRegistry
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.OverlayDialog
@@ -94,6 +96,8 @@ fun SettingsScreen(
     onOpenLxSources: () -> Unit,
     onOpenListeningStatistics: () -> Unit,
     scrollBehavior: ScrollBehavior,
+    activeProvider: MusicProviderId = MusicProviderId.NETEASE,
+    onProviderSelected: (MusicProviderId) -> Unit = {},
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     asmrSpaceEnabled: Boolean = settings.asmrSpaceEnabled,
@@ -165,6 +169,8 @@ fun SettingsScreen(
 
     val cacheLimitLabel = when (settings.audioCacheLimitMb) {
         0 -> null
+        com.milu.music.cloud.AUDIO_CACHE_LIMIT_UNLIMITED ->
+            stringResource(R.string.audio_cache_limit_unlimited)
         in 1024..Int.MAX_VALUE -> "${settings.audioCacheLimitMb / 1024} GB"
         else -> "${settings.audioCacheLimitMb} MB"
     }
@@ -268,6 +274,34 @@ fun SettingsScreen(
                         onClick = onOpenListeningStatistics,
                     )
                 }
+            }
+        }
+
+        item(key = "platform_title") {
+            SmallTitle(text = stringResource(R.string.settings_section_platforms))
+        }
+        item(key = "platforms") {
+            SettingsCard {
+                OverlayDropdownPreference(
+                    title = stringResource(R.string.settings_platform_title),
+                    summary = stringResource(
+                        if (activeProvider == MusicProviderId.NETEASE) {
+                            R.string.settings_platform_netease_summary
+                        } else {
+                            R.string.settings_platform_provider_summary
+                        },
+                    ),
+                    startAction = { SettingsRowIcon(accountIcon) },
+                    entry = DropdownEntry(
+                        items = MusicProviderRegistry.order.map { provider ->
+                            DropdownItem(
+                                text = MusicProviderRegistry.displayName(provider),
+                                selected = activeProvider == provider,
+                                onClick = { if (provider != activeProvider) onProviderSelected(provider) },
+                            )
+                        },
+                    ),
+                )
             }
         }
 

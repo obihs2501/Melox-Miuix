@@ -232,6 +232,18 @@
     <string name="back">Quay lại</string>
     <string name="close">Đóng</string>
 
+    <string name="settings_section_platforms">Dịch vụ âm nhạc</string>
+    <string name="settings_platform_title">Dịch vụ đang dùng</string>
+    <string name="settings_platform_netease_summary">Duyệt và phát trong Melox</string>
+    <string name="settings_platform_provider_summary">Tìm kiếm và phát trong Melox; bài trả phí có thể không phát được</string>
+    <string name="provider_search_hint">Tìm trên %1$s</string>
+    <string name="provider_search_idle">Tìm trên %1$s và nhấn kết quả để phát trong Melox</string>
+    <string name="provider_search_loading">Đang tìm kiếm…</string>
+    <string name="provider_search_empty">Không có kết quả</string>
+    <string name="provider_search_error">Tìm kiếm thất bại. Hãy kiểm tra kết nối và thử lại.</string>
+    <string name="provider_search_retry">Thử lại</string>
+    <string name="provider_search_load_more">Tải thêm</string>
+    <string name="provider_search_loading_more">Đang tải…</string>
     <string name="settings_section_appearance">Màn hình chính</string>
     <string name="settings_immersive_mode_title">Chế độ toàn màn hình</string>
     <string name="settings_immersive_mode_summary">Ẩn thanh trạng thái và đơn giản hóa trình phát. Nhấn giữ nút Phát/Tạm dừng trong trình phát để bật hoặc tắt chế độ này</string>
@@ -543,7 +555,7 @@
 
     <string name="about_version">%1$s · Bản dẫn xuất</string>
     <string name="about_derived_title">Bản dẫn xuất</string>
-    <string name="about_derived_summary">Đây là bản dẫn xuất của Melox, không phải bản phát hành chính thức từ thượng nguồn. Được phân phối theo GPLv3.</string>
+    <string name="about_derived_summary">Đây là bản dẫn xuất của Melox, không phải bản phát hành chính thức từ thượng nguồn. Phân phối theo AGPL-3.0-or-later; mã nguồn tương ứng và điều khoản bảo hành có trong kho mã nguồn.</string>
     <string name="about_version_label">Phiên bản</string>
     <string name="about_branch_label">Nhánh</string>
     <string name="about_commit_label">Commit</string>
@@ -556,7 +568,7 @@
     <string name="about_github_label">Github</string>
     <string name="about_telegram_label">Telegram</string>
     <string name="about_license_title">Giấy phép</string>
-    <string name="about_license_summary">GPLv3 (GNU General Public License v3.0)</string>
+    <string name="about_license_summary">AGPL-3.0-or-later (GNU Affero General Public License v3.0 or later)</string>
     <string name="about_credit_inefy_title">觅律 · Inefy-03/Melox</string>
     <string name="about_credit_inefy_summary">Nền tảng thượng nguồn @ fae1eb2</string>
     <string name="about_credit_melox_third_title">弥乐 · MeloX-Third/MeloX-Android</string>

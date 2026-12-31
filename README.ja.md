@@ -8,7 +8,7 @@
 
 ![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat&logo=android&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-1.13.0-blue?style=flat)
-![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-4F6BED?style=flat)
+![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc08-4F6BED?style=flat)
 ![Media3](https://img.shields.io/badge/Media3-1.12.0--rc01-4F6BED?style=flat)
 
 Language: [中文](./README.md) | [English](./README.en.md) | **日本語**
@@ -27,6 +27,8 @@ Language: [中文](./README.md) | [English](./README.en.md) | **日本語**
 
 - NetEase Cloud Music オンライン再生：QR / 電話番号 / Web ログイン、検索、毎日のおすすめ、新曲、ランキング、プレイリスト、プライベートローム、レーダー、ポッドキャスト、ラジオ、ハートモード、類似曲
 - アルバム詳細とアーティストページ（人気曲、アルバム、全曲のページング読み込み）
+- マルチプラットフォーム音源：右上のメニューで切り替え。Bilibili、QQ 音楽、Kugou、Kuwo、Bodian はアプリ内検索と再生に対応（無料曲は直接再生、Bilibili 以外で再生できない場合はインポート済みの LX カスタム音源で解決を試行）。切り替え時は再生を停止し前のキューを消去
+- オーディオキャッシュ：上限を設定可能（無制限を含む）、ワンタップで削除
 - クラウドプレイリスト管理、プレイリスト選択
 - クラウド歌詞（逐語歌詞、翻訳、ルビ）
 - LX カスタム音源スクリプト
@@ -64,4 +66,4 @@ GitHub Actions（`.github/workflows/milu-baseline.yml`）でビルドします�
 
 ## ライセンス
 
-GPLv3（[LICENSE](./LICENSE)）。本プロジェクトは派生フォークであり、上流の公式リリースではありません。
+AGPL-3.0-or-later（[LICENSE](./LICENSE)）。本プロジェクトは派生フォークであり、上流の公式リリースではありません。プラットフォームのメタデータ／引き継ぎアダプターの一部は AuraPlayer / AliveSmusic の AGPL-3.0-or-later コードを参考にしており、各ファイルと [NOTICE](./NOTICE) に出典を記載しています。アプリ内で再生できるのは現在 NetEase のみで、他のサービスは公式アプリまたはウェブサイトへ引き継ぎます。

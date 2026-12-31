@@ -1,10 +1,11 @@
 # Miuix Android Integration
 
-Melox resolves the official Android artifacts for [Miuix `0.9.5-rc06`](https://github.com/compose-miuix-ui/miuix/releases/tag/v0.9.5-rc06)
-from upstream commit `5c732e1181e5d7d1d19b36fcd1c93fdc6cc5014e` through the bundled
+Melox resolves the official Android artifacts for [Miuix `0.9.5-rc08`](https://github.com/compose-miuix-ui/miuix/releases/tag/v0.9.5-rc08)
+from upstream commit [`14a5fe7c`](https://github.com/compose-miuix-ui/miuix/commit/14a5fe7c8f897f65f3041bc3348b19a1b7fc89cd) through the bundled
 `maven/` repository. It mirrors the nine Android AARs and their
-Gradle and Maven metadata byte for byte from Maven Central. Compose is aligned
-to `1.13.0` and Kotlin to `2.5.0`.
+Gradle and Maven metadata byte for byte from Maven Central. The tracked
+`maven-sha256.txt` records Central SHA-256 checksums for every mirrored POM,
+Gradle module, and AAR. Compose is aligned to `1.13.0` and Kotlin to `2.5.0`.
 The AndroidX UI artifact keeps the [detached-owner fix](../compose-ui/README.md)
 on the matching `1.13.0` version.
 
@@ -33,17 +34,17 @@ minor version 0 to 2. All 50 selected upstream source hashes and all 50 transfor
 local hashes were verified against this commit. The manifest records this audit.
 
 
-## Historical RC02 snapshot rebuild
+## RC08 snapshot rebuild
 
 Requirements: Python 3, Git, JDK 21 and the Android SDK/toolchain configured for
 Melox. Run the script in a Melox revision configured for
-`0.9.5-rc02-melox-a0d90ac`, with an upstream clone containing `a0d90ac`:
+`0.9.5-rc08-melox-14a5fe7`, with an upstream clone containing `14a5fe7`:
 
 ```sh
 python3 third_party/miuix/rebuild.py /path/to/miuix
 ```
 
-The script also accepts the [pinned GitHub source archive](https://codeload.github.com/compose-miuix-ui/miuix/legacy.tar.gz/a0d90ac887134dbebd6d0e17eed03a3d7c53de5a)
+The script also accepts the [pinned GitHub source archive](https://codeload.github.com/compose-miuix-ui/miuix/legacy.tar.gz/14a5fe7c8f897f65f3041bc3348b19a1b7fc89cd)
 and verifies its SHA-256. Gradle builds the nine Android AARs and generates
 the matching Maven POMs from the pinned source. The build reads only `sdk.dir`
 from Melox's local configuration when present. It omits demos and baseline

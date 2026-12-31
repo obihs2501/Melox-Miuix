@@ -91,6 +91,8 @@ import com.milu.music.model.DynamicColorSource
 import com.milu.music.model.PlaybackBackgroundStyle
 import com.milu.music.model.usesDarkPlaybackBackground
 import com.milu.music.model.MusicTrack
+import com.milu.music.providers.MusicProviderId
+import com.milu.music.providers.MusicProviderRegistry
 import com.milu.music.ui.component.animation.InteractiveHighlight
 import com.milu.music.ui.component.playback.playerSheetBarAlpha
 import com.milu.music.ui.component.playback.playerSheetMiniContentAlpha
@@ -175,6 +177,7 @@ import com.milu.music.ui.screen.home.CloudHomeListKind
 import com.milu.music.ui.screen.home.CloudHomeListScreen
 import com.milu.music.ui.screen.home.HomeAccountChip
 import com.milu.music.ui.screen.home.HomeScreen
+import com.milu.music.ui.screen.home.ProviderScreen
 import com.milu.music.ui.screen.home.homeGreetingRes
 import com.milu.music.ui.screen.home.rememberCloudHomeAccountKey
 import com.milu.music.ui.screen.home.rememberCloudHomeAccountNickname
@@ -228,7 +231,11 @@ import com.milu.music.ui.component.library.LocalSongListArtworkVisible
 import com.milu.music.ui.component.library.LocalSongListFileNameVisible
 import com.milu.music.ui.component.library.LocalSongListDurationVisible
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Scaffold
+import com.milu.music.ui.component.OverlayIconDropdownMenu
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.IconButton
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
@@ -445,6 +452,8 @@ fun MeloxApp(
     var currentRoute by rememberSaveable(
         stateSaver = Saver<AppRoute, AppRoute>(save = { it }, restore = { it.restoredRoute() }),
     ) { mutableStateOf(AppRoute.ROOT) }
+    var activeProviderWireName by rememberSaveable { mutableStateOf(MusicProviderId.NETEASE.wireName) }
+    val activeProvider = MusicProviderRegistry.parse(activeProviderWireName) ?: MusicProviderId.NETEASE
     var showEqualizer by rememberSaveable(currentRoute) { mutableStateOf(false) }
     var returnToPlayerFromEqualizer by rememberSaveable(currentRoute) { mutableStateOf(false) }
     var sidebarEntryRoute by rememberSaveable { mutableStateOf<AppRoute?>(null) }
@@ -757,6 +766,7 @@ fun MeloxApp(
         val songsScrollBehavior = rememberSearchTopBarScrollBehavior(songSearchVisible)
         val settingsScrollBehavior = MiuixScrollBehavior()
         val themeSettingsScrollBehavior = MiuixScrollBehavior()
+        val libraryScrollBehavior = MiuixScrollBehavior()
         val openPlaylistPicker: (List<MusicTrack>) -> Unit = { tracks ->
             if ((playlistState.loaded || cloudPlaylists.signedIn) && tracks.isNotEmpty()) {
                 playlistPickerOnAdded = null
@@ -1070,7 +1080,8 @@ fun MeloxApp(
                     .fillMaxSize()
                     .overScrollHorizontal()
                     .trackFixedWallpaperMotion(),
-                userScrollEnabled = !(landscape && requestedBottomBarStyle == BottomBarStyle.GLASS) && rootPagerUserScrollEnabled(
+                userScrollEnabled = activeProvider == MusicProviderId.NETEASE &&
+                    !(landscape && requestedBottomBarStyle == BottomBarStyle.GLASS) && rootPagerUserScrollEnabled(
                     selectedPage = playerPagerState.selectedPage,
                     homeRecommendationGestureActive = homeRecommendationGestureActive,
                 ),
@@ -1097,12 +1108,45 @@ fun MeloxApp(
                         useSmallTopAppBar = useSmallTopAppBar,
                         actions = {
                             if (!asmrSpace) {
-                                HomeAccountChip(
-                                    nickname = rememberCloudHomeAccountNickname(),
-                                    onClick = { currentRoute = AppRoute.CLOUD },
-                                )
+                                OverlayIconDropdownMenu(
+                                    modifier = Modifier.topBarIconSize(),
+                                    entry = DropdownEntry(
+                                        items = MusicProviderRegistry.order.map { provider ->
+                                            DropdownItem(
+                                                text = MusicProviderRegistry.displayName(provider),
+                                                selected = activeProvider == provider,
+                                                enabled = activeProvider != provider,
+                                                onClick = {
+                                                    if (provider != activeProvider) {
+                                                        // Clear audio before any new provider state becomes visible.
+                                                        viewModel.clearQueue()
+                                                        roamTrackUris = emptySet()
+                                                        roamRefilledTrack = null
+                                                        homeSearchVisible = false
+                                                        songSearchVisible = false
+                                                        librarySearchVisible = false
+                                                        currentRoute = AppRoute.ROOT
+                                                        activeProviderWireName = provider.wireName
+                                                        rootScope.launch { pagerState.scrollToPage(HOME_TAB_INDEX) }
+                                                    }
+                                                },
+                                            )
+                                        },
+                                    ),
+                                ) {
+                                    Text(
+                                        text = MusicProviderRegistry.displayName(activeProvider),
+                                        style = MiuixTheme.textStyles.body2,
+                                    )
+                                }
+                                if (activeProvider == MusicProviderId.NETEASE) {
+                                    HomeAccountChip(
+                                        nickname = rememberCloudHomeAccountNickname(),
+                                        onClick = { currentRoute = AppRoute.CLOUD },
+                                    )
+                                }
                             }
-                            IconButton(onClick = {
+                            if (activeProvider == MusicProviderId.NETEASE) IconButton(onClick = {
                                 homeSearchVisible = true
                                 homeSearchFocused = true
                             }) {
@@ -1135,7 +1179,15 @@ fun MeloxApp(
                         },
                     ) { contentPadding, scrollBehavior ->
                         val homeSearchDraft = LocalGlassSearchQuery.current
-                        if (asmrSpace) {
+                        if (activeProvider != MusicProviderId.NETEASE) {
+                            ProviderScreen(
+                                provider = activeProvider,
+                                contentPadding = contentPadding,
+                                scrollBehavior = scrollBehavior,
+                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                onPlayTracks = { tracks, index -> viewModel.playTracks(tracks, index) },
+                            )
+                        } else if (asmrSpace) {
                             if (homeSearchDraft != null) {
                                 AsmrSearchResultsScreen(
                                     query = homeSearchDraft,
@@ -1250,6 +1302,22 @@ fun MeloxApp(
                     }
 
                     SONGS_TAB_INDEX -> {
+                        if (activeProvider != MusicProviderId.NETEASE) {
+                            PlayerPage(
+                                title = musicTitle,
+                                outerPadding = outerPadding,
+                                scrollBehavior = libraryScrollBehavior,
+                                useSmallTopAppBar = useSmallTopAppBar,
+                            ) { contentPadding, scrollBehavior ->
+                                ProviderScreen(
+                                    provider = activeProvider,
+                                    contentPadding = contentPadding,
+                                    scrollBehavior = scrollBehavior,
+                                    currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                    onPlayTracks = { tracks, index -> viewModel.playTracks(tracks, index) },
+                                )
+                            }
+                        } else {
                         val discoverPagerState = rememberPagerState(
                             initialPage = DiscoverCategory.entries.indexOf(discoverPlaylists.category).coerceAtLeast(0),
                             pageCount = { DiscoverCategory.entries.size },
@@ -1381,9 +1449,27 @@ fun MeloxApp(
                                 )
                             }
                         }
+                        }
                     }
 
-                    LIBRARY_TAB_INDEX -> libraryContent(outerPadding, AppRoute.ROOT, {})
+                    LIBRARY_TAB_INDEX -> if (activeProvider == MusicProviderId.NETEASE) {
+                        libraryContent(outerPadding, AppRoute.ROOT, {})
+                    } else {
+                        PlayerPage(
+                            title = libraryTitle,
+                            outerPadding = outerPadding,
+                            scrollBehavior = libraryScrollBehavior,
+                            useSmallTopAppBar = useSmallTopAppBar,
+                        ) { contentPadding, scrollBehavior ->
+                            ProviderScreen(
+                                provider = activeProvider,
+                                contentPadding = contentPadding,
+                                scrollBehavior = scrollBehavior,
+                                currentTrackContentUri = compactPlayback.currentItem?.contentUri,
+                                onPlayTracks = { tracks, index -> viewModel.playTracks(tracks, index) },
+                            )
+                        }
+                    }
 
                     SETTINGS_TAB_INDEX -> PlayerPage(
                         title = settingsTitle,
@@ -1414,6 +1500,17 @@ fun MeloxApp(
                                 currentRoute = AppRoute.LISTENING_STATISTICS
                             },
                             scrollBehavior = scrollBehavior,
+                            activeProvider = activeProvider,
+                            onProviderSelected = { provider ->
+                                if (provider != activeProvider) {
+                                    viewModel.clearQueue()
+                                    roamTrackUris = emptySet()
+                                    roamRefilledTrack = null
+                                    activeProviderWireName = provider.wireName
+                                    currentRoute = AppRoute.ROOT
+                                    rootScope.launch { pagerState.scrollToPage(HOME_TAB_INDEX) }
+                                }
+                            },
                             contentPadding = contentPadding,
                             asmrSpaceEnabled = asmrSpace,
                             onAsmrSpaceEnabledChange = { enabled ->

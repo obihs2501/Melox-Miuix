@@ -8,7 +8,7 @@
 
 ![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat&logo=android&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-1.13.0-blue?style=flat)
-![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-4F6BED?style=flat)
+![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc08-4F6BED?style=flat)
 ![Media3](https://img.shields.io/badge/Media3-1.12.0--rc01-4F6BED?style=flat)
 
 Language: [中文](./README.md) | **English** | [日本語](./README.ja.md)
@@ -27,6 +27,8 @@ The fork uses its own application ID (`com.milu.music`), so it can be installed 
 
 - NetEase Cloud Music streaming: QR / phone / web login, search, daily recommendations, new songs, charts, playlists, private roam, radar, podcasts, song radio, heart mode and similar songs
 - In-app album details and artist profile pages (popular songs, albums, paginated full song list)
+- Multi-platform sources: switch providers from the top-right menu; Bilibili, QQ Music, Kugou, Kuwo and Bodian support in-app search and playback (free tracks play directly; when a non-Bilibili provider cannot resolve a track, imported LX custom sources are tried as a fallback); switching providers stops playback and clears the previous queue
+- Audio cache: configurable size limit including unlimited, with one-tap clearing
 - Cloud playlist management and playlist picker
 - Cloud lyrics with word timing, translation and romanization
 - Custom LX music source scripts
@@ -64,4 +66,4 @@ Release builds require signing entries in `local.properties` and a commit messag
 
 ## License
 
-GPLv3, see [LICENSE](./LICENSE). This is a derived fork, not an official upstream release.
+AGPL-3.0-or-later, see [LICENSE](./LICENSE). This is a derived fork, not an official upstream release. Some platform metadata and handoff adapters are adapted from AuraPlayer / AliveSmusic under AGPL-3.0-or-later; per-file references are preserved and summarized in [NOTICE](./NOTICE). NetEase is the only provider currently played inside the app; other platforms hand off to their official apps or websites.

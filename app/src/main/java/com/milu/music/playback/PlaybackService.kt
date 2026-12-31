@@ -42,6 +42,8 @@ import com.milu.music.cloud.CloudFailureCounter
 import com.milu.music.cloud.CloudPlaybackFailure
 import com.milu.music.cloud.FailureAction
 import com.milu.music.cloud.cloudSongId
+import com.milu.music.providers.playback.isProviderMediaUri
+import com.milu.music.providers.playback.providerMediaStableId
 import com.milu.music.data.library.AudioPropertiesReader
 import com.milu.music.data.playback.ListeningRecorder
 import com.milu.music.data.playback.PlaybackSnapshotStore
@@ -809,7 +811,9 @@ class PlaybackService : MediaSessionService() {
         val matchesCloud = queueItem.contentUri.cloudSongId() == failure.id
         val matchesAsmr = queueItem.contentUri.asmrTrackRef()?.workId == failure.id ||
             queueItem.contentUri.alistTrackPath()?.let(::alistStableId) == failure.id
-        if (!matchesCloud && !matchesAsmr) return
+        val matchesProvider = queueItem.contentUri.isProviderMediaUri() &&
+            providerMediaStableId(queueItem.contentUri) == failure.id
+        if (!matchesCloud && !matchesAsmr && !matchesProvider) return
         val requested = owner.playWhenReady
         val index = owner.currentMediaItemIndex
         // Media3 enters IDLE after onPlayerError. Never skip for a stale error or a paused restore.

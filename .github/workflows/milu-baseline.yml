@@ -45,8 +45,8 @@ jobs:
           import re, sys
           from pathlib import Path
           report = Path(sys.argv[1]).read_text()
-          for coordinate in ('top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc06',
-                             'top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc06',
+          for coordinate in ('top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc08',
+                             'top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc08',
                              'androidx.compose.ui:ui-android:1.13.0-melox'):
               module, version = coordinate.rsplit(':', 1)
               selected = re.escape(module) + r':(?:\S+ -> )?' + re.escape(version)

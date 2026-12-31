@@ -57,6 +57,12 @@ class MeloxApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.milu.music.providers.playback.ProviderPlayback.installLxFallback { request ->
+            val result = lxAudioResolver.resolveExternal(request)
+            (result as? com.milu.cloud.api.CloudAudioResult.Stream)?.let {
+                com.milu.music.providers.playback.ResolvedProviderStream(it.url, it.headers)
+            }
+        }
         fairMemoryManager = FairMemoryManager(::trimImageCaches)
         fairMemoryManager.register(this)
     }

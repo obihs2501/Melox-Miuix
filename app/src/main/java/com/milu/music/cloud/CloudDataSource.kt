@@ -17,6 +17,10 @@ import com.milu.music.MeloxApplication
 import com.milu.music.asmr.alistStableId
 import com.milu.music.asmr.alistTrackPath
 import com.milu.music.asmr.asmrTrackRef
+import com.milu.music.providers.playback.ProviderPlayback
+import com.milu.music.providers.playback.isProviderMediaUri
+import com.milu.music.providers.playback.providerMediaCacheKey
+import com.milu.music.providers.playback.providerMediaStableId
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.IOException
@@ -142,6 +146,9 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
         raw.alistTrackPath()?.let { path ->
             return@CacheKeyFactory "alist:${alistStableId(path)}"
         }
+        providerMediaCacheKey(raw)?.let { key ->
+            return@CacheKeyFactory "provider:$key"
+        }
         spec.key ?: raw
     }
 
@@ -256,6 +263,12 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
                 }
             }
 
+            if (rawUri.isProviderMediaUri()) {
+                val stableId = providerMediaStableId(rawUri)
+                activeId = stableId
+                return openProviderStream(dataSpec, rawUri, stableId)
+            }
+
             val id = rawUri.cloudSongId() ?: throw IOException("Unsupported media source")
             activeId = id
             val quality = preferences.quality
@@ -306,6 +319,45 @@ internal class CloudDataSourceFactory(context: Context) : DataSource.Factory {
                     throw CloudPlaybackFailure(id, reason)
                 } catch (_: Exception) {
                     throw CloudPlaybackFailure(id, CloudAudioError.NetworkError)
+                }
+            }
+        }
+
+        private fun openProviderStream(dataSpec: DataSpec, rawUri: String, stableId: Long): Long {
+            fun resolve(forceRefresh: Boolean): CloudAudioResult.Stream = try {
+                val resolved = ProviderPlayback.resolver.resolve(rawUri, forceRefresh, preferences.quality)
+                CloudAudioResult.Stream(resolved.url, preferences.quality, resolved.headers)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException()
+            } catch (failure: Exception) {
+                val reason = if (failure.message?.startsWith("HTTP_") == true) {
+                    CloudAudioError.NetworkError
+                } else {
+                    CloudAudioError.NoMatch
+                }
+                throw CloudPlaybackFailure(stableId, reason)
+            }
+
+            var stream = resolve(false)
+            var retried = false
+            while (true) {
+                try {
+                    return network.open(dataSpec.withUri(Uri.parse(stream.url)).withRequestHeaders(stream.headers))
+                } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                    if (!retried && e.responseCode in setOf(401, 403, 404)) {
+                        retried = true
+                        ProviderPlayback.resolver.invalidate(rawUri)
+                        stream = resolve(true)
+                        continue
+                    }
+                    val reason = when (e.responseCode) {
+                        403, 404 -> CloudAudioError.NoMatch
+                        else -> CloudAudioError.NetworkError
+                    }
+                    throw CloudPlaybackFailure(stableId, reason)
+                } catch (_: Exception) {
+                    throw CloudPlaybackFailure(stableId, CloudAudioError.NetworkError)
                 }
             }
         }

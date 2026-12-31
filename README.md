@@ -8,7 +8,7 @@
 
 ![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat&logo=android&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-1.13.0-blue?style=flat)
-![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-4F6BED?style=flat)
+![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc08-4F6BED?style=flat)
 ![Media3](https://img.shields.io/badge/Media3-1.12.0--rc01-4F6BED?style=flat)
 
 Language: **中文** | [English](./README.en.md) | [日本語](./README.ja.md)
@@ -27,6 +27,8 @@ Language: **中文** | [English](./README.en.md) | [日本語](./README.ja.md)
 
 - 网易云音乐在线播放：账号登录（扫码 / 手机号 / 网页授权）、搜索、每日推荐、新歌、排行榜、推荐歌单、我的歌单、私人漫游、私人雷达、播客、歌曲电台、心动模式、相似歌曲
 - 专辑与歌手页：应用内专辑详情、歌手个人页（热门歌曲、专辑列表、全部歌曲分页加载）
+- 多平台音源：右上角切换平台，支持哔哩哔哩、QQ 音乐、酷狗、酷我、波点音乐的应用内搜索与播放（免登录曲目可直接播放；非 B 站平台无法直接播放时会尝试用已导入的 LX 自定义音源解析）；切换平台时停止播放并清空旧队列
+- 音频缓存：可设置缓存上限（含“不限”），边播边缓存并支持一键清理
 - 歌单管理：云端歌单、添加到歌单、播放队列管理
 - 歌词：云端歌词、逐字歌词、翻译与音译
 - 自定义音源：支持导入 LX 自定义音源脚本解析歌曲
@@ -69,4 +71,4 @@ Release 构建需要在 `local.properties` 中配置签名信息（`melox.keysto
 
 ## 许可
 
-本项目遵循 GPLv3 许可证，详见 [LICENSE](./LICENSE)。本项目是觅律 Melox 的衍生版本，并非上游官方发布版本。
+本项目遵循 AGPL-3.0-or-later，详见 [LICENSE](./LICENSE)。本项目是觅律 Melox 的衍生版本，并非上游官方发布版本。部分平台适配代码基于 AuraPlayer / AliveSmusic（AGPL-3.0-or-later）改编，具体来源见各源文件及 [NOTICE](./NOTICE)。网易云音乐支持应用内播放；其他平台当前提供官方服务跳转，不在应用内解析音源。

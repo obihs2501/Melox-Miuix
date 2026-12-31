@@ -93,6 +93,7 @@ internal fun PlaybackBehaviorScreen(
 
     val cacheOptionLabels = AUDIO_CACHE_LIMIT_MB_OPTIONS.map { mb ->
         when {
+            mb == com.milu.music.cloud.AUDIO_CACHE_LIMIT_UNLIMITED -> stringResource(R.string.audio_cache_limit_unlimited)
             mb <= 0 -> stringResource(R.string.audio_cache_limit_off)
             mb >= 1024 -> "${mb / 1024} GB"
             else -> "$mb MB"

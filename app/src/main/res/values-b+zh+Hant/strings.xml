@@ -223,6 +223,18 @@
     <string name="back">返回</string>
     <string name="close">關閉</string>
 
+    <string name="settings_section_platforms">音樂平台</string>
+    <string name="settings_platform_title">目前平台</string>
+    <string name="settings_platform_netease_summary">在弥乐內瀏覽和播放</string>
+    <string name="settings_platform_provider_summary">在弥乐內搜尋和播放；付費曲目可能無法播放</string>
+    <string name="provider_search_hint">搜尋%1$s</string>
+    <string name="provider_search_idle">搜尋%1$s，點選結果即可在弥乐內播放</string>
+    <string name="provider_search_loading">正在搜尋…</string>
+    <string name="provider_search_empty">沒有找到結果</string>
+    <string name="provider_search_error">搜尋失敗，請檢查網路後重試</string>
+    <string name="provider_search_retry">重試</string>
+    <string name="provider_search_load_more">載入更多</string>
+    <string name="provider_search_loading_more">載入中…</string>
     <string name="settings_section_appearance">主介面</string>
     <string name="settings_immersive_mode_title">沉浸模式</string>
     <string name="settings_immersive_mode_summary">隱藏狀態列與精簡播放介面，可透過播放頁長按播放/暫停按鈕切換</string>
@@ -528,7 +540,7 @@
 
     <string name="about_version">%1$s · 派生版本</string>
     <string name="about_derived_title">派生版本</string>
-    <string name="about_derived_summary">本應用是 Melox 的派生版本，並非上游官方發布版本。基於 GPLv3 授權條款分發。</string>
+    <string name="about_derived_summary">本應用是 Melox 的派生版本，並非上游官方發布版本。依 AGPL-3.0-or-later 分發；對應原始碼與免責條款請參閱原始碼儲存庫。</string>
     <string name="about_version_label">版本</string>
     <string name="about_branch_label">分支</string>
     <string name="about_commit_label">提交</string>
@@ -541,7 +553,7 @@
     <string name="about_github_label">Github</string>
     <string name="about_telegram_label">Telegram</string>
     <string name="about_license_title">開源授權</string>
-    <string name="about_license_summary">GPLv3（GNU 通用公眾授權條款第 3 版）</string>
+    <string name="about_license_summary">AGPL-3.0-or-later（GNU Affero 通用公眾授權條款第 3 版或更高版本）</string>
     <string name="about_credit_inefy_title">覓律 · Inefy-03/Melox</string>
     <string name="about_credit_inefy_summary">上游基礎版本 @ fae1eb2</string>
     <string name="about_credit_melox_third_title">彌樂 · MeloX-Third/MeloX-Android</string>

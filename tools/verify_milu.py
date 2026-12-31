@@ -16,8 +16,9 @@ VERSION_NAME = '2.2.1'
 VERSION_CODE = '14'
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 EXOPLAYER = 'androidx.media3:media3-exoplayer:1.12.0-rc01-melox'
+MIUIX_VERSION = '0.9.5-rc08'
 PROTECTED = {
-    'third_party': 'a72e5159e6e553c138b0621ffca0b166218a10a7',
+    'third_party': '1cb824de25f0e3b83f4941b7fb0124d9ebbae05b',
     'app/libs': '5e87b857af28125db3f0c08048f3c9c6ab4e002d',
     UI + '/component/playback': '52964e8e703be080d95b1a7bc5f4cf132c499ea3',
     UI + '/navigation': '65a4012a9be205036699f3d0f8a17194508a80e0',
@@ -45,12 +46,24 @@ def source(tree):
         check(git('rev-parse', f'{tree}:{path}') == expected, f'Protected tree changed: {path}')
     files = git('ls-tree', '-r', '--name-only', '-z', tree).rstrip('\0').split('\0')
     check(not any(f.startswith('android/') for f in files), 'Unexpected legacy android/ tree')
+    catalog = git('show', f'{tree}:gradle/libs.versions.toml')
+    check(re.search(r'^miuix\s*=\s*"' + re.escape(MIUIX_VERSION) + r'"$', catalog, re.M),
+          f'Expected Miuix version {MIUIX_VERSION}')
+    for artifact in ('miuix-ui-android', 'miuix-glass-android'):
+        path = f'third_party/miuix/maven/top/yukonga/miuix/kmp/{artifact}/{MIUIX_VERSION}/{artifact}-{MIUIX_VERSION}.pom'
+        pom = git('show', f'{tree}:{path}')
+        check(f'<version>{MIUIX_VERSION}</version>' in pom and f'<artifactId>{artifact}</artifactId>' in pom,
+              f'Unexpected vendored Miuix POM: {path}')
     # Search the specified tree directly so a clean working copy cannot mask staged changes.
     pattern = FORBIDDEN.pattern
     for expression, paths in [(pattern, ['.']), (r'androidx[.]compose|@Composable', ['cloud-api', 'cloud-melox'])]:
         result = subprocess.run(['git', 'grep', '-IlE', expression, tree, '--', *paths])
         check(result.returncode == 1, 'Forbidden text detected or git grep failed')
     gradle = git('show', f'{tree}:app/build.gradle.kts')
+    maven = 'third_party/miuix/maven/top/yukonga/miuix/kmp'
+    for artifact in ('miuix-ui-android', 'miuix-glass-android'):
+        path = f'{maven}/{artifact}/{MIUIX_VERSION}/{artifact}-{MIUIX_VERSION}.pom'
+        check(path in files, f'Missing vendored Miuix artifact: {path}')
     for group, count in [('com', 33), ('top/yukonga/miuix/kmp/upstream/glass', 18)]:
         directory = GLASS + group
         check(f'"../{directory}"' in gradle, f'Missing glass source set: {group}')

@@ -13,6 +13,7 @@ import com.milu.music.R
 import com.milu.music.model.MusicTrack
 import com.milu.music.model.PlaybackQueueItem
 import com.milu.music.model.PlaybackMode
+import com.milu.music.providers.playback.ProviderTrackRegistry
 
 private const val EXTRA_TRACK_ID = "com.milu.music.TRACK_ID"
 private const val EXTRA_CONTENT_URI = "com.milu.music.CONTENT_URI"
@@ -147,6 +148,7 @@ private fun android.database.Cursor.longOrZero(columnName: String): Long {
 }
 
 internal fun PlaybackQueueItem.toMediaItem(): MediaItem {
+    ProviderTrackRegistry.register(contentUri, title, artist, album, durationMs)
     val extras = Bundle().apply {
         trackId?.let { putLong(EXTRA_TRACK_ID, it) }
         putString(EXTRA_CONTENT_URI, contentUri)

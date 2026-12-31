@@ -163,6 +163,146 @@ internal class LxAudioResolver(
         return CloudAudioResult.Failure(CloudAudioError.NoMatch)
     }
 
+    /**
+     * Resolves a non-NetEase provider track through imported LX scripts after the provider's own
+     * resolver failed: first the script's native platform route (`tx`/`kg`/`kw`) using the
+     * provider's own track ids, then cross-platform same-song matching (`kw`/`tx`).
+     */
+    suspend fun resolveExternal(request: com.milu.music.providers.playback.ProviderLxRequest): CloudAudioResult {
+        val entries = store.enabledSources()
+        if (entries.isEmpty()) {
+            Log.i(TAG, "LX external resolve skipped: no enabled sources")
+            return CloudAudioResult.Failure(CloudAudioError.NoMatch)
+        }
+        val artists = request.artists.filter { it.isNotBlank() }
+        val query = LxTrackQuery(
+            trackId = request.stableId,
+            title = request.title,
+            artists = artists,
+            album = request.album,
+            durationMs = request.durationMs,
+        )
+        val candidates = qualityCandidates(request.quality)
+        val perRequestCap = if (entries.size > 1) MULTI_SCRIPT_REQUEST_TIMEOUT_MS else SCRIPT_REQUEST_TIMEOUT_MS
+        val preferredId = lastGoodSourceId
+        val orderedEntries = if (preferredId == null) {
+            entries
+        } else {
+            entries.sortedByDescending { if (it.id == preferredId) 1 else 0 }
+        }
+        Log.i(
+            TAG,
+            "LX external resolve provider=${request.nativePlatform ?: "?"} quality=${request.quality} " +
+                "sources=${entries.size} candidates=$candidates",
+        )
+        val deadline = SystemClock.elapsedRealtime() + TOTAL_RESOLVE_TIMEOUT_MS
+        var previewFallback: CloudAudioResult.Stream? = null
+        var crossPlatformMatches: Map<String, LxPlatformTrack>? = null
+
+        for (entry in orderedEntries) {
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= MIN_ATTEMPT_MS) break
+            val info = withTimeoutOrNull(remaining) {
+                engine.loadScript(entry.id, entry.name, entry.code)
+            }
+            if (info == null) {
+                Log.w(TAG, "LX external resolve: script ${entry.name} unavailable or timed out")
+                continue
+            }
+
+            // 1. Native route when the script supports the provider's own catalog.
+            val nativePlatform = request.nativePlatform
+            val nativeInfoJson = request.nativeMusicInfoJson
+            if (nativePlatform != null && nativeInfoJson != null) {
+                val capability = info.sources[nativePlatform]
+                if (capability != null && capability.supportsMusicUrl()) {
+                    val nativeTypes = selectQualities(capability, candidates, MAX_RESOLVE_QUALITIES_PER_PLATFORM)
+                    if (nativeTypes.isNotEmpty()) {
+                        when (
+                            val outcome = tryPlatformQualities(
+                                entry = entry,
+                                platform = nativePlatform,
+                                types = nativeTypes,
+                                musicInfoJson = nativeInfoJson,
+                                durationMs = request.durationMs,
+                                requestedQuality = request.quality,
+                                deadline = deadline,
+                                perRequestCap = perRequestCap,
+                            )
+                        ) {
+                            is PlatformAttempt.Full -> {
+                                lastGoodSourceId = entry.id
+                                Log.i(
+                                    TAG,
+                                    "LX external resolve ok: ${request.title} via ${entry.name} " +
+                                        "platform=$nativePlatform type=${outcome.type}",
+                                )
+                                return outcome.stream
+                            }
+                            is PlatformAttempt.Preview -> {
+                                if (previewFallback == null) previewFallback = outcome.stream
+                            }
+                            is PlatformAttempt.Failed -> Unit
+                        }
+                    }
+                }
+            }
+
+            // 2. Cross-platform same-song matching through `kw`/`tx`.
+            val altPlatforms = LxCrossPlatformMatcher.SUPPORTED_PLATFORMS.filter { platform ->
+                info.sources[platform]?.supportsMusicUrl() == true
+            }
+            if (artists.isNotEmpty() && altPlatforms.isNotEmpty() &&
+                deadline - SystemClock.elapsedRealtime() > MIN_ATTEMPT_MS
+            ) {
+                val matches = crossPlatformMatches ?: run {
+                    matcher.findMatches(query, LxCrossPlatformMatcher.SUPPORTED_PLATFORMS)
+                        .also { crossPlatformMatches = it }
+                }
+                for (platform in altPlatforms) {
+                    if (deadline - SystemClock.elapsedRealtime() <= MIN_ATTEMPT_MS) break
+                    val matchedTrack = matches[platform] ?: continue
+                    val capability = info.sources[platform] ?: continue
+                    val altTypes = selectQualities(capability, candidates, MAX_RESOLVE_QUALITIES_PER_PLATFORM)
+                    if (altTypes.isEmpty()) continue
+                    val altInfoJson = LxCrossPlatformMatcher.buildPlatformMusicInfoJson(matchedTrack)
+                    when (
+                        val outcome = tryPlatformQualities(
+                            entry = entry,
+                            platform = platform,
+                            types = altTypes,
+                            musicInfoJson = altInfoJson,
+                            durationMs = request.durationMs,
+                            requestedQuality = request.quality,
+                            deadline = deadline,
+                            perRequestCap = perRequestCap,
+                        )
+                    ) {
+                        is PlatformAttempt.Full -> {
+                            lastGoodSourceId = entry.id
+                            Log.i(
+                                TAG,
+                                "LX external resolve ok: ${request.title} via ${entry.name} " +
+                                    "platform=$platform type=${outcome.type}",
+                            )
+                            return outcome.stream
+                        }
+                        is PlatformAttempt.Preview -> {
+                            if (previewFallback == null) previewFallback = outcome.stream
+                        }
+                        is PlatformAttempt.Failed -> Unit
+                    }
+                }
+            }
+        }
+        if (previewFallback != null) {
+            Log.w(TAG, "LX external resolve: only preview available for ${request.title}")
+            return previewFallback
+        }
+        Log.w(TAG, "LX external resolve failed for ${request.title}")
+        return CloudAudioResult.Failure(CloudAudioError.NoMatch)
+    }
+
     private sealed interface PlatformAttempt {
         data class Full(val stream: CloudAudioResult.Stream, val type: String) : PlatformAttempt
         data class Preview(val stream: CloudAudioResult.Stream, val type: String) : PlatformAttempt

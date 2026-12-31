@@ -201,10 +201,10 @@ internal fun PlayerScaffold(
         settingsLabel,
     ) {
         listOf(
-            NavigationItem(label = homeLabel, icon = MiuixIcons.Symbol.HomeScreen.toImageVector()),
+            NavigationItem(label = homeLabel, icon = MiuixIcons.Symbol.HomeFill.toImageVector()),
             NavigationItem(label = songsLabel, icon = MiuixIcons.Symbol.Compass.toImageVector()),
             NavigationItem(label = libraryLabel, icon = MiuixIcons.Symbol.Album1.toImageVector()),
-            NavigationItem(label = settingsLabel, icon = MiuixIcons.Symbol.AppSettings.toImageVector()),
+            NavigationItem(label = settingsLabel, icon = MiuixIcons.Symbol.SettingsFill.toImageVector()),
         )
     }
     val windowSize = adaptiveWindowSize()

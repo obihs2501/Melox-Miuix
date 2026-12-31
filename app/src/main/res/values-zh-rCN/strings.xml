@@ -223,6 +223,18 @@
     <string name="back">返回</string>
     <string name="close">关闭</string>
 
+    <string name="settings_section_platforms">音乐平台</string>
+    <string name="settings_platform_title">当前平台</string>
+    <string name="settings_platform_netease_summary">在弥乐内浏览和播放</string>
+    <string name="settings_platform_provider_summary">在弥乐内搜索和播放；付费曲目可能无法播放</string>
+    <string name="provider_search_hint">搜索%1$s</string>
+    <string name="provider_search_idle">搜索%1$s，点击结果即可在弥乐内播放</string>
+    <string name="provider_search_loading">正在搜索…</string>
+    <string name="provider_search_empty">没有找到结果</string>
+    <string name="provider_search_error">搜索失败，请检查网络后重试</string>
+    <string name="provider_search_retry">重试</string>
+    <string name="provider_search_load_more">加载更多</string>
+    <string name="provider_search_loading_more">加载中…</string>
     <string name="settings_section_appearance">主界面</string>
     <string name="settings_immersive_mode_title">沉浸模式</string>
     <string name="settings_immersive_mode_summary">隐藏状态栏与精简播放界面，可通过播放页长按播放/暂停按钮切换</string>
@@ -528,7 +540,7 @@
 
     <string name="about_version">%1$s · 派生版本</string>
     <string name="about_derived_title">派生版本</string>
-    <string name="about_derived_summary">本应用是 Melox 的派生版本，并非上游官方发布版本。基于 GPLv3 许可分发。</string>
+    <string name="about_derived_summary">本应用是 Melox 的派生版本，并非上游官方发布版本。依据 AGPL-3.0-or-later 分发；对应源码与无担保条款见源码仓库。网易云音乐支持应用内播放，其他平台会跳转官方服务。</string>
     <string name="about_version_label">版本</string>
     <string name="about_branch_label">分支</string>
     <string name="about_commit_label">提交</string>
@@ -541,7 +553,7 @@
     <string name="about_github_label">Github</string>
     <string name="about_telegram_label">Telegram</string>
     <string name="about_license_title">开源许可</string>
-    <string name="about_license_summary">GPLv3（GNU 通用公共许可证第 3 版）</string>
+    <string name="about_license_summary">AGPL-3.0-or-later（GNU Affero 通用公共许可证第 3 版或更高版本）</string>
     <string name="about_credit_inefy_title">觅律 · Inefy-03/Melox</string>
     <string name="about_credit_inefy_summary">上游基础版本 @ fae1eb2</string>
     <string name="about_credit_melox_third_title">弥乐 · MeloX-Third/MeloX-Android</string>

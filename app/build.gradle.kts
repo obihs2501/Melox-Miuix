@@ -253,6 +253,7 @@ dependencies {
     implementation(libs.taglib)
     implementation(libs.tinypinyin)
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
 }

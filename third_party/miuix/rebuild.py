@@ -10,9 +10,9 @@ import tempfile
 from pathlib import Path
 
 
-UPSTREAM_COMMIT = "a0d90ac887134dbebd6d0e17eed03a3d7c53de5a"
-UPSTREAM_ARCHIVE_SHA256 = "ed1e58d32d138919c09f40adcf4dbe47755ffce24d4a0152a4203e700df0b854"
-UPSTREAM_VERSION = "0.9.5-rc02"
+UPSTREAM_COMMIT = "14a5fe7c8f897f65f3041bc3348b19a1b7fc89cd"
+UPSTREAM_ARCHIVE_SHA256 = "264bbc8822165f55e9ed2f91c332275d68e1b4a9e27b4a5326fb7c274584a96b"
+UPSTREAM_VERSION = "0.9.5-rc08"
 SNAPSHOT_VERSION = f"{UPSTREAM_VERSION}-melox-{UPSTREAM_COMMIT[:7]}"
 SNAPSHOT_MODULES = (
     "miuix-blur", "miuix-core", "miuix-glass", "miuix-icons-symbol", "miuix-material",
@@ -20,7 +20,7 @@ SNAPSHOT_MODULES = (
 )
 MAVEN_GROUP = Path("maven/top/yukonga/miuix/kmp")
 RAIL_SOURCE = "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/NavigationRail.kt"
-RAIL_SHA256 = "3faf9b1802bec237f70038321782b3ac4c559f01eb8b73872297272bc5c071cb"
+RAIL_SHA256 = "b571c815a5fa9b75f52dcbee312044fecef944da3a63c6c6b01d1ea6ee865609"
 
 
 def main():

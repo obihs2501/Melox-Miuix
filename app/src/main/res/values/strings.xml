@@ -232,6 +232,18 @@
     <string name="back">Back</string>
     <string name="close">Close</string>
 
+    <string name="settings_section_platforms">Music services</string>
+    <string name="settings_platform_title">Active service</string>
+    <string name="settings_platform_netease_summary">Browse and play inside Melox</string>
+    <string name="settings_platform_provider_summary">Search and play inside Melox; paid tracks may be unavailable</string>
+    <string name="provider_search_hint">Search %1$s</string>
+    <string name="provider_search_idle">Search %1$s and tap a result to play inside Melox</string>
+    <string name="provider_search_loading">Searching…</string>
+    <string name="provider_search_empty">No results</string>
+    <string name="provider_search_error">Search failed. Check your connection and try again.</string>
+    <string name="provider_search_retry">Retry</string>
+    <string name="provider_search_load_more">Load more</string>
+    <string name="provider_search_loading_more">Loading…</string>
     <string name="settings_section_appearance">Main screen</string>
     <string name="settings_immersive_mode_title">Immersive mode</string>
     <string name="settings_immersive_mode_summary">Hide the status bar and simplify the player. Long-press Play/Pause in the player to toggle this mode</string>
@@ -548,7 +560,7 @@
 
     <string name="about_version">%1$s · Derived build</string>
     <string name="about_derived_title">Derived build</string>
-    <string name="about_derived_summary">This is a derived version of Melox, not an official upstream release. Distributed under GPLv3.</string>
+    <string name="about_derived_summary">This is a derived version of Melox, not an official upstream release. Distributed under AGPL-3.0-or-later; see the source repository for corresponding source and warranty terms. NetEase plays inside the app; other providers hand off to official services.</string>
     <string name="about_version_label">Version</string>
     <string name="about_branch_label">Branch</string>
     <string name="about_commit_label">Commit</string>
@@ -561,7 +573,7 @@
     <string name="about_github_label">Github</string>
     <string name="about_telegram_label">Telegram</string>
     <string name="about_license_title">License</string>
-    <string name="about_license_summary">GPLv3 (GNU General Public License v3.0)</string>
+    <string name="about_license_summary">AGPL-3.0-or-later (GNU Affero General Public License v3.0 or later)</string>
     <string name="about_credit_inefy_title">觅律 · Inefy-03/Melox</string>
     <string name="about_credit_inefy_summary">Upstream base @ fae1eb2</string>
     <string name="about_credit_melox_third_title">弥乐 · MeloX-Third/MeloX-Android</string>

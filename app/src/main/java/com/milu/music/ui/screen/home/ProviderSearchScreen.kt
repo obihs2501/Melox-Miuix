@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.milu.music.ui.screen.home
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.milu.music.R
+import com.milu.music.model.MusicTrack
+import com.milu.music.providers.MusicProviderId
+import com.milu.music.providers.MusicProviderRegistry
+import com.milu.music.providers.playback.ProviderPlayback
+import com.milu.music.ui.component.LazyColumn
+import com.milu.music.ui.component.library.MusicTrackDescriptionMode
+import com.milu.music.ui.component.library.MusicTrackRow
+import com.milu.music.ui.component.overScrollVertical
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+private const val PROVIDER_PAGE_SIZE = 30
+private const val SEARCH_DEBOUNCE_MS = 450L
+
+/**
+ * Main content for a non-NetEase platform: a search-and-play surface backed by the unified
+ * ExoPlayer pipeline and the provider's in-app stream resolver.
+ */
+@Composable
+internal fun ProviderScreen(
+    provider: MusicProviderId,
+    contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
+    currentTrackContentUri: String?,
+    onPlayTracks: (List<MusicTrack>, Int) -> Unit,
+) {
+    key(provider) {
+        ProviderSearchContent(
+            provider = provider,
+            contentPadding = contentPadding,
+            scrollBehavior = scrollBehavior,
+            currentTrackContentUri = currentTrackContentUri,
+            onPlayTracks = onPlayTracks,
+        )
+    }
+}
+
+@Composable
+private fun ProviderSearchContent(
+    provider: MusicProviderId,
+    contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
+    currentTrackContentUri: String?,
+    onPlayTracks: (List<MusicTrack>, Int) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val queryState = rememberTextFieldState()
+    val listState = rememberLazyListState()
+    val providerName = remember(provider) { MusicProviderRegistry.displayName(provider) }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
+    var nextOffset by remember { mutableStateOf<Int?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    val errorMessage = stringResource(R.string.provider_search_error)
+
+    LaunchedEffect(queryState) {
+        snapshotFlow { queryState.text.toString() }.collect { query = it }
+    }
+
+    LaunchedEffect(query, provider, retryToken) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            results = emptyList()
+            nextOffset = null
+            failed = false
+            searched = false
+            loading = false
+            return@LaunchedEffect
+        }
+        delay(SEARCH_DEBOUNCE_MS)
+        loading = true
+        failed = false
+        searched = true
+        val outcome = withContext(Dispatchers.IO) {
+            runCatching { ProviderPlayback.provider(provider)?.search(trimmed, 0, PROVIDER_PAGE_SIZE) }
+        }
+        val page = outcome.getOrNull()
+        if (page != null) {
+            results = page.items
+            nextOffset = page.nextOffset
+        } else {
+            results = emptyList()
+            nextOffset = null
+            failed = true
+        }
+        loading = false
+    }
+
+    val loadMore: () -> Unit = {
+        val offset = nextOffset
+        val trimmed = query.trim()
+        if (offset != null && trimmed.isNotEmpty() && !loadingMore) {
+            loadingMore = true
+            scope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching { ProviderPlayback.provider(provider)?.search(trimmed, offset, PROVIDER_PAGE_SIZE) }
+                }
+                val page = outcome.getOrNull()
+                if (page != null) {
+                    val existing = results.mapTo(HashSet()) { it.contentUri }
+                    results = results + page.items.filter { it.contentUri !in existing }
+                    nextOffset = page.nextOffset
+                } else {
+                    Toast.makeText(context, errorMessage, Toast.LENGTH_SHORT).show()
+                }
+                loadingMore = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextField(
+            state = queryState,
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.provider_search_hint, providerName),
+            useLabelAsPlaceholder = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
+        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            when {
+                loading && results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_loading))
+                failed && results.isEmpty() -> CenteredHint(
+                    text = stringResource(R.string.provider_search_error),
+                    actionText = stringResource(R.string.provider_search_retry),
+                    onAction = { retryToken += 1 },
+                )
+                searched && results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_empty))
+                results.isEmpty() -> CenteredHint(stringResource(R.string.provider_search_idle, providerName))
+                else -> LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scrollEndHaptic()
+                        .overScrollVertical(scrollBehavior = scrollBehavior)
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    overscrollEffect = null,
+                ) {
+                    itemsIndexed(results, key = { _, track -> track.contentUri }) { index, track ->
+                        MusicTrackRow(
+                            track = track,
+                            isCurrent = track.contentUri == currentTrackContentUri,
+                            onClick = { onPlayTracks(results, index) },
+                            onMoreClick = null,
+                            descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                        )
+                    }
+                    item(key = "provider_load_more") {
+                        if (nextOffset != null) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Button(onClick = loadMore, enabled = !loadingMore) {
+                                    Text(
+                                        stringResource(
+                                            if (loadingMore) R.string.provider_search_loading_more
+                                            else R.string.provider_search_load_more,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenteredHint(
+    text: String,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariant,
+        )
+        if (actionText != null && onAction != null) {
+            Button(onClick = onAction) {
+                Text(actionText)
+            }
+        }
+    }
+}

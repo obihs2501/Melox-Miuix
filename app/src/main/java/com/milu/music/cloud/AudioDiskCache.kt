@@ -17,11 +17,17 @@ import java.io.File
 import java.util.TreeSet
 import java.util.concurrent.atomic.AtomicLong
 
-internal val AUDIO_CACHE_LIMIT_MB_OPTIONS = listOf(0, 256, 512, 1024, 2048)
+internal const val AUDIO_CACHE_LIMIT_UNLIMITED = -1
+internal val AUDIO_CACHE_LIMIT_MB_OPTIONS = listOf(0, 256, 512, 1024, 2048, AUDIO_CACHE_LIMIT_UNLIMITED)
 internal const val DEFAULT_AUDIO_CACHE_LIMIT_MB = 512
 
 internal fun normalizeAudioCacheLimitMb(raw: Int): Int =
     if (raw in AUDIO_CACHE_LIMIT_MB_OPTIONS) raw else DEFAULT_AUDIO_CACHE_LIMIT_MB
+
+internal fun audioCacheLimitToBytes(limitMb: Int): Long = when (limitMb) {
+    AUDIO_CACHE_LIMIT_UNLIMITED -> Long.MAX_VALUE
+    else -> limitMb.coerceAtLeast(0).toLong() * (1024L * 1024L)
+}
 
 internal fun formatCacheBytes(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
@@ -91,6 +97,7 @@ internal class DynamicLruCacheEvictor(initialMaxBytes: Long) : CacheEvictor {
 
     private fun evictCache(cache: Cache, requiredSpace: Long) {
         val cap = maxBytesRef.get()
+        if (cap == Long.MAX_VALUE) return
         while (currentSize + requiredSpace > cap && leastRecentlyUsed.isNotEmpty()) {
             val victim = leastRecentlyUsed.first()
             try {
@@ -129,7 +136,7 @@ internal class AudioDiskCache(context: Context) {
 
     fun updateLimitMb(limitMb: Int) {
         val sanitized = normalizeAudioCacheLimitMb(limitMb)
-        val bytes = sanitized.toLong() * BYTES_PER_MB
+        val bytes = audioCacheLimitToBytes(sanitized)
         evictor.setMaxBytes(bytes)
         val existing = cacheInstance ?: return
         try {

@@ -1,0 +1,26 @@
+Third-party source and attribution notices
+
+AuraPlayer / AliveSmusic
+-----------------------
+The provider metadata, search and in-app playback resolution adapters in
+app/src/main/java/com/milu/music/providers/ (Bilibili, QQ Music, Kugou, Kuwo,
+Bodian) were adapted in part from the user-supplied AuraPlayer and AliveSmusic
+projects:
+- https://github.com/ColdP/AuraPlayer
+- https://github.com/1989930042-pixel/AliveSmusic
+
+Those projects identify their source as AGPL-3.0-or-later. Adapted files retain
+file-level source references and SPDX notices. Copyright in upstream material
+remains with its respective authors and contributors. Melox-Miuix is an
+independent derived project and is not an official service or client of the
+music platforms named in the application.
+
+Miuix
+-----
+Miuix 0.9.5-rc08 Maven artifacts are vendored under third_party/miuix/maven/.
+Artifact checksums are recorded in third_party/miuix/maven-sha256.txt.
+The corresponding Miuix source is available from:
+https://github.com/compose-miuix-ui/miuix/tree/14a5fe7c8f897f65f3041bc3348b19a1b7fc89cd
+
+Other bundled materials and their license texts are documented alongside the
+relevant files under app/src/main/assets/readings/.
